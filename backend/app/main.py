@@ -180,7 +180,6 @@ def list_tasks(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
 
 
-# Declared after GET /api/tasks but with a longer path, so the two never clash.
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])
 def tasks_summary(
     user: CurrentUser = Depends(get_current_user),

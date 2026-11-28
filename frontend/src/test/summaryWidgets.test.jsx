@@ -11,9 +11,9 @@ describe('SummaryWidgets', () => {
     render(<SummaryWidgets summary={{ overdue: 3, due_today: 1, due_this_week: 7 }} />)
     const widgets = screen.getByRole('region', { name: 'Summary' })
     expect(within(widgets).getByLabelText('Overdue: 3')).toHaveTextContent('3')
-    expect(within(widgets).getByLabelText('Due today: 1')).toHaveTextContent('1')
+    expect(within(widgets).getByLabelText('Next 24 hours: 1')).toHaveTextContent('1')
     expect(within(widgets).getByLabelText('This week: 7')).toHaveTextContent('7')
-    expect(within(widgets).getByText('next 24 hours')).toBeInTheDocument()
+    expect(within(widgets).getByText('due within a day')).toBeInTheDocument()
     expect(within(widgets).getByText('next 7 days')).toBeInTheDocument()
   })
 
@@ -32,7 +32,7 @@ describe('SummaryWidgets', () => {
 
   it('shows dashes when there is no summary', () => {
     render(<SummaryWidgets summary={null} />)
-    for (const label of ['Overdue', 'Due today', 'This week']) {
+    for (const label of ['Overdue', 'Next 24 hours', 'This week']) {
       expect(screen.getByLabelText(`${label}: unavailable`)).toHaveTextContent('—')
     }
   })

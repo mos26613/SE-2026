@@ -8,7 +8,7 @@ User Story 4.1.1 (AB#19), task 4.1.1.1 (AB#107); summary widgets: User Story 4.1
 ┌──────────────────────────────────────────────────────────┐
 │ My tasks                                       Sign out  │  header
 ├──────────────────────────────────────────────────────────┤
-│ [ Overdue ] [ Due today ] [ This week ]                  │  summary widgets: US 4.1.3 (AB#21)
+│ [ Overdue ] [ Next 24 hours ] [ This week ]              │  summary widgets: US 4.1.3 (AB#21)
 ├──────────────────────────────────────────────────────────┤
 │ 12 tasks from 4 courses                                  │
 │ ┌──────────────────────────────────────────────┐         │
@@ -38,7 +38,7 @@ Other states replace the list (AB#110):
 App (routes, session)
 ├── /login → LoginPage            placeholder until US 1.1.2 (AB#188)
 └── /      → DashboardPage        loads tasks, picks the state
-             ├── SummaryWidgets    US 4.1.3: overdue / due today / this week
+             ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
              └── TaskCard × n      title, course, deadline, status, AI summary
 ```
 
@@ -47,10 +47,11 @@ App (routes, session)
 | Widget | Counts | Backend rule (`GET /api/tasks/summary`) |
 |---|---|---|
 | Overdue | open tasks whose deadline has passed | `due < now` |
-| Due today | open tasks due within 24 hours | `now <= due < now + 24 h` |
+| Next 24 hours (API key `due_today`) | open tasks due within 24 hours | `now <= due < now + 24 h` |
 | This week | open tasks due within 7 days (the 24-hour ones included) | `now <= due < now + 7 days` |
 
-- The windows run from the moment of the request, not from calendar days.
+- The windows run from the moment of the request, not from calendar days. This is why the second card is called "Next 24 hours" and not "Due today": the task list sections of US 4.2.1 may follow calendar days.
+- **Known limit:** Overdue also counts tasks the student already handed in, because no task is ever marked done yet (every task keeps the status `open`). Tracking submissions needs its own User Story.
 - Tasks without a due date, tasks marked done and tasks Gemini filtered out are not counted, so the numbers match the list below.
 - The dashboard loads the summary together with the list. If the summary fails, the widgets show a dash and the list still works; **Retry** reloads both. The numbers are read again on every load, so they change after the next sync.
 

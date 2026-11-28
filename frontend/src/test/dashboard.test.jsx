@@ -126,7 +126,7 @@ describe('Dashboard', () => {
     renderDashboard()
     const widgets = await screen.findByRole('region', { name: 'Summary' })
     expect(within(widgets).getByLabelText('Overdue: 2')).toBeInTheDocument()
-    expect(within(widgets).getByLabelText('Due today: 1')).toBeInTheDocument()
+    expect(within(widgets).getByLabelText('Next 24 hours: 1')).toBeInTheDocument()
     expect(within(widgets).getByLabelText('This week: 4')).toBeInTheDocument()
   })
 
@@ -148,7 +148,7 @@ describe('Dashboard', () => {
     await userEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Retry' }))
     const widgets = await screen.findByRole('region', { name: 'Summary' })
     expect(within(widgets).getByLabelText('Overdue: 0')).toBeInTheDocument()
-    expect(within(widgets).getByLabelText('Due today: 3')).toBeInTheDocument()
+    expect(within(widgets).getByLabelText('Next 24 hours: 3')).toBeInTheDocument()
   })
 
   it('shows no widgets while loading or when the list failed', async () => {
