@@ -11,6 +11,7 @@ Run locally:   python -m uvicorn app.main:app --reload
 Then open:     http://localhost:8000/docs
 """
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,6 +20,7 @@ from . import ai_filter
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored
 from .config import Settings, get_settings
+from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
 from .routers import auth as auth_router
@@ -27,7 +29,16 @@ from .summary import TaskSummary, summarize
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("task-api")
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
+    app.state.database = log_startup_check(get_settings())
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Smart Student Task Hub API",
     description="Receives Moodle assignments from the Chrome extension, filters them with Gemini, "
     "stores them in Supabase and serves them to the dashboard.",
@@ -96,11 +107,27 @@ def read_root():
 
 @app.get("/health", tags=["system"])
 def health(settings: Settings = Depends(get_settings)):
+    """Always answers 200 while the server runs (Docker's health check uses it).
+
+    `database` is the result of the Supabase check made on startup; GET /health/db checks again now.
+    """
+    startup: DatabaseStatus | None = getattr(app.state, "database", None)
     return {
         "status": "ok",
         "mode": "dev (in-memory)" if settings.dev_mode else "supabase",
+        "database": startup.status if startup else "not checked yet",
         "ai": "on" if settings.gemini_api_key else "off (no GEMINI_API_KEY)",
     }
+
+
+@app.get("/health/db", tags=["system"])
+def health_db(settings: Settings = Depends(get_settings)):
+    """Check the Supabase connection right now. 200 if it works (or dev mode), 503 if not."""
+    result = check_database(settings)
+    app.state.database = result
+    if not result.ok:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, result.as_dict())
+    return result.as_dict()
 
 
 @app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"])

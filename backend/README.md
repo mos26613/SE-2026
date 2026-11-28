@@ -27,17 +27,20 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/db.py` | Saving and reading. `SupabaseStore` for the real database, `MemoryStore` for dev mode and tests. The only file to change if the table's columns differ |
 | `app/auth.py` | Checks the student's Supabase login token |
 | `app/config.py` | Settings from the root `.env` |
+| `app/db_health.py` | Checks on startup that Supabase answers with our URL and key, and logs the result |
 | `tests/test_api.py` | End-to-end API tests with an in-memory store and a fake Gemini |
 | `tests/test_query_shape.py` | Checks the task queries keep the shape the database indexes expect ([docs/performance/indexing.md](../docs/performance/indexing.md)) |
 | `tests/test_rls.py` | Row Level Security tests against the real Supabase project with two test students. Skipped unless configured, see [docs/security/rls.md](../docs/security/rls.md) |
 | `tests/test_anonymizer.py` | Tests for the anonymization rules |
+| `tests/test_db_health.py` | Connection diagnostics: connected, wrong key, wrong URL, no network, SSL error, timeout, dev mode (Supabase faked, no internet needed) |
 
 ## Endpoints
 
 | Method | Path | Caller | What it does |
 |---|---|---|---|
 | GET | `/` | anyone | Welcome message |
-| GET | `/health` | anyone | Whether Supabase and Gemini are configured |
+| GET | `/health` | anyone | Whether Supabase and Gemini are configured, and `database`: the result of the startup connection check. Always 200 while the server runs (Docker's health check uses it) |
+| GET | `/health/db` | anyone | Checks the Supabase connection now: 200 `{"status": "connected"}` (or `"not configured"` in dev mode), 503 with the reason (`rejected`: wrong key or URL; `unreachable`: no network, SSL or timeout) |
 | POST | `/api/tasks/sync` | Chrome extension | Receives `{"tasks": [...]}`, runs the AI filter, saves. Returns how many were created / updated (details changed on Moodle, flagged `is_modified`) / unchanged (not rewritten) / filtered out. An empty or missing description, link or course is "unknown": it never counts as a change and never erases a saved value |
 | POST | `/api/auth/signup` | Registration page | Creates a student in Supabase Auth from `{"email", "password"}` (password: 8+ characters, one uppercase letter, one digit) and Supabase sends the verification email. 201 on success, 400 if the email is already registered or the password is weak, 422 for invalid input, 429 when Supabase's email limit is hit. The "already registered" answer tells anyone whether an email has an account (required by AC 4) |
 | GET | `/api/tasks` | Dashboard | The student's tasks, soonest deadline first. `?include_filtered=true` also returns items Gemini marked as not relevant |
@@ -131,7 +134,7 @@ What is removed so far:
 ## Connecting to Supabase
 
 1. In the Supabase dashboard open **Settings → API** and copy the **Project URL** and the **anon public** key into the root `.env` (`SUPABASE_URL`, `SUPABASE_KEY`). Never the `service_role` key.
-2. Restart. `GET /health` should show `"mode": "supabase"`.
+2. Restart. The first log lines should say `Supabase connection OK`, and `GET /health` should show `"mode": "supabase"` and `"database": "connected"`. If it says `Supabase connection FAILED`, the reason follows: `rejected` means the key or URL is wrong, `unreachable` means no network, an SSL problem (Techloq: set `SSL_CERT_FILE`) or a timeout. Fix `.env` and open `GET /health/db` to check again without restarting.
 
 The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend relies on:
 
