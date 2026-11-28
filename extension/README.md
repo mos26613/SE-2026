@@ -10,7 +10,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `moodle.js` | Pure helpers: asks Moodle's calendar service for deadlines and converts them to the backend's task format; text cleanup. Tested in `tests/` |
 | `dom_scraper.js` | The fallback: reads tasks from the page itself (Timeline / Upcoming events blocks, a single activity page). Tested with saved Moodle pages in `tests/fixtures/` |
 | `content.js` | Runs on Moodle pages. Gets the tasks (calendar service first, page scraping as fallback); on ordinary page loads asks Moodle at most once per 15 minutes |
-| `package.json` | Test tooling only (`jsdom` for the fallback tests). The extension itself has no dependencies |
+| `package.json` | Test tooling only (`jsdom` for the fallback and popup tests). The extension itself has no dependencies |
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
 | `background.js` | Checks the Moodle session, sends tasks to the backend, keeps the sync status |
 | `popup.html`, `popup.js` | The popup: status, last sync time, Sync Now, temporary token box |
@@ -56,11 +56,11 @@ After changing a file, click the reload arrow on the extension in `chrome://exte
 
 ## Tests
 
-Node's built-in test runner, plus `jsdom` for the fallback tests that load saved Moodle pages. From `extension/`:
+Node's built-in test runner, plus `jsdom` for the fallback tests that load saved Moodle pages and for the popup tests. From `extension/`:
 
 ```
 npm install
 npm test
 ```
 
-`tests/moodle.test.js` covers the calendar service and the throttle; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
+`tests/moodle.test.js` covers the calendar service and the throttle; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, and Open Dashboard; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
