@@ -27,7 +27,7 @@ Name branches `<type>/<story-number>-<short-description>`, where the story numbe
 
 Example: `feature/1.4.1-docker-compose` (User Story 1.4.1, AB#246)
 
-**One branch and one pull request per User Story.** Do not mix several Stories in one branch. If one Story needs two separate changes (for example the API and the screen), use two branches with the same story number, such as `feature/4.1.3-summary-widgets` and `feature/4.1.3-summary-widgets-ui`.
+**Every branch and every pull request belongs to exactly one User Story.** Do not mix several Stories in one branch. A big Story may be split into a few branches and PRs (for example the API and the screen): give them all the same story number, such as `feature/4.1.3-summary-widgets` and `feature/4.1.3-summary-widgets-ui`.
 
 ## Commits
 
@@ -61,7 +61,7 @@ Related to AB#188
 3. **Declare AI assistance in the PR description** (for example: "AI-assisted: written with Claude, reviewed and run by me"). You are responsible for every line: run it and read it before you open the PR.
 4. Run the tests and make sure they pass (and, once CI exists, that it passes too).
 5. Merging needs an approval from a **team lead** (see [Who reviews](#who-reviews)).
-6. A new commit pushed after an approval **dismisses it**, and the review is requested again. Update the branch with `main` before asking for the review, and do not push more commits once it is approved.
+6. A new commit pushed after an approval **dismisses it**, and the review is requested again. Update the branch with `main` before asking for the review, and do not push more commits once it is approved. If `main` moves on after an approval and you have to update the branch, that is a new commit too: ask for the review again.
 7. Resolve all review comments before merging.
 8. Prefer **squash merge**, and delete the branch afterwards.
 
@@ -69,7 +69,7 @@ Related to AB#188
 
 ### Who reviews
 
-Only the two team leads, **Elkana and Moshe**, approve merges. Elkana reviews the PRs of Bnaya and Moshe; Moshe reviews the PRs of Elkana and Shoham. Nobody approves their own PR. Anyone in the team may comment on any PR, but only a team lead's approval counts: `main` requires a review from a code owner (see [`.github/CODEOWNERS`](.github/CODEOWNERS)).
+Only the two team leads, **Elkana and Moshe**, approve merges. By agreement, Elkana reviews the PRs of Bnaya and Moshe, and Moshe reviews the PRs of Elkana and Shoham. Nobody approves their own PR. GitHub does not enforce who reviews whom: both leads are code owners of everything, so an approval from either of them (except the PR's own author) is accepted. Anyone in the team may comment on any PR, but only a team lead's approval counts: `main` requires a review from a code owner (see [`.github/CODEOWNERS`](.github/CODEOWNERS)).
 
 ### What reviewers check
 
