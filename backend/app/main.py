@@ -122,12 +122,17 @@ def health(settings: Settings = Depends(get_settings)):
 
 @app.get("/health/db", tags=["system"])
 def health_db(settings: Settings = Depends(get_settings)):
-    """Check the Supabase connection right now. 200 if it works (or dev mode), 503 if not."""
+    """Check the Supabase connection right now. 200 if it works (or dev mode), 503 if not.
+
+    Anyone can call this, so it only says `status`. The reason (wrong key, SSL error, host name...)
+    goes to the server log, not to the caller.
+    """
     result = check_database(settings)
     app.state.database = result
     if not result.ok:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, result.as_dict())
-    return result.as_dict()
+        log.error("Supabase connection check FAILED (%s): %s", result.status, result.detail)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, {"status": result.status})
+    return {"status": result.status}
 
 
 @app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"])

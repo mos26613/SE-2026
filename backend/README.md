@@ -40,7 +40,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 |---|---|---|---|
 | GET | `/` | anyone | Welcome message |
 | GET | `/health` | anyone | Whether Supabase and Gemini are configured, and `database`: the result of the startup connection check. Always 200 while the server runs (Docker's health check uses it) |
-| GET | `/health/db` | anyone | Checks the Supabase connection now: 200 `{"status": "connected"}` (or `"not configured"` in dev mode), 503 with the reason (`rejected`: wrong key or URL; `unreachable`: no network, SSL or timeout) |
+| GET | `/health/db` | anyone | Checks the Supabase connection now: 200 `{"status": "connected"}` (or `"not configured"` in dev mode), 503 `{"status": "rejected"}` (wrong key or URL) or `"unreachable"` (no network, SSL or timeout). The detailed reason is written to the server log only, because anyone can call this |
 | POST | `/api/tasks/sync` | Chrome extension | Receives `{"tasks": [...]}`, runs the AI filter, saves. Returns how many were created / updated (details changed on Moodle, flagged `is_modified`) / unchanged (not rewritten) / filtered out. An empty or missing description, link or course is "unknown": it never counts as a change and never erases a saved value |
 | POST | `/api/auth/signup` | Registration page | Creates a student in Supabase Auth from `{"email", "password"}` (password: 8+ characters, one uppercase letter, one digit) and Supabase sends the verification email. 201 on success, 400 if the email is already registered or the password is weak, 422 for invalid input, 429 when Supabase's email limit is hit. The "already registered" answer tells anyone whether an email has an account (required by AC 4) |
 | GET | `/api/tasks` | Dashboard | The student's tasks, soonest deadline first. `?include_filtered=true` also returns items Gemini marked as not relevant |
@@ -134,7 +134,9 @@ What is removed so far:
 ## Connecting to Supabase
 
 1. In the Supabase dashboard open **Settings → API** and copy the **Project URL** and the **anon public** key into the root `.env` (`SUPABASE_URL`, `SUPABASE_KEY`). Never the `service_role` key.
-2. Restart. The first log lines should say `Supabase connection OK`, and `GET /health` should show `"mode": "supabase"` and `"database": "connected"`. If it says `Supabase connection FAILED`, the reason follows: `rejected` means the key or URL is wrong, `unreachable` means no network, an SSL problem (Techloq: set `SSL_CERT_FILE`) or a timeout. Fix `.env` and open `GET /health/db` to check again without restarting.
+2. Restart. The first log lines should say `Supabase connection OK`, and `GET /health` should show `"mode": "supabase"` and `"database": "connected"`. If it says `Supabase connection FAILED`, the reason follows: `rejected` means the key or URL is wrong, `unreachable` means no network, an SSL problem (Techloq: set `SSL_CERT_FILE`) or a timeout. Fix `.env` and open `GET /health/db` to check again without restarting (the reason appears in the log).
+
+**Decision:** a missing `SUPABASE_URL` is logged as info, not as a critical error, because it means dev mode on purpose (that is how the tests and a fresh clone run). Everything else that stops the connection (a URL without a key, a refused key, no network) is logged as an error.
 
 The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend relies on:
 

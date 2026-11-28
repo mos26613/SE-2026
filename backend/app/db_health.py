@@ -9,6 +9,10 @@ The check calls Supabase's Auth health endpoint (/auth/v1/health) with our anon 
 student login and reads no table, so it never depends on RLS. The key must be accepted too:
 a wrong key gets 401, which we report as "rejected", not as "connected".
 
+A missing SUPABASE_URL is logged as info, not as an error, on purpose: it means dev mode (in-memory
+storage, no login), which is how teammates and the tests run the backend without a database.
+A URL without a key, a refused key, or no connection is logged as an error.
+
 The server starts even when the check fails: dev mode, the welcome page and /health keep working
 (Docker's health check calls /health, see backend/Dockerfile), and syncs fail with a clear error
 until Supabase is reachable.

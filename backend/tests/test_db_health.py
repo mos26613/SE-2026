@@ -156,17 +156,29 @@ def test_health_db_is_200_when_connected(monkeypatch, use_settings):
     monkeypatch.setattr(main, "check_database", lambda s: db_health.DatabaseStatus("connected", http_status=200))
     r = TestClient(main.app).get("/health/db")
     assert r.status_code == 200
-    assert r.json() == {"status": "connected", "http_status": 200}
+    assert r.json() == {"status": "connected"}
 
 
-def test_health_db_is_503_with_the_reason_when_not(monkeypatch, use_settings):
+def test_health_db_is_503_and_keeps_the_reason_in_the_log(monkeypatch, caplog, use_settings):
     use_settings(settings())
     monkeypatch.setattr(
         main, "check_database", lambda s: db_health.DatabaseStatus("rejected", "Supabase refused SUPABASE_KEY", 401)
     )
-    r = TestClient(main.app).get("/health/db")
+    with caplog.at_level(logging.ERROR, logger="task-api"):
+        r = TestClient(main.app).get("/health/db")
     assert r.status_code == 503
-    assert r.json()["detail"] == {"status": "rejected", "detail": "Supabase refused SUPABASE_KEY", "http_status": 401}
+    # Anyone can call /health/db, so the answer says only the status; the reason is in the server log.
+    assert r.json()["detail"] == {"status": "rejected"}
+    assert "Supabase refused SUPABASE_KEY" not in r.text
+    assert "Supabase connection check FAILED (rejected): Supabase refused SUPABASE_KEY" in caplog.text
+
+
+def test_missing_url_is_info_not_an_error(caplog):
+    # Decision: no SUPABASE_URL means dev mode on purpose, so it is not logged as an error.
+    with caplog.at_level(logging.INFO, logger="task-api"):
+        db_health.log_startup_check(settings(supabase_url=""))
+    assert [r.levelname for r in caplog.records] == ["INFO"]
+    assert "Supabase not configured" in caplog.text
 
 
 def test_health_db_in_dev_mode_is_200(use_settings):
