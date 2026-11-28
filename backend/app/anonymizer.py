@@ -98,9 +98,259 @@ class IsraeliIdRedactor:
         return value.replace("-", "").replace(" ", "")
 
 
+# ---------------------------------------------------------------------------
+# User Story 5.2.2: Email addresses and names (AB#40)
+# ---------------------------------------------------------------------------
+
+
+class EmailRedactor:
+    """Finds email addresses in Hebrew or English text.
+
+    Matches standard email addresses such as user@example.com and
+    student+tag@jct.ac.il. Dots, hyphens, and commas that immediately follow
+    the address (punctuation ending a sentence) are excluded from the match.
+    A hyphen-minus used as a prefix connector (e.g. ``ל-user@domain``) does
+    not prevent detection.
+    """
+
+    label = "EMAIL"
+
+    # local-part @ domain (one or more .label)
+    # Negative lookbehind: not preceded by an alpha/digit/underscore/plus
+    # (a hyphen connector such as ל- is allowed before).
+    # Positive lookahead: must be followed by a non-identifier character or EOL
+    # (so we don't match embedded addresses inside longer tokens).
+    _pattern = re.compile(
+        r"(?<![a-zA-Z0-9_+])[a-zA-Z0-9_.+]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+"
+        r"(?=[^a-zA-Z0-9_]|$)",
+        re.IGNORECASE,
+    )
+
+    def find(self, text: str) -> Iterable[Span]:
+        for match in self._pattern.finditer(text):
+            # Strip trailing sentence-ending punctuation (., , ; :)
+            start, end = match.start(), match.end()
+            while end > start and text[end - 1] in ".,;:":
+                end -= 1
+            if end > start:
+                yield start, end
+
+    def key(self, value: str) -> str:
+        return value.lower()
+
+
+# ---------------------------------------------------------------------------
+# Supporting data for NameRedactor
+# ---------------------------------------------------------------------------
+
+COMMON_HEBREW_FIRST_NAMES: frozenset[str] = frozenset({
+    "אברהם", "יצחק", "יעקב", "משה", "אהרן", "דוד", "שלמה", "יוסף", "דניאל",
+    "איתי", "נועם", "אורי", "עומר", "יונתן", "אריאל", "מתן", "רועי", "עידו",
+    "אלון", "תומר", "גיא", "איתמר", "יואב", "אסף", "יאיר", "מיכאל", "בניה",
+    "אלקנה", "שוהם", "שמעון", "יהודה", "שרה", "רבקה", "רחל", "לאה", "מרים",
+    "חנה", "יעל", "נועה", "מאיה", "תמר", "שירה", "טל", "מיכל", "עדי", "רוני",
+    "דנה", "הילה", "רות", "רעות", "שקד", "יובל", "אור", "שחר", "עינת", "ליטל",
+    "קרן", "מור", "ספיר", "אבי", "חיים", "שלום", "ניר", "רון", "שלומי", "גיל",
+    "אלי", "רן", "דור", "ליאור", "נדב", "שי", "בן", "עמית", "מאור", "הדס",
+    "רותם", "מורן", "שני", "לירון", "שיר", "ישראל", "אלכס", "איגור", "בוריס",
+})
+
+EXCLUDED_HEBREW_PHRASES: frozenset[str] = frozenset({
+    "מבני נתונים", "מערכות הפעלה", "הנדסת תוכנה", "מדעי המחשב", "אלגוריתמים ומבני",
+    "תרגיל בית", "תרגילי בית", "עבודת בית", "עבודת הגשה", "מבחן אמצע", "מבחן סופי",
+    "פרויקט גמר", "סמסטר א", "סמסטר ב", "סמסטר קיץ", "שנת לימודים", "חוברת קורס",
+    "הודעת מערכת", "לוח מודעות", "תנאי הגשה", "ציון סופי", "חובת הגשה",
+})
+
+EXCLUDED_ENGLISH_PHRASES: frozenset[str] = frozenset({
+    "Data Structures", "Operating Systems", "Computer Science", "Software Engineering",
+    "Final Project", "Home Work", "Homework Assignment", "Midterm Exam", "Final Exam",
+    "Machine Learning", "Artificial Intelligence", "Deep Learning", "Discrete Mathematics",
+    "Linear Algebra", "Information Systems", "Due Date", "Course Overview", "Academic Year",
+})
+
+
+class NameRedactor:
+    """Finds personal names in Hebrew and English text.
+
+    Detection rules (in priority order, higher wins via span merging):
+    1. Custom profile names supplied at construction time.
+    2. Names following Hebrew academic titles:
+       ד"ר / דר' / דוקטור / פרופ' / פרופסור / מר / גב' / גברת.
+    3. Names following English academic titles:
+       Prof / Professor / Dr / Doctor / Mr / Mrs / Ms.
+    4. Names following Hebrew role labels with a **required** colon:
+       מרצה: , מתרגל: , מורה: , איש קשר: , מאת: , נבדק ע"י: …
+       (Colon is mandatory so "בודק המטלה" is not confused with a role label.)
+    5. Names following English role labels with a **required** colon:
+       Instructor: , TA: , Teaching Assistant: , Graded by: , Submitted by: …
+    6. Standalone English full names: two consecutive Title-cased words, each
+       at least 3 characters with lowercase after the initial capital
+       (skips ALL-CAPS abbreviations like "ID", "CS", "AI").
+    7. Known Hebrew first names (COMMON_HEBREW_FIRST_NAMES) followed by a
+       second Hebrew word (last name), bounded by whitespace or sentence
+       punctuation — the first word may carry a single-char preposition prefix
+       (ל, מ, ב, כ, ש, ה).
+    """
+
+    label = "NAME"
+
+    # One Hebrew word (possibly hyphenated/apostrophe-linked)
+    _HW = r"[\u0590-\u05fe]+(?:['\u05f3\u05f4\"-][\u0590-\u05fe]+)*"
+
+    # Hebrew honorific titles  (ד"ר, פרופ', מר, גב', …)
+    _HEB_TITLE = (
+        r"(?:"
+        r"ד[\"\u05f4]ר"       # ד"ר  ד״ר
+        r"|דר['\u05f3]?"      # דר'
+        r"|דוקטור"
+        r"|פרופ['\u05f3]?"    # פרופ'  פרופ
+        r"|פרופסור"
+        r"|מר(?!\w)"          # מר  (not מרצה)
+        r"|גב['\u05f3]?"      # גב'
+        r"|גברת"
+        r")"
+    )
+    _ENG_TITLE = r"(?:Prof(?:essor|\.)?|Dr\.?|Doctor|Mr\.?|Mrs\.?|Ms\.?)"
+
+    # Hebrew role labels — colon is **required** so "בודק המטלה" is not a role
+    _HEB_ROLE = (
+        r"(?:"
+        r"מרצה(?:\s+הקורס)?"
+        r"|מתרגל(?:ת)?(?:\s+הקורס)?"
+        r"|בודק(?:ת)?(?:\s+המטלות?)?"
+        r"|מורה(?:\s+הקורס)?"
+        r"|איש\s+קשר"
+        r"|שם(?:\s+מלא)?"
+        r"|לפנות\s+אל|לפנות\s+ל"
+        r"|מאת"
+        r"|נבדק\s+ע[\"\u05f4]י|נבדק\s+על\s+ידי"
+        r")"
+    )
+    _ENG_ROLE = (
+        r"(?:"
+        r"Full\s+Name|Teaching\s+Assistant|Submitted\s+by|Graded\s+by"
+        r"|Instructor|Lecturer|Teacher|Contact|Name|TA"
+        r")"
+    )
+
+    # English name word: Title-cased, ≥3 chars, has lowercase → not an acronym
+    _EW = r"[A-Z][a-z]{2,}(?:-[A-Z][a-z]{2,})?"
+
+    def __init__(self, names: Optional[Iterable[str]] = None):
+        self._custom_names = [n.strip() for n in names if n and n.strip()] if names else []
+        hw = self._HW
+        ew = self._EW
+
+        # 2. Hebrew title followed by 1–2 Hebrew words
+        self._re_heb_title = re.compile(
+            rf"(?<![^\s(\",\u05f3\u05f4]){self._HEB_TITLE}\s+({hw}(?:\s+{hw})?)",
+            re.UNICODE,
+        )
+
+        # 3. English title followed by 1–2 Title-cased words
+        self._re_eng_title = re.compile(
+            rf"\b{self._ENG_TITLE}\s+({ew}(?:\s+{ew})?)\b"
+        )
+
+        # 4. Hebrew role label COLON name (colon is mandatory to avoid false positives)
+        self._re_heb_role = re.compile(
+            rf"(?<![^\s(\",\u05f3\u05f4]){self._HEB_ROLE}\s*:\s*({hw}(?:\s+{hw})?)",
+            re.UNICODE,
+        )
+
+        # 5. English role label COLON name (colon is mandatory)
+        self._re_eng_role = re.compile(
+            rf"\b{self._ENG_ROLE}\s*:\s*({ew}(?:\s+{ew})?)\b"
+        )
+
+        # 6. Standalone English full name: two consecutive Title-cased words
+        self._re_eng_full = re.compile(rf"\b({ew}\s+{ew})\b")
+
+        # 7. Known Hebrew first name + last name.
+        # An optional single-char preposition prefix (ל מ ב כ ש ה) is allowed.
+        # The pair must end at whitespace, punctuation, or end-of-string.
+        self._re_heb_known = re.compile(
+            rf"(?<![^\s(\",\u05f3\u05f4])[להמבכש]?({hw})\s+({hw})"
+            rf"(?=[\s,;:.!?()\"\u05f3\u05f4]|$)",
+            re.UNICODE,
+        )
+
+    # ------------------------------------------------------------------
+
+    def find(self, text: str) -> Iterable[Span]:
+        candidates: list[Span] = []
+
+        # 1. Custom profile names (highest priority)
+        for name in self._custom_names:
+            for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.UNICODE):
+                candidates.append(m.span())
+
+        # 2. Hebrew titles
+        for m in self._re_heb_title.finditer(text):
+            candidates.append(m.span(1))
+
+        # 3. English titles
+        for m in self._re_eng_title.finditer(text):
+            val = m.group(1)
+            if val not in EXCLUDED_ENGLISH_PHRASES:
+                candidates.append(m.span(1))
+
+        # 4. Hebrew role labels (colon-separated)
+        for m in self._re_heb_role.finditer(text):
+            val = m.group(1)
+            if val not in EXCLUDED_HEBREW_PHRASES:
+                candidates.append(m.span(1))
+
+        # 5. English role labels (colon-separated)
+        for m in self._re_eng_role.finditer(text):
+            val = m.group(1)
+            if val not in EXCLUDED_ENGLISH_PHRASES:
+                candidates.append(m.span(1))
+
+        # 6. Standalone English full names
+        for m in self._re_eng_full.finditer(text):
+            val = m.group(1)
+            if val not in EXCLUDED_ENGLISH_PHRASES:
+                candidates.append(m.span(1))
+
+        # 7. Known Hebrew first names + last name
+        for m in self._re_heb_known.finditer(text):
+            first = m.group(1)
+            if first in COMMON_HEBREW_FIRST_NAMES:
+                full = f"{first} {m.group(2)}"
+                if full not in EXCLUDED_HEBREW_PHRASES:
+                    candidates.append((m.start(1), m.end(2)))
+
+        return self._merge_spans(candidates)
+
+    @staticmethod
+    def _merge_spans(spans: list[Span]) -> list[Span]:
+        """Merge overlapping spans, keeping the longest span when two start at the same position."""
+        if not spans:
+            return []
+        # Sort by start, then by length descending (longer span wins)
+        sorted_spans = sorted(set(spans), key=lambda s: (s[0], -(s[1] - s[0])))
+        merged: list[Span] = []
+        for start, end in sorted_spans:
+            if not merged:
+                merged.append((start, end))
+            else:
+                _, prev_end = merged[-1]
+                if start >= prev_end:
+                    merged.append((start, end))
+        return merged
+
+    def key(self, value: str) -> str:
+        return " ".join(value.strip().lower().split())
+
+
 # Order matters only when two kinds could overlap; earlier redactors win.
-# User Story 5.2.2 adds its name and email redactors here.
-DEFAULT_REDACTORS: list[Redactor] = [IsraeliIdRedactor()]
+DEFAULT_REDACTORS: list[Redactor] = [
+    IsraeliIdRedactor(),
+    EmailRedactor(),
+    NameRedactor(),
+]
 
 
 class Anonymizer:
