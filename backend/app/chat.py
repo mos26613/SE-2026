@@ -4,9 +4,8 @@ The dashboard keeps the conversation (US 5.3.1 task 149: history per session, in
 browser tab) and sends the recent messages with every question. This module sends them
 to Gemini and returns the reply. Nothing is stored on the server.
 
-Privacy (ADR 0003): every message is anonymized before it is sent, with one Anonymizer for
-the whole conversation so the same ID gets the same placeholder in every message, and the
-placeholders are put back in the reply. If anonymization fails, Gemini is not called.
+Privacy (Feature 5.2): the student decides what is sent. In the chat the student types every
+word, so the messages are sent as written; there is no automatic detection here.
 
 Answers from the student's real tasks (function calls) come in US 5.3.2 (AB#44);
 refusing off-topic requests and prompt injection in US 5.3.4 (AB#46).
@@ -18,7 +17,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .anonymizer import Anonymizer
 from .config import Settings
 from .models import LOCAL_TIMEZONE
 
@@ -85,15 +83,10 @@ def answer(messages: list[ChatMessage], settings: Settings) -> str:
     if not settings.gemini_api_key:
         raise AssistantUnavailable("The assistant is not available right now.")
 
-    anon = Anonymizer()
-    try:
-        contents = [
-            {"role": "user" if m.role == "user" else "model", "parts": [{"text": anon.anonymize(m.content)}]}
-            for m in messages
-        ]
-    except Exception as e:  # never send text we could not anonymize
-        log.error("Anonymization failed, not calling Gemini: %s", e)
-        raise AssistantUnavailable("The assistant could not process this message.") from e
+    contents = [
+        {"role": "user" if m.role == "user" else "model", "parts": [{"text": m.content}]}
+        for m in messages
+    ]
 
     try:
         from google import genai
@@ -123,4 +116,4 @@ def answer(messages: list[ChatMessage], settings: Settings) -> str:
 
     if not text:
         raise AssistantUnavailable("The assistant could not answer right now. Please try again.")
-    return anon.restore(text)
+    return text

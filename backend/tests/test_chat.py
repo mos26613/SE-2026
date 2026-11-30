@@ -152,32 +152,3 @@ def test_every_question_gets_the_current_date(client, fake):
     gemini = fake("It is Monday.")
     ask(client, ("user", "What day is it?"))
     assert "(Israel time)" in gemini.calls[0]["config"].system_instruction
-
-
-# --- privacy (ADR 0003) ---
-
-def test_id_numbers_are_hidden_from_gemini_and_restored_in_the_reply(fake):
-    # 123456782 is a valid Israeli ID (check digit), so the anonymizer replaces it.
-    gemini = fake("I saved [ID_1] for you.")
-    reply = chat.answer(
-        [chat.ChatMessage(role="user", content="My ID is 123456782"),
-         chat.ChatMessage(role="assistant", content="OK"),
-         chat.ChatMessage(role="user", content="Repeat 123456782 please")],
-        settings(),
-    )
-    sent = [c["parts"][0]["text"] for c in gemini.calls[0]["contents"]]
-    assert all("123456782" not in text for text in sent)
-    assert sent[0].endswith("[ID_1]") and sent[2] == "Repeat [ID_1] please"  # same placeholder throughout
-    assert reply == "I saved 123456782 for you."
-
-
-def test_gemini_is_not_called_when_anonymization_fails(fake, monkeypatch):
-    gemini = fake("unused")
-
-    def broken(self, text):
-        raise RuntimeError("bug")
-
-    monkeypatch.setattr(chat.Anonymizer, "anonymize", broken)
-    with pytest.raises(chat.AssistantUnavailable):
-        chat.answer([chat.ChatMessage(role="user", content="Hi")], settings())
-    assert gemini.calls == []
