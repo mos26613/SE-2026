@@ -10,34 +10,42 @@
   const Moodle = globalThis.TaskHubMoodle; // from moodle.js, loaded first (manifest.json)
   const DomScraper = globalThis.TaskHubDomScraper; // from dom_scraper.js
 
-  // Manual "Sync Now" from the popup (through background.js): always asks Moodle, and
-  // starts the 15-minute window, so the next page load doesn't ask again for the same data.
+  // Manual "Sync Now" from the popup (through background.js): always asks Moodle. The
+  // background scheduler already started the 15-minute window and holds the sync lock, so the
+  // page loads right after it don't ask again for the same data (US 2.2.3).
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "FORCE_SCRAPE") {
-      chrome.storage.local
-        .set({ lastMoodleFetch: Date.now() })
-        .then(extractAllMoodleTasks)
-        .then(sendResponse);
+      extractAllMoodleTasks().then(sendResponse);
       return true; // keep the channel open for the async answer
     }
     return false;
   });
 
-  // Passive sync on page load (US 2.2.2), after dynamic widgets settle. Throttled before
-  // asking Moodle (NFR-9): at most once per 15 minutes, whatever happens afterwards.
+  // Passive sync on page load (US 2.2.2), after dynamic widgets settle. Before asking Moodle
+  // anything, ask the background scheduler for a slot (US 2.2.3, NFR-9): it allows one sync
+  // per 15 minutes and never two at once, however many tabs load or reload.
   setTimeout(async () => {
-    const { lastMoodleFetch } = await chrome.storage.local.get("lastMoodleFetch");
-    if (!Moodle.isPassiveFetchDue(lastMoodleFetch)) return;
-    await chrome.storage.local.set({ lastMoodleFetch: Date.now() });
-
-    const { tasks } = await extractAllMoodleTasks();
-    if (tasks.length > 0) {
-      chrome.runtime.sendMessage({
-        type: "SCRAPED_DATA",
-        payload: tasks,
-        isManual: false,
-      });
+    let slot;
+    try {
+      slot = await chrome.runtime.sendMessage({ type: "SYNC_SLOT_REQUEST" });
+    } catch (e) {
+      return; // extension reloaded or worker unavailable: try again on the next page load
     }
+    if (!slot || !slot.granted) return;
+
+    let tasks = [];
+    try {
+      ({ tasks } = await extractAllMoodleTasks());
+    } catch (e) {
+      console.info("[TaskHub] Could not read tasks from this page:", e.message);
+    }
+    // Always answer, even with no tasks, so the background frees the sync lock right away.
+    chrome.runtime.sendMessage({
+      type: "SCRAPED_DATA",
+      payload: tasks,
+      isManual: false,
+      token: slot.token,
+    });
   }, 2000);
 
   // Returns { tasks, source }. Tries Moodle's calendar service first.

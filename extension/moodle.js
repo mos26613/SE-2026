@@ -14,11 +14,6 @@
   const LOOKBACK_DAYS = 30; // also sync recently overdue tasks
   const PAGE_SIZE = 50;
   const MAX_PAGES = 4;
-  // NFR-9: ask Moodle at most once per 15 minutes on ordinary page loads. Every Moodle page
-  // load runs content.js, so without this each click would send up to MAX_PAGES requests.
-  // A manual "Sync Now" always runs, and starts the same window. Same interval as
-  // SYNC_THROTTLE_MS in background.js.
-  const PASSIVE_FETCH_INTERVAL_MS = 15 * 60 * 1000;
 
   // Zero-width characters and bidi controls Hebrew Moodle pages are full of.
   const INVISIBLE_CHARS = /[​-‏‪-‮⁠-⁩﻿]/g;
@@ -63,13 +58,6 @@
   function findSesskey(html) {
     const match = String(html || "").match(/sesskey=([A-Za-z0-9]{6,})|"sesskey"\s*:\s*"([A-Za-z0-9]{6,})"/);
     return match ? match[1] || match[2] : null;
-  }
-
-  // Whether a page load may ask Moodle again. lastFetch is the time of the last request (ms).
-  function isPassiveFetchDue(lastFetch, now = Date.now()) {
-    if (!Number.isFinite(lastFetch) || lastFetch <= 0) return true;
-    if (lastFetch > now) return true; // clock moved back: don't stay blocked
-    return now - lastFetch >= PASSIVE_FETCH_INTERVAL_MS;
   }
 
   // One calendar event -> one task in the backend's format (backend/app/models.py TaskIn), or null.
@@ -135,7 +123,7 @@
 
   const api = {
     cleanText, stripHtml, cleanEventTitle, extractActivityId, findSesskey, eventToTask, fetchEventsFromMoodle,
-    isPassiveFetchDue, DEADLINE_MODULES, PASSIVE_FETCH_INTERVAL_MS,
+    DEADLINE_MODULES,
   };
   root.TaskHubMoodle = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
