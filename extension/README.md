@@ -9,10 +9,11 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `manifest.json` | Permissions, the Moodle host, which scripts run where |
 | `moodle.js` | Pure helpers: asks Moodle's calendar service for deadlines and converts them to the backend's task format; text cleanup. Tested in `tests/` |
 | `dom_scraper.js` | The fallback: reads tasks from the page itself (Timeline / Upcoming events blocks, a single activity page). Tested with saved Moodle pages in `tests/fixtures/` |
-| `content.js` | Runs on Moodle pages. Gets the tasks (calendar service first, page scraping as fallback); on ordinary page loads asks Moodle at most once per 15 minutes |
+| `content.js` | Runs on Moodle pages. Gets the tasks (calendar service first, page scraping as fallback); asks the background scheduler before each page-load sync |
 | `package.json` | Test tooling only (`jsdom` for the fallback and popup tests). The extension itself has no dependencies |
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
-| `background.js` | Checks the Moodle session, sends tasks to the backend, keeps the sync status |
+| `sync_scheduler.js` | Decides whether a sync may start: one page-load sync per 15 minutes, never two at once (US 2.2.3). Tested in `tests/` |
+| `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend, keeps the sync status |
 | `popup.html`, `popup.js` | The popup: status, last sync time, Sync Now, temporary token box |
 
 ## Where the tasks come from (US 2.3.1, AB#478)
@@ -24,7 +25,17 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 
 Why the calendar service is the main source, and the risk that comes with it: [ADR 0004](../docs/adr/0004-moodle-calendar-service.md).
 
-**Load on Moodle (NFR-9):** `content.js` runs on every Moodle page, so on ordinary page loads it asks Moodle at most **once per 15 minutes** (`PASSIVE_FETCH_INTERVAL_MS` in `moodle.js`, time of the last request in `chrome.storage.local` as `lastMoodleFetch`). **Sync Now** always asks, and also starts the 15-minute window, so the page loads right after it don't ask again. When there are no upcoming assignments, Sync Now shows "אין מטלות קרובות" (a normal state, Scenario 1), not an error.
+**Load on Moodle (NFR-9, US 2.2.3 AB#476):** `content.js` runs on every Moodle page, so every page load, reload and new tab could ask Moodle again. `sync_scheduler.js`, run by `background.js`, is the only place that decides whether a sync may start:
+
+- **At most one page-load sync per 15 minutes** (`MIN_INTERVAL_MS`). Before it asks Moodle anything, `content.js` asks the background for a slot (`SYNC_SLOT_REQUEST`). The window counts from the start of the last sync (`lastMoodleFetch` in `chrome.storage.local`), whether it succeeded or failed, so a reload loop never asks Moodle more than once per 15 minutes.
+- **Never two syncs at once.** A granted slot holds a lock (`syncLock`: token and start time). Requests while it is held are refused, so 10 tabs loading together give one sync. Inside the service worker the requests are handled one at a time, so two tabs can't both see "nothing is running". If the worker is stopped mid-sync, the lock expires after 3 minutes (`LOCK_TTL_MS`).
+- **Sync Now** skips the 15-minute wait but not the lock ("A sync is already running"), and starts a new 15-minute window.
+- **The end of a sync is one write:** the final `syncStatus`, `lastSyncTime` (only after a successful sync) and the freed lock are saved together, so the popup never shows a new time with an old status.
+- Scraped data has to come back with the slot's token; data without a valid token is not sent to the backend.
+
+We use stored timestamps rather than `chrome.alarms`: syncing needs an open Moodle tab anyway, and alarms would add a permission.
+
+When there are no upcoming assignments, Sync Now shows "אין מטלות קרובות" (a normal state, Scenario 1), not an error.
 
 Checked on moodle.jct.ac.il (Nov 2026): the service returned all 24 upcoming events. The JCT dashboard shows a month calendar whose items carry no due time or course, so scraping alone can't produce complete tasks there.
 
