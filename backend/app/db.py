@@ -25,7 +25,20 @@ COLUMNS = [
 
 
 class TaskStore(Protocol):
+    def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]:
+        if not moodle_ids:
+            return {}
+        res = (
+            self._client.table(self._table)
+            .select("*")
+            .eq("user_id", user_id)
+            .in_("moodle_id", moodle_ids)
+            .execute()
+        )
+        return {row["moodle_id"]: row for row in (res.data or [])}
+
     def existing_ids(self, user_id: str, moodle_ids: list[str]) -> set[str]: ...
+    def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]: ...
     def upsert(self, user_id: str, rows: list[dict]) -> None: ...
     def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]: ...
 
@@ -42,6 +55,10 @@ class MemoryStore:
     def existing_ids(self, user_id: str, moodle_ids: list[str]) -> set[str]:
         mine = self._data.get(user_id, {})
         return {m for m in moodle_ids if m in mine}
+
+    def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]:
+        mine = self._data.get(user_id, {})
+        return {m: dict(mine[m]) for m in moodle_ids if m in mine}
 
     def upsert(self, user_id: str, rows: list[dict]) -> None:
         mine = self._data.setdefault(user_id, {})
