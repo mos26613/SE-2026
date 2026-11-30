@@ -121,6 +121,18 @@ describe('Dashboard', () => {
 
   // --- Summary widgets (User Story 4.1.3, AB#21) ---
 
+  it('has the study assistant button, and Sign out forgets the chat (US 5.3.1)', async () => {
+    sessionStorage.setItem('taskhub.chat', JSON.stringify([{ role: 'user', content: 'old question' }]))
+    mockFetch({ status: 200, body: [] })
+    renderDashboard()
+    await screen.findByText('No tasks yet')
+    expect(screen.getByRole('button', { name: 'Open the study assistant' })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+    expect(sessionStorage.getItem('taskhub.chat')).toBeNull()
+  })
+
   it('shows the counts from GET /api/tasks/summary above the list', async () => {
     mockFetch({ status: 200, body: TASKS })
     renderDashboard()
