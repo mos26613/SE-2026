@@ -3,6 +3,7 @@
 Gemini is replaced by a fake client, so the tests are fast, free and need no key or internet.
 Run:  python -m pytest -v tests/test_chat.py
 """
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -139,6 +140,18 @@ def test_busy_gemini_is_retried_once(client, fake):
 def test_empty_answer_is_an_error_not_a_blank_bubble(client, fake):
     fake("   ")
     assert ask(client, ("user", "Hi")).status_code == 503
+
+
+def test_the_assistant_is_told_today_s_date_in_israel_time():
+    # 30 Nov 2026, 15:55 UTC = Monday 17:55 in Israel
+    prompt = chat.system_prompt(datetime(2026, 11, 30, 15, 55, tzinfo=timezone.utc))
+    assert prompt.endswith("Now: Monday, 30 November 2026, 17:55 (Israel time).")
+
+
+def test_every_question_gets_the_current_date(client, fake):
+    gemini = fake("It is Monday.")
+    ask(client, ("user", "What day is it?"))
+    assert "(Israel time)" in gemini.calls[0]["config"].system_instruction
 
 
 # --- privacy (ADR 0003) ---
