@@ -26,7 +26,7 @@ Option 3.
 - `extension/moodle.js` calls `core_calendar_get_action_events_by_timesort` from the Moodle tab. The request is read-only and is the same one Moodle's Timeline block sends; no password or token leaves the browser. It keeps only activity types with real deadlines (`assign`, `quiz`, ...), reads up to 4 pages of 50 events, and includes deadlines up to 30 days overdue.
 - If the call fails for any reason (no `sesskey`, an HTTP error, a Moodle error code), `extension/dom_scraper.js` reads the page with selectors as before.
 - Both return tasks directly in the backend's format (`moodle_id`, `title`, `course_name`, `moodle_course_id`, `description`, `due_date`, `moodle_url`), so nothing has to be renamed in between.
-- **Load on Moodle (NFR-9):** on ordinary page loads the extension asks Moodle at most once per 15 minutes. A manual "Sync Now" always asks.
+- **Load on Moodle (NFR-9):** on ordinary page loads the extension asks Moodle at most once per 15 minutes, and never runs two syncs at once (`extension/sync_scheduler.js`, US 2.2.3). A manual "Sync Now" skips the 15-minute wait.
 
 ## Consequences
 
