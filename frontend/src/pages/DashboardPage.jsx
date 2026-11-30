@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { fetchSummary, fetchTasks } from '../api'
 import { supabase } from '../supabase'
+import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 
@@ -12,10 +13,17 @@ import TaskCard from '../components/TaskCard'
  *   header (title, sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first (the backend's order; date sections: US 4.2.1, AB#23)
+ *   study assistant chat, bottom corner (US 5.3.1, AB#43)
  */
 export default function DashboardPage({ token }) {
   const navigate = useNavigate()
   const [state, setState] = useState({ status: 'loading', tasks: [], summary: null, error: '' })
+
+  const signOut = useCallback(async () => {
+    clearChatHistory() // the conversation belongs to this login session (US 5.3.1)
+    await supabase.auth.signOut()
+    navigate('/login', { replace: true })
+  }, [navigate])
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, status: 'loading', error: '' }))
@@ -26,22 +34,16 @@ export default function DashboardPage({ token }) {
       setState({ status: 'ready', tasks, summary, error: '' })
     } catch (err) {
       if (err.status === 401) {
-        await supabase.auth.signOut()
-        navigate('/login', { replace: true })
+        await signOut()
         return
       }
       setState({ status: 'error', tasks: [], summary: null, error: err.message })
     }
-  }, [token, navigate])
+  }, [token, signOut])
 
   useEffect(() => {
     load()
   }, [load])
-
-  async function signOut() {
-    await supabase.auth.signOut()
-    navigate('/login', { replace: true })
-  }
 
   const courseCount = new Set(state.tasks.map((t) => t.course_name ?? '')).size
 
@@ -89,6 +91,8 @@ export default function DashboardPage({ token }) {
           </>
         )}
       </main>
+
+      <ChatPanel token={token} onUnauthorized={signOut} />
     </div>
   )
 }

@@ -39,3 +39,35 @@ export async function fetchSummary(accessToken) {
   if (!response.ok) throw new ApiError(response.status, 'Could not load the summary. Please try again.')
   return response.json()
 }
+
+/**
+ * POST /api/chat: ask the study assistant (US 5.3.1, AB#43). `messages` is the recent conversation,
+ * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
+ */
+export async function sendChat(accessToken, messages) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/chat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    // 503 carries a message written for the student ("not available right now", "try again").
+    let detail = ''
+    if (response.status === 503) {
+      try {
+        detail = (await response.json()).detail
+      } catch {
+        // no JSON body
+      }
+    }
+    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The assistant could not answer. Please try again.')
+  }
+  const body = await response.json()
+  return body.reply
+}
