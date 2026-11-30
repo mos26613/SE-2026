@@ -13,9 +13,13 @@ The dashboard never reads the database directly: it only calls our backend, with
 
 | Path | What it does |
 |---|---|
-| `src/App.jsx` | Routes: `/` dashboard (signed-in only), `/login` sign-in |
+| `src/App.jsx` | Routes: `/` dashboard (signed-in only), `/login` sign-in, `/redact` marking screen (signed-in only) |
 | `src/pages/DashboardPage.jsx` | Loads the tasks and shows the loading, error, empty or list state |
 | `src/components/TaskCard.jsx` | One task: title (links to Moodle), course, deadline in Israel time, status |
+| `src/pages/RedactionPage.jsx` | Marking screen: the student marks what must not be sent to the AI (US 5.2.1, AB#552). See [docs/ui/redaction.md](../docs/ui/redaction.md) |
+| `src/components/PageMarker.jsx` | One page with its black marks; drag to add, × to remove |
+| `src/components/TextMarker.jsx` | Pasted text; selected parts become `[הוסתר]` |
+| `src/redaction/` | `loadPages.js` draws PDF/JPG/PNG pages in the browser (pdf.js), `marks.js` holds the mark rules |
 | `src/pages/LoginPage.jsx` | **Placeholder** email/password sign-in until US 1.1.2 (AB#188) |
 | `src/api.js` | Calls the backend |
 | `src/supabase.js` | Supabase client, used only for sign-in |
@@ -61,8 +65,12 @@ npm test
 | `summaryWidgets.test.jsx` | Widget counts, 0 vs dash, Overdue highlight, `fetchSummary` request and errors (US 4.1.3) |
 | `taskCard.test.jsx` | Card fields, Israel-time deadline, Moodle link, missing course/deadline, done status, Hebrew titles |
 | `app.test.jsx` | Signed-out → sign-in page, signed-in → dashboard |
+| `redaction.test.jsx` | Marking screen (US 5.2.1): pages and page navigation, a drag draws a black mark, a click does not, × removes a mark, marks per page, Continue hands over pages and marks without the file name, unsupported files, pasted text → `[הוסתר]`, showing a part again, editing clears marks |
+| `marks.test.js` | Mark rules: rectangles in any drag direction and inside the page, merging text ranges, `[הוסתר]` in Hebrew and English text |
 
 ## Not done yet (other stories)
+
+- After marking: flatten pages to images (US 5.2.2, AB#557), the confirm screen (US 5.2.3, AB#562) and the AI Gateway check (US 5.2.4, AB#567). Until then, Continue on `/redact` only says the marks are ready; nothing is sent.
 
 - Date sections (US 4.2.1, AB#23). The list already comes sorted by deadline from the backend.
 - Load time under 3 s (US 4.1.2, AB#20).
