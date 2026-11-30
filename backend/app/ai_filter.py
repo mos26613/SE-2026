@@ -1,10 +1,11 @@
-"""The AI step: send the scraped tasks to the AI Gateway and get back a verdict for each one."""
+"""The AI step: send the scraped tasks to Gemini and get back a verdict for each one."""
 import json
 import logging
 
 from pydantic import TypeAdapter, ValidationError
 
 from . import ai_gateway
+from .anonymizer import Anonymizer
 from .config import Settings
 from .models import AIResult, TaskIn
 
@@ -25,12 +26,12 @@ Items may be in Hebrew or English. Return ONLY a JSON array, one object per inpu
 _results_adapter = TypeAdapter(list[AIResult])
 
 
-def _task_for_prompt(task: TaskIn) -> dict:
+def _task_for_prompt(task: TaskIn, anon: Anonymizer) -> dict:
     return {
         "moodle_id": task.moodle_id,
-        "title": task.title,
-        "course_name": task.course_name,
-        "description": (task.description or "")[:1500],
+        "title": anon.anonymize(task.title),
+        "course_name": anon.anonymize(task.course_name),
+        "description": anon.anonymize((task.description or "")[:1500]),
         "due_date": task.due_date.isoformat() if task.due_date else None,
     }
 
@@ -40,8 +41,14 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
     if not tasks or not settings.gemini_api_key:
         return {}
 
+    anon = Anonymizer()
     try:
-        contents = json.dumps([_task_for_prompt(t) for t in tasks], ensure_ascii=False)
+        contents = json.dumps([_task_for_prompt(t, anon) for t in tasks], ensure_ascii=False)
+    except Exception as e:
+        log.error("Anonymization failed, not calling Gemini: %s", e)
+        return {}
+
+    try:
         raw_text = ai_gateway.generate_text(
             prompt=contents,
             system_instruction=SYSTEM_PROMPT,
@@ -56,4 +63,8 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
         return {}
 
     known_ids = {t.moodle_id for t in tasks}
-    return {r.moodle_id: r for r in results if r.moodle_id in known_ids}
+    return {
+        r.moodle_id: r.model_copy(update={"summary": anon.restore(r.summary)})
+        for r in results
+        if r.moodle_id in known_ids
+    }
