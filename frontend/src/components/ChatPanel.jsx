@@ -13,6 +13,14 @@ import { sendChat } from '../api'
 export const STORAGE_KEY = 'taskhub.chat'
 export const MAX_SENT = 20 // must match MAX_HISTORY in backend/app/chat.py
 
+// The last MAX_SENT messages, starting with one of the student's: Gemini expects a conversation
+// to open with a user turn, and a cut in the middle could leave an assistant message first.
+export function recentMessages(conversation, max = MAX_SENT) {
+  const recent = conversation.slice(-max)
+  const firstQuestion = recent.findIndex((m) => m.role === 'user')
+  return firstQuestion > 0 ? recent.slice(firstQuestion) : recent
+}
+
 function loadHistory() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY))
@@ -70,7 +78,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
     setError('')
     setSending(true)
     try {
-      const reply = await sendChat(token, conversation.slice(-MAX_SENT))
+      const reply = await sendChat(token, recentMessages(conversation))
       setMessages([...conversation, { role: 'assistant', content: reply }])
     } catch (err) {
       if (err.status === 401 && onUnauthorized) {
@@ -121,7 +129,11 @@ export default function ChatPanel({ token, onUnauthorized }) {
 
       <ol className="chat-messages" ref={listRef} aria-label="Conversation" aria-live="polite">
         {messages.length === 0 && (
-          <li className="chat-hint">Ask about your assignments, exams and how to plan your week.</li>
+          <li className="chat-hint">
+            Ask about your assignments, exams and how to plan your week.
+            <br />
+            Don't type personal details such as your ID number.
+          </li>
         )}
         {messages.map((m, i) => (
           <li key={i} className={`chat-message ${m.role}`} dir="auto">

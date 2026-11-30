@@ -2,7 +2,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ChatPanel, { MAX_SENT, STORAGE_KEY, clearChatHistory } from '../components/ChatPanel'
+import ChatPanel, { MAX_SENT, STORAGE_KEY, clearChatHistory, recentMessages } from '../components/ChatPanel'
 
 // A fetch whose answer we release by hand, so the test can look at the "typing" state.
 function deferredFetch() {
@@ -98,6 +98,21 @@ describe('ChatPanel', () => {
     ])
   })
 
+  it('the window sent to the server always starts with a question, even after a long chat', () => {
+    // 21 messages ending with a question: the plain last 20 would start with an assistant reply.
+    const chat = Array.from({ length: 21 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `m${i}` }))
+    const sent = recentMessages(chat)
+    expect(sent[0].role).toBe('user')
+    expect(sent).toHaveLength(MAX_SENT - 1)
+    expect(sent.at(-1)).toEqual({ role: 'user', content: 'm20' })
+    expect(recentMessages(chat.slice(0, 3))).toEqual(chat.slice(0, 3))
+  })
+
+  it('reminds me not to type personal details', async () => {
+    await openChat()
+    expect(screen.getByText(/Don't type personal details/)).toBeInTheDocument()
+  })
+
   it(`sends at most the last ${MAX_SENT} messages`, async () => {
     const long = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `m${i}` }))
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(long))
@@ -105,7 +120,8 @@ describe('ChatPanel', () => {
     const user = await openChat()
     await user.type(screen.getByLabelText('Your question'), 'latest{Enter}')
     const sent = api.sentMessages()
-    expect(sent).toHaveLength(MAX_SENT)
+    expect(sent).toHaveLength(MAX_SENT - 1) // the 20th from the end is a reply, so it is left out
+    expect(sent[0].role).toBe('user')
     expect(sent.at(-1)).toEqual({ role: 'user', content: 'latest' })
   })
 

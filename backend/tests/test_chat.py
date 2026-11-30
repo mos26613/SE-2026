@@ -145,7 +145,8 @@ def test_empty_answer_is_an_error_not_a_blank_bubble(client, fake):
 def test_the_assistant_is_told_today_s_date_in_israel_time():
     # 30 Nov 2026, 15:55 UTC = Monday 17:55 in Israel
     prompt = chat.system_prompt(datetime(2026, 11, 30, 15, 55, tzinfo=timezone.utc))
-    assert prompt.endswith("Now: Monday, 30 November 2026, 17:55 (Israel time).")
+    assert prompt.endswith("Today is Monday, 30 November 2026, and the time is 17:55 (Israel time).")
+    assert "don't ask the student for their time zone" in prompt
 
 
 def test_every_question_gets_the_current_date(client, fake):
