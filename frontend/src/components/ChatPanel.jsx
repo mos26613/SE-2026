@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState } from 'react'
+import { sendChat } from '../api'
+
+/**
+ * User Story 5.3.1 (AB#43): a chat window for questions about my tasks, in natural language.
+ *
+ * - The conversation lasts for the browser tab's session (task 149): it is kept in sessionStorage,
+ *   so a page reload keeps it, and closing the tab or signing out (clearChatHistory) ends it.
+ *   The server stores nothing; the last MAX_SENT messages go with every question.
+ * - While the assistant answers, a typing indicator is shown and the input is disabled.
+ * - If a question fails, it goes back into the input box so the student can send it again.
+ */
+export const STORAGE_KEY = 'taskhub.chat'
+export const MAX_SENT = 20 // must match MAX_HISTORY in backend/app/chat.py
+
+// The last MAX_SENT messages, starting with one of the student's: Gemini expects a conversation
+// to open with a user turn, and a cut in the middle could leave an assistant message first.
+export function recentMessages(conversation, max = MAX_SENT) {
+  const recent = conversation.slice(-max)
+  const firstQuestion = recent.findIndex((m) => m.role === 'user')
+  return firstQuestion > 0 ? recent.slice(firstQuestion) : recent
+}
+
+function loadHistory() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY))
+    return Array.isArray(saved) ? saved : []
+  } catch {
+    return []
+  }
+}
+
+function saveHistory(messages) {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages))
+  } catch {
+    // storage full or blocked: the chat still works for this page view
+  }
+}
+
+export function clearChatHistory() {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // nothing to clear
+  }
+}
+
+export default function ChatPanel({ token, onUnauthorized }) {
+  const [open, setOpen] = useState(false)
+  const [messages, setMessages] = useState(loadHistory)
+  const [input, setInput] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const listRef = useRef(null)
+  const inputRef = useRef(null)
+
+  useEffect(() => saveHistory(messages), [messages])
+
+  // Keep the newest message in view.
+  useEffect(() => {
+    const list = listRef.current
+    if (list) list.scrollTop = list.scrollHeight
+  }, [messages, sending, open])
+
+  useEffect(() => {
+    if (open && !sending) inputRef.current?.focus()
+  }, [open, sending])
+
+  async function send(event) {
+    event?.preventDefault()
+    const question = input.trim()
+    if (!question || sending) return
+
+    const conversation = [...messages, { role: 'user', content: question }]
+    setMessages(conversation)
+    setInput('')
+    setError('')
+    setSending(true)
+    try {
+      const reply = await sendChat(token, recentMessages(conversation))
+      setMessages([...conversation, { role: 'assistant', content: reply }])
+    } catch (err) {
+      if (err.status === 401 && onUnauthorized) {
+        onUnauthorized()
+        return
+      }
+      // Take the unanswered question out of the history and give it back to the student.
+      setMessages(messages)
+      setInput(question)
+      setError(err.message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  function onKeyDown(event) {
+    // Enter sends, Shift+Enter starts a new line.
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) send(event)
+  }
+
+  function newChat() {
+    setMessages([])
+    setError('')
+    clearChatHistory()
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="chat-toggle" onClick={() => setOpen(true)} aria-label="Open the study assistant">
+        Ask the assistant
+      </button>
+    )
+  }
+
+  return (
+    <section className="chat-panel" aria-label="Study assistant">
+      <header className="chat-header">
+        <h2>Study assistant</h2>
+        <div className="chat-actions">
+          <button type="button" className="link-button" onClick={newChat} disabled={sending || messages.length === 0}>
+            New chat
+          </button>
+          <button type="button" className="link-button" onClick={() => setOpen(false)} aria-label="Close the study assistant">
+            Close
+          </button>
+        </div>
+      </header>
+
+      <ol className="chat-messages" ref={listRef} aria-label="Conversation" aria-live="polite">
+        {messages.length === 0 && (
+          <li className="chat-hint">
+            Ask about your assignments, exams and how to plan your week.
+            <br />
+            Don't type personal details such as your ID number.
+          </li>
+        )}
+        {messages.map((m, i) => (
+          <li key={i} className={`chat-message ${m.role}`} dir="auto">
+            <span className="visually-hidden">{m.role === 'user' ? 'You: ' : 'Assistant: '}</span>
+            {m.content}
+          </li>
+        ))}
+        {sending && (
+          <li className="chat-message assistant typing" role="status">
+            <span className="visually-hidden">The assistant is typing…</span>
+            <span className="dot" aria-hidden="true" />
+            <span className="dot" aria-hidden="true" />
+            <span className="dot" aria-hidden="true" />
+          </li>
+        )}
+      </ol>
+
+      {error && <p className="chat-error" role="alert">{error}</p>}
+
+      <form className="chat-form" onSubmit={send}>
+        <label htmlFor="chat-input" className="visually-hidden">Your question</label>
+        <textarea
+          id="chat-input"
+          ref={inputRef}
+          dir="auto"
+          rows={2}
+          maxLength={2000}
+          placeholder="Type a question…"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={onKeyDown}
+          disabled={sending}
+        />
+        <button type="submit" disabled={sending || !input.trim()}>Send</button>
+      </form>
+    </section>
+  )
+}
