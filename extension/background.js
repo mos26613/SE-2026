@@ -1,18 +1,21 @@
 import "./session.js"; // Moodle session cookie detection (US 2.4.1); sets globalThis.TaskHubSession
+import "./sync_scheduler.js"; // throttle + in-progress lock (US 2.2.3); sets globalThis.TaskHubScheduler
 
 // Configuration constants - update API_BASE_URL for production deployment
 const API_BASE_URL = "http://localhost:8000/api";
 // The Moodle site whose login cookie we watch (same host as host_permissions in manifest.json).
 const MOODLE_URL = "https://moodle.jct.ac.il/";
 const Session = globalThis.TaskHubSession;
-const SYNC_THROTTLE_MS = 15 * 60 * 1000; // 15 minutes throttle for passive sync (US 2.2.3)
+// The only place that decides whether a sync may start: at most one passive sync per
+// 15 minutes, and never two at once (US 2.2.3, see sync_scheduler.js).
+const Scheduler = globalThis.TaskHubScheduler.createScheduler({ storage: chrome.storage.local });
 
 // Initialize default extension state on installation
 chrome.runtime.onInstalled.addListener(async () => {
   await chrome.storage.local.set({
     syncStatus: "NOT_SYNCED",
     lastSyncTime: null,
-    lastPassiveRun: 0,
+    syncLock: null,
     jwtToken: null
   });
   await refreshSessionState();
@@ -27,8 +30,16 @@ chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE
 
 // Listen for messages from content scripts and popup UI (US 2.1.4)
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // content.js asks before every passive sync, so page loads don't each ask Moodle (US 2.2.3).
+  if (message.type === "SYNC_SLOT_REQUEST") {
+    Scheduler.requestSlot({ manual: false })
+      .then(sendResponse)
+      .catch((err) => sendResponse({ granted: false, reason: "ERROR", error: err.message }));
+    return true;
+  }
+
   if (message.type === "SCRAPED_DATA") {
-    handleScrapedData(message.payload, sender.tab?.url, message.isManual)
+    handleScrapedData(message.payload, sender.tab?.url, message.isManual, message.token)
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
@@ -100,80 +111,82 @@ async function checkMoodleSession(url) {
   }
 }
 
-// Process scraped tasks and send authenticated payload to FastAPI backend (US 2.4.4)
-async function handleScrapedData(tasks, tabUrl, isManual = false) {
-  const storage = await chrome.storage.local.get(["lastPassiveRun", "jwtToken"]);
-  const now = Date.now();
-
-  if (!isManual && now - (storage.lastPassiveRun || 0) < SYNC_THROTTLE_MS) {
-    console.log("[TaskHub] Passive sync throttled. Skipping.");
-    return { skipped: true, reason: "THROTTLED" };
+// Process scraped tasks and send authenticated payload to FastAPI backend (US 2.4.4).
+// `token` is the slot the scheduler granted for this sync (US 2.2.3). Whatever happens, the
+// sync ends with Scheduler.finish(), which saves the final status and lastSyncTime and frees
+// the lock in a single storage write (Task 528).
+async function handleScrapedData(tasks, tabUrl, isManual = false, token = null) {
+  if (!(await Scheduler.holds(token))) {
+    // No slot, or one that expired and was given to another sync: don't send a duplicate.
+    console.log("[TaskHub] Sync without a valid slot. Skipping.");
+    return { skipped: true, reason: "NO_SLOT" };
   }
 
-  const isSessionActive = await checkMoodleSession(tabUrl);
-  if (!isSessionActive) {
-    throw new Error("Moodle session expired. Please log in to Moodle.");
-  }
-
-  if (!tasks || tasks.length === 0) {
-    if (isManual) {
-      // No upcoming assignments is a normal answer (Scenario 1), not an error: say so
-      // instead of silently staying on "not synced".
-      await chrome.storage.local.set({ syncStatus: "NO_TASKS", lastSyncTime: new Date().toISOString() });
-      chrome.action.setBadgeText({ text: "" });
-    }
-    return { syncedCount: 0 };
-  }
-
-  await updateStatus("SYNCING");
-
+  let finalState = {};
   try {
-    const headers = {
-      "Content-Type": "application/json"
-    };
-    if (storage.jwtToken) {
-      headers["Authorization"] = `Bearer ${storage.jwtToken}`;
+    const isSessionActive = await checkMoodleSession(tabUrl); // sets SESSION_EXPIRED itself
+    if (!isSessionActive) {
+      throw new Error("Moodle session expired. Please log in to Moodle.");
     }
 
-    const response = await fetch(`${API_BASE_URL}/tasks/sync`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        tasks: tasks
-      })
-    });
-
-    if (response.status === 401 || response.status === 403) {
-      // Our own login (the Task Hub token) expired, not the Moodle session: telling the
-      // student to log in to Moodle again would not help.
-      const authError = new Error("Your Task Hub login expired. Paste a new token below.");
-      authError.status = "AUTH_EXPIRED";
-      throw authError;
+    if (!tasks || tasks.length === 0) {
+      if (isManual) {
+        // No upcoming assignments is a normal answer (Scenario 1), not an error: say so
+        // instead of silently staying on "not synced".
+        finalState = { syncStatus: "NO_TASKS", lastSyncTime: new Date().toISOString() };
+        chrome.action.setBadgeText({ text: "" });
+      }
+      return { syncedCount: 0 };
     }
 
-    if (!response.ok) {
-      throw new Error(`Server responded with status ${response.status}`);
+    await updateStatus("SYNCING");
+    const storage = await chrome.storage.local.get(["jwtToken"]);
+
+    try {
+      const headers = {
+        "Content-Type": "application/json"
+      };
+      if (storage.jwtToken) {
+        headers["Authorization"] = `Bearer ${storage.jwtToken}`;
+      }
+
+      const response = await fetch(`${API_BASE_URL}/tasks/sync`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          tasks: tasks
+        })
+      });
+
+      if (response.status === 401 || response.status === 403) {
+        // Our own login (the Task Hub token) expired, not the Moodle session: telling the
+        // student to log in to Moodle again would not help.
+        const authError = new Error("Your Task Hub login expired. Paste a new token below.");
+        authError.status = "AUTH_EXPIRED";
+        throw authError;
+      }
+
+      if (!response.ok) {
+        throw new Error(`Server responded with status ${response.status}`);
+      }
+
+      const result = await response.json();
+      // Saved by Scheduler.finish() below, together with freeing the lock.
+      finalState = { syncStatus: "CONNECTED", lastSyncTime: new Date().toISOString() };
+
+      chrome.action.setBadgeText({ text: "✓" });
+      chrome.action.setBadgeBackgroundColor({ color: "#10B981" });
+
+      return result;
+    } catch (error) {
+      console.error("[TaskHub] Sync failed:", error);
+      finalState = { syncStatus: error.status || "ERROR" };
+      chrome.action.setBadgeText({ text: "!" });
+      chrome.action.setBadgeBackgroundColor({ color: "#EF4444" });
+      throw error;
     }
-
-    const result = await response.json();
-    const syncTimestamp = new Date().toISOString();
-
-    await chrome.storage.local.set({
-      syncStatus: "CONNECTED",
-      lastSyncTime: syncTimestamp,
-      lastPassiveRun: now
-    });
-
-    chrome.action.setBadgeText({ text: "✓" });
-    chrome.action.setBadgeBackgroundColor({ color: "#10B981" });
-
-    return result;
-  } catch (error) {
-    console.error("[TaskHub] Sync failed:", error);
-    await updateStatus(error.status || "ERROR");
-    chrome.action.setBadgeText({ text: "!" });
-    chrome.action.setBadgeBackgroundColor({ color: "#EF4444" });
-    throw error;
+  } finally {
+    await Scheduler.finish(token, finalState);
   }
 }
 
@@ -185,22 +198,30 @@ async function triggerManualSync() {
     throw new Error("Please navigate to a Moodle page first.");
   }
 
+  // Sync Now skips the 15-minute wait, but never runs next to another sync (US 2.2.3).
+  const slot = await Scheduler.requestSlot({ manual: true });
+  if (!slot.granted) {
+    throw new Error("A sync is already running. Try again in a moment.");
+  }
+
   return new Promise((resolve, reject) => {
     chrome.tabs.sendMessage(
       activeTab.id,
       { type: "FORCE_SCRAPE" },
       async (response) => {
         if (chrome.runtime.lastError) {
+          await Scheduler.finish(slot.token);
           return reject(new Error("Could not connect to Moodle page. Refresh the page and try again."));
         }
         if (response && Array.isArray(response.tasks)) {
           try {
-            const syncRes = await handleScrapedData(response.tasks, activeTab.url, true);
+            const syncRes = await handleScrapedData(response.tasks, activeTab.url, true, slot.token);
             resolve(syncRes);
           } catch (err) {
             reject(err);
           }
         } else {
+          await Scheduler.finish(slot.token);
           reject(new Error("No tasks found on current Moodle view."));
         }
       }
