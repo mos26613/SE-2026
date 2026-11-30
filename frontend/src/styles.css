@@ -64,3 +64,26 @@ button:disabled { opacity: 0.6; cursor: default; }
 .status-done { color: var(--ok); }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.header-links { display: flex; align-items: center; gap: 1rem; }
+
+/* User Story 5.2.1 (AB#552): marking screen */
+.tabs { display: flex; gap: 0.5rem; margin: 1rem 0; }
+.tabs [role="tab"] { background: var(--card); color: var(--accent); }
+.tabs [role="tab"][aria-selected="true"] { background: var(--accent); color: #fff; }
+.file-pick { display: grid; gap: 0.35rem; font-weight: 500; margin-bottom: 1rem; }
+.page-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.hint { color: var(--muted); margin: 0.5rem 0; }
+.page-surface { position: relative; touch-action: none; user-select: none; cursor: crosshair; border: 1px solid var(--border); background: #fff; line-height: 0; }
+.page-surface img { display: block; width: 100%; height: auto; pointer-events: none; }
+/* Opaque black, never a blur: what is marked must not be readable. */
+.redaction-box { position: absolute; background: #000; opacity: 1; }
+.redaction-box.draft { outline: 2px dashed var(--accent); }
+.remove-mark { position: absolute; top: -0.7rem; right: -0.7rem; width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1; border-radius: 50%; background: var(--danger); border-color: var(--danger); font-size: 1rem; }
+.text-marker { display: grid; gap: 0.5rem; }
+.text-marker textarea { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.marker-actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.text-preview { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0 1rem; white-space: pre-wrap; }
+.hidden-text { position: relative; background: #000; color: #fff; padding: 0 0.25rem; margin-right: 0.9rem; border-radius: 3px; }
+.hidden-text .remove-mark { top: -0.4rem; right: -1rem; width: 1.2rem; height: 1.2rem; font-size: 0.85rem; }
+.marker-footer { display: flex; justify-content: space-between; align-items: center; margin: 1rem 0; }

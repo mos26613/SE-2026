@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { fetchSummary, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import SummaryWidgets from '../components/SummaryWidgets'
@@ -49,7 +49,10 @@ export default function DashboardPage({ token }) {
     <div className="dashboard">
       <header className="dashboard-header">
         <h1>My tasks</h1>
-        <button type="button" className="link-button" onClick={signOut}>Sign out</button>
+        <nav className="header-links">
+          <Link to="/redact">Hide personal information</Link>
+          <button type="button" className="link-button" onClick={signOut}>Sign out</button>
+        </nav>
       </header>
 
       {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}

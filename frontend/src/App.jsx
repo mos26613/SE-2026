@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { supabase } from './supabase'
 import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
+import RedactionPage from './pages/RedactionPage'
 
 function useSession() {
   const [session, setSession] = useState(undefined) // undefined = still checking
@@ -25,6 +26,7 @@ export default function App() {
         path="/"
         element={session ? <DashboardPage token={session.access_token} /> : <Navigate to="/login" replace />}
       />
+      <Route path="/redact" element={session ? <RedactionPage /> : <Navigate to="/login" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
