@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from google import genai
+from google.genai import types
 
 from app import chat, main
 from app.config import Settings, get_settings
@@ -19,8 +20,16 @@ def settings(**overrides) -> Settings:
     return Settings(_env_file=None, **values)
 
 
+def call(name, **args):
+    """An answer in which Gemini asks to run a function (see FakeGemini)."""
+    return types.FunctionCall(name=name, args=args)
+
+
 class FakeGemini:
-    """Stands in for genai.Client. `answers` are returned (or raised) in order."""
+    """Stands in for genai.Client. `answers` are returned (or raised) in order.
+
+    An answer is reply text, an exception to raise, or a list of function calls (see call()).
+    """
 
     def __init__(self, *answers):
         self.answers = list(answers)
@@ -28,11 +37,18 @@ class FakeGemini:
         self.models = SimpleNamespace(generate_content=self._generate)
 
     def _generate(self, model, contents, config):
-        self.calls.append({"model": model, "contents": contents, "config": config})
+        self.calls.append({"model": model, "contents": list(contents), "config": config})
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        return SimpleNamespace(text=answer)
+        if isinstance(answer, list):
+            content = types.Content(role="model", parts=[types.Part(function_call=fc) for fc in answer])
+            return SimpleNamespace(text=None, function_calls=answer, candidates=[SimpleNamespace(content=content)])
+        return SimpleNamespace(text=answer, function_calls=None, candidates=[])
+
+
+def texts(contents):
+    return [c.parts[0].text for c in contents]
 
 
 @pytest.fixture
@@ -71,8 +87,8 @@ def test_the_whole_conversation_is_sent_in_order(client, fake):
     gemini = fake("On Thursday.")
     ask(client, ("user", "Hi"), ("assistant", "Hello! How can I help?"), ("user", "When is it due?"))
     contents = gemini.calls[0]["contents"]
-    assert [c["role"] for c in contents] == ["user", "model", "user"]
-    assert [c["parts"][0]["text"] for c in contents] == ["Hi", "Hello! How can I help?", "When is it due?"]
+    assert [c.role for c in contents] == ["user", "model", "user"]
+    assert texts(contents) == ["Hi", "Hello! How can I help?", "When is it due?"]
     assert "study assistant" in gemini.calls[0]["config"].system_instruction
 
 
@@ -153,3 +169,145 @@ def test_every_question_gets_the_current_date(client, fake):
     gemini = fake("It is Monday.")
     ask(client, ("user", "What day is it?"))
     assert "(Israel time)" in gemini.calls[0]["config"].system_instruction
+
+
+# --- Answers from real task data (User Story 5.3.2, AB#44, tasks 153, 154) ---
+
+from app.auth import DEV_USER_ID  # noqa: E402
+from app.db import MemoryStore  # noqa: E402
+
+MY_TASKS = [
+    {"moodle_id": "11", "title": "Homework 3", "course_name": "Algorithms", "due_date": "2026-12-03T23:59:00+02:00", "is_relevant": True},
+    {"moodle_id": "12", "title": "Midterm exam", "course_name": "Calculus 1", "due_date": "2026-12-01T18:00:00+02:00", "is_relevant": True},
+    {"moodle_id": "13", "title": "Welcome forum post", "course_name": "Calculus 1", "is_relevant": False},
+]
+SOMEONE_ELSES = [{"moodle_id": "99", "title": "SECRET other student's exam", "course_name": "Algorithms",
+                  "due_date": "2026-12-02T09:00:00+02:00", "is_relevant": True}]
+
+
+@pytest.fixture
+def store(monkeypatch):
+    s = MemoryStore()
+    s.upsert(DEV_USER_ID, [dict(t) for t in MY_TASKS])
+    s.upsert("another-student", [dict(t) for t in SOMEONE_ELSES])
+    monkeypatch.setattr(main, "_memory_store", s)
+    return s
+
+
+def function_results(gemini_call):
+    """The function results we sent back to Gemini in one request, as [(name, response)]."""
+    last = gemini_call["contents"][-1]
+    return [(p.function_response.name, p.function_response.response) for p in last.parts if p.function_response]
+
+
+def test_gemini_is_given_the_two_functions_and_runs_them_itself(client, fake, store):
+    gemini = fake("No question about tasks.")
+    ask(client, ("user", "Hi"))
+    config = gemini.calls[0]["config"]
+    assert [f.name for f in config.tools[0].function_declarations] == ["get_tasks", "get_deadlines"]
+    assert config.automatic_function_calling.disable is True
+    assert "answer ONLY from their results" in config.system_instruction
+
+
+def test_whats_due_this_week_is_answered_from_the_database(client, fake, store):
+    gemini = fake(
+        [call("get_tasks", from_date="2026-12-01", to_date="2026-12-06")],
+        "This week: **Midterm exam** (Calculus 1) and **Homework 3** (Algorithms).",
+    )
+    r = ask(client, ("user", "What's due this week?"))
+    assert r.status_code == 200
+    assert r.json()["reply"].startswith("This week:")
+
+    # Round 2 carries Gemini's function call and our result, with the real tasks in it.
+    second = gemini.calls[1]["contents"]
+    assert second[-2].role == "model" and second[-2].parts[0].function_call.name == "get_tasks"
+    [(name, result)] = function_results(gemini.calls[1])
+    assert name == "get_tasks"
+    assert [t["title"] for t in result["tasks"]] == ["Midterm exam", "Homework 3"]
+
+
+def test_filtered_out_items_and_other_students_tasks_never_reach_gemini(client, fake, store):
+    gemini = fake([call("get_tasks", status="all"), call("get_deadlines", count=20)], "Done.")
+    ask(client, ("user", "List everything"))
+    sent = str([function_results(c) for c in gemini.calls[1:]])
+    assert "Midterm exam" in sent and "Homework 3" in sent
+    assert "SECRET" not in sent  # another student's task
+    assert "Welcome forum post" not in sent  # Gemini marked it not relevant, like on the dashboard
+
+
+def test_several_calls_in_one_turn_are_all_answered(client, fake, store):
+    gemini = fake([call("get_deadlines", count=1), call("get_tasks", course="calculus")], "Answer.")
+    ask(client, ("user", "Next deadline, and what's in Calculus?"))
+    names = [name for name, _ in function_results(gemini.calls[1])]
+    assert names == ["get_deadlines", "get_tasks"]
+
+
+def test_after_three_rounds_gemini_must_answer(client, fake, store):
+    gemini = fake(
+        [call("get_tasks")], [call("get_tasks", course="a")], [call("get_tasks", course="b")], "Final answer.",
+    )
+    r = ask(client, ("user", "Tell me everything"))
+    assert r.json()["reply"] == "Final answer."
+    assert len(gemini.calls) == chat.MAX_TOOL_ROUNDS + 1
+    last_config = gemini.calls[-1]["config"]
+    assert last_config.tool_config.function_calling_config.mode == "NONE"
+    assert all(c["config"].tool_config is None for c in gemini.calls[:-1])
+
+
+def test_a_bad_function_call_gets_an_error_back_not_a_crash(client, fake, store):
+    gemini = fake([call("get_tasks", from_date="soon")], "Sorry, which dates?")
+    r = ask(client, ("user", "What's due soon?"))
+    assert r.status_code == 200
+    [(_, result)] = function_results(gemini.calls[1])
+    assert "YYYY-MM-DD" in result["error"]
+
+
+def test_a_database_error_becomes_the_friendly_503(client, fake, store, monkeypatch):
+    def broken(user_id, include_filtered):
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(store, "list_tasks", broken)
+    fake([call("get_deadlines")])
+    r = ask(client, ("user", "Next deadline?"))
+    assert r.status_code == 503
+    assert "connection" not in r.json()["detail"]
+
+
+def test_tasks_are_not_read_when_gemini_doesnt_ask(client, fake, store, monkeypatch):
+    reads = []
+    original = store.list_tasks
+    monkeypatch.setattr(store, "list_tasks", lambda *a, **k: reads.append(1) or original(*a, **k))
+    fake("Hello!")
+    ask(client, ("user", "Hi"))
+    assert reads == []
+
+
+def test_an_id_in_a_task_never_reaches_gemini_and_the_reply_gets_it_back(client, fake, store):
+    store.upsert(DEV_USER_ID, [{"moodle_id": "20", "title": "Form for 123456782", "course_name": "Algorithms",
+                                "description": "Write your ID 123456782 on top", "ai_summary": "Fill in 123456782",
+                                "due_date": "2026-12-04T10:00:00+02:00", "is_relevant": True}])
+    gemini = fake([call("get_tasks")], "Remember to write [ID_1] on the form.")
+    r = ask(client, ("user", "What do I need for the form?"))
+    assert "123456782" not in str([function_results(c) for c in gemini.calls])
+    assert r.json()["reply"] == "Remember to write 123456782 on the form."
+
+
+def test_odd_argument_names_from_gemini_dont_break_the_chat(client, fake, store):
+    gemini = fake([call("get_tasks", start="2026-12-01", matches=3, self="x", now="later")], "Here they are.")
+    r = ask(client, ("user", "What's due?"))
+    assert r.status_code == 200
+    [(_, result)] = function_results(gemini.calls[1])
+    assert result["count"] == 2
+
+
+def test_task_text_that_cant_be_anonymized_is_never_sent(client, fake, store, monkeypatch):
+    from app.anonymizer import AnonymizationError, Anonymizer
+
+    def broken(self, text):
+        raise AnonymizationError("bug")
+
+    monkeypatch.setattr(Anonymizer, "anonymize", broken)
+    gemini = fake([call("get_tasks")], "unused")
+    r = ask(client, ("user", "What's due?"))
+    assert r.status_code == 503
+    assert len(gemini.calls) == 1  # the result was never sent back

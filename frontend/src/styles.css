@@ -86,6 +86,19 @@ button:disabled { opacity: 0.6; cursor: default; }
 .chat-form { display: flex; gap: 0.5rem; padding: 0.6rem; border-top: 1px solid var(--border); }
 .chat-form textarea { flex: 1; resize: none; font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .dashboard { padding-bottom: 5rem; }
+/* Formatted assistant replies (US 5.3.2, AB#44) */
+.chat-message.assistant { white-space: normal; }
+.assistant-text > :first-child { margin-top: 0; }
+.assistant-text > :last-child { margin-bottom: 0; }
+.assistant-text p, .assistant-text ul, .assistant-text ol { margin: 0.4rem 0; }
+.assistant-text ul, .assistant-text ol { padding-inline-start: 1.3rem; }
+.assistant-text code { font-size: 0.9em; background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.25rem; }
+.assistant-text pre { overflow-x: auto; }
+.assistant-text table { border-collapse: collapse; font-size: 0.9em; display: block; overflow-x: auto; }
+.assistant-text th, .assistant-text td { border: 1px solid var(--border); padding: 0.2rem 0.4rem; }
+.assistant-text a { color: var(--accent); }
+.assistant-text .katex-display { overflow-x: auto; overflow-y: hidden; margin: 0.4rem 0; }
+.assistant-text .katex { direction: ltr; unicode-bidi: isolate; }
 
 .header-links { display: flex; align-items: center; gap: 1rem; }
 
@@ -109,3 +122,20 @@ button:disabled { opacity: 0.6; cursor: default; }
 .hidden-text { position: relative; background: #000; color: #fff; padding: 0 0.25rem; margin-right: 0.9rem; border-radius: 3px; }
 .hidden-text .remove-mark { top: -0.4rem; right: -1rem; width: 1.2rem; height: 1.2rem; font-size: 0.85rem; }
 .marker-footer { display: flex; justify-content: space-between; align-items: center; margin: 1rem 0; }
+
+/* User Story 5.4.1 (AB#47): appeal input, review and result */
+.appeal form { display: grid; gap: 1rem; }
+.appeal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+@media (max-width: 600px) { .appeal-row { grid-template-columns: 1fr; } }
+.appeal-field { display: grid; gap: 0.35rem; }
+.appeal-field > label { font-weight: 500; }
+.appeal-field input { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.appeal-field input[aria-invalid="true"] { border-color: var(--danger); }
+.appeal-field .hint { margin: 0; font-size: 0.85rem; }
+.appeal-review dl { display: grid; gap: 0.35rem; margin: 0 0 1rem; }
+.appeal-review dt { font-weight: 600; margin-top: 0.5rem; }
+.appeal-review dd { margin: 0; }
+.sent-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.75rem; }
+.confirm-box { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 500; margin: 0.5rem 0; }
+.confirm-box input { margin-top: 0.25rem; }
+.appeal-result .analysis { line-height: 1.5; }
