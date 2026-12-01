@@ -4,8 +4,8 @@ pydantic-settings==2.16.3
 email-validator==2.3.0  # EmailStr in the signup request
 google-genai==3.6.1
 supabase==2.34.1
+httpx==0.28.1  # password reset calls Supabase Auth directly
 tzdata==2026.6  # time zone data; Windows needs it for Asia/Jerusalem
 
 # tests
 pytest==9.2.0
-httpx==0.28.1

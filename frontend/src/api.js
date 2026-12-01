@@ -71,3 +71,58 @@ export async function sendChat(accessToken, messages) {
   const body = await response.json()
   return body.reply
 }
+
+/** Reads the `detail` of an error answer when it is a plain message written for the student. */
+async function errorDetail(response, fallback) {
+  try {
+    const { detail } = await response.json()
+    if (typeof detail === 'string' && detail) return detail
+  } catch {
+    // no JSON body
+  }
+  return fallback
+}
+
+/**
+ * POST /api/auth/reset-password-request (US 1.1.3, AB#189): email a password reset link.
+ * The answer is the same for registered and unknown emails. Returns the message to show.
+ */
+export async function requestPasswordReset(email) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/auth/reset-password-request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 429) throw new ApiError(429, await errorDetail(response, 'Too many attempts. Please wait a minute and try again.'))
+  if (response.status === 422) throw new ApiError(422, 'Please enter a valid email address.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not send the email. Please try again.')
+  return (await response.json()).message
+}
+
+/**
+ * POST /api/auth/reset-password-confirm: set the new password with the token from the email link.
+ * Every other device is signed out by the server. Returns the message to show.
+ */
+export async function confirmPasswordReset(accessToken, password) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/auth/reset-password-confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ access_token: accessToken, password }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 422) throw new ApiError(422, PASSWORD_RULES)
+  if (response.status === 400) throw new ApiError(400, await errorDetail(response, 'This reset link is invalid or has expired. Please request a new one.'))
+  if (!response.ok) throw new ApiError(response.status, 'Could not change the password. Please try again.')
+  return (await response.json()).message
+}
+
+export const PASSWORD_RULES = 'Password must be at least 8 characters and contain at least one uppercase letter and one digit'

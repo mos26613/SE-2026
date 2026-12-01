@@ -3,7 +3,8 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../config'
 import { supabase } from '../supabase'
 
 // PLACEHOLDER until User Story 1.1.2 (AB#188, student sign-in). Just enough to get a
-// Supabase session so the dashboard can call the API. No sign-up or password reset.
+// Supabase session so the dashboard can call the API. No sign-up. Password reset (US 1.1.3) starts from
+// the "Forgot password?" link.
 export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -44,6 +45,7 @@ export default function LoginPage() {
         </label>
         {error && <p role="alert" className="error-text">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <a href="/forgot-password">Forgot password?</a>
       </form>
     </main>
   )
