@@ -1,20 +1,23 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PASSWORD_RULES, confirmPasswordReset } from '../api'
-import { supabase } from '../supabase'
+import { OPENED_FROM_RECOVERY_LINK, supabase } from '../supabase'
 
 const EXPIRED = 'This reset link is invalid or has expired.'
 
 // The link in the reset email opens this page. supabase-js reads the recovery token from the
 // address and starts a short "recovery session"; we send that token to our API together with the
 // new password (US 1.1.3, AB#189). The API changes the password and signs every device out.
+// The form is shown only after that link (or the PASSWORD_RECOVERY event): a student who is just
+// signed in and opens /reset-password gets the "invalid link" page, not a change-password form.
 export default function ResetPasswordPage() {
   const [token, setToken] = useState(undefined) // undefined = still checking, null = no valid link
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState(false)
+  const [recovery, setRecovery] = useState(OPENED_FROM_RECOVERY_LINK) // came from the email link
+  const [done, setDone] = useState(undefined) // undefined = not done, else the answer of the API
 
   useEffect(() => {
     // An expired or used link comes back as #error_code=otp_expired in the address.
@@ -24,7 +27,10 @@ export default function ResetPasswordPage() {
     }
     supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token ?? null))
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY' && session) setToken(session.access_token)
+      if (event === 'PASSWORD_RECOVERY' && session) {
+        setRecovery(true)
+        setToken(session.access_token)
+      }
     })
     return () => data.subscription.unsubscribe()
   }, [])
@@ -38,10 +44,10 @@ export default function ResetPasswordPage() {
     }
     setBusy(true)
     try {
-      await confirmPasswordReset(token, password)
-      // The server already revoked every session; drop the one kept in this browser too.
+      const result = await confirmPasswordReset(token, password)
+      // Drop the session kept in this browser too (the server revoked the others).
       await supabase.auth.signOut({ scope: 'local' })
-      setDone(true)
+      setDone(result)
     } catch (err) {
       setError(err.message)
     }
@@ -54,13 +60,17 @@ export default function ResetPasswordPage() {
     return (
       <main className="login">
         <h1>Password changed</h1>
-        <p role="status">Your password was changed and you were signed out on all devices.</p>
+        {done.signedOutEverywhere ? (
+          <p role="status">Your password was changed and you were signed out on all devices.</p>
+        ) : (
+          <p role="alert">{done.message}</p>
+        )}
         <Link to="/login">Sign in with your new password</Link>
       </main>
     )
   }
 
-  if (token === null) {
+  if (!token || !recovery) {
     return (
       <main className="login">
         <h1>Reset your password</h1>

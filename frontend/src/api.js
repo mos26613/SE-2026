@@ -106,7 +106,8 @@ export async function requestPasswordReset(email) {
 
 /**
  * POST /api/auth/reset-password-confirm: set the new password with the token from the email link.
- * Every other device is signed out by the server. Returns the message to show.
+ * The server also signs every other device out. Returns { message, signedOutEverywhere }: when the
+ * password was changed but the other devices could not be signed out, signedOutEverywhere is false.
  */
 export async function confirmPasswordReset(accessToken, password) {
   let response
@@ -122,7 +123,8 @@ export async function confirmPasswordReset(accessToken, password) {
   if (response.status === 422) throw new ApiError(422, PASSWORD_RULES)
   if (response.status === 400) throw new ApiError(400, await errorDetail(response, 'This reset link is invalid or has expired. Please request a new one.'))
   if (!response.ok) throw new ApiError(response.status, 'Could not change the password. Please try again.')
-  return (await response.json()).message
+  const body = await response.json()
+  return { message: body.message, signedOutEverywhere: body.signed_out_everywhere !== false }
 }
 
 export const PASSWORD_RULES = 'Password must be at least 8 characters and contain at least one uppercase letter and one digit'

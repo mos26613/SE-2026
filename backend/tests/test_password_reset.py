@@ -18,6 +18,7 @@ from app.routers import auth as auth_module
 from app.routers.auth import (
     INVALID_RESET_LINK_MESSAGE,
     PASSWORD_RULES,
+    RESET_DONE_NOT_SIGNED_OUT_MESSAGE,
     RESET_REQUEST_MESSAGE,
     SAME_PASSWORD_MESSAGE,
     InvalidResetToken,
@@ -110,6 +111,7 @@ def test_confirm_sets_password_and_signs_out_everywhere(client, resetter):
     token = only_token(resetter)
     r = client.post("/api/auth/reset-password-confirm", json={"access_token": token, "password": NEW_PASSWORD})
     assert r.status_code == 200
+    assert r.json()["signed_out_everywhere"] is True
     assert resetter.passwords[EMAIL] == NEW_PASSWORD
     assert resetter.signed_out == [EMAIL]
 
@@ -254,9 +256,33 @@ def test_confirm_maps_same_password():
         make_resetter(handler).confirm_reset("token", NEW_PASSWORD)
 
 
-def test_confirm_reports_failed_global_sign_out():
+def test_confirm_reports_a_failed_global_sign_out_instead_of_failing():
     def handler(req):
         return httpx.Response(500) if req.url.path.endswith("/logout") else httpx.Response(200, json={})
 
-    with pytest.raises(RuntimeError):
-        make_resetter(handler).confirm_reset("token", NEW_PASSWORD)
+    assert make_resetter(handler).confirm_reset("token", NEW_PASSWORD) is False  # the password WAS changed
+
+
+def test_confirm_reports_a_network_error_during_global_sign_out():
+    def handler(req):
+        if req.url.path.endswith("/logout"):
+            raise httpx.ConnectError("network down")
+        return httpx.Response(200, json={})
+
+    assert make_resetter(handler).confirm_reset("token", NEW_PASSWORD) is False
+
+
+def test_confirm_reports_full_success_as_true():
+    assert make_resetter(lambda req: httpx.Response(200, json={})).confirm_reset("token", NEW_PASSWORD) is True
+
+
+def test_password_changed_but_sign_out_failed_gets_200_with_a_warning(client):
+    class SignOutFails:
+        def confirm_reset(self, token, password):
+            return False
+
+    main.app.dependency_overrides[auth_module.get_resetter] = lambda: SignOutFails()
+    r = client.post("/api/auth/reset-password-confirm", json={"access_token": "t", "password": NEW_PASSWORD})
+    assert r.status_code == 200  # not a 502: a retry would say "must be different from your current password"
+    assert r.json()["signed_out_everywhere"] is False
+    assert r.json()["message"] == RESET_DONE_NOT_SIGNED_OUT_MESSAGE

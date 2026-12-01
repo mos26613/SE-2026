@@ -9,7 +9,8 @@ Password reset:
       Supabase dashboard). The answer is the same whether or not the email is registered.
   The link opens the dashboard at /reset-password with a recovery token in the address.
   POST /api/auth/reset-password-confirm  {access_token, password}  -> sets the new password and signs
-      the student out on every device.
+      the student out on every device. If the password was changed but the sign-out on the other devices
+      failed, the answer is still 200, with signed_out_everywhere=false and a message that says so.
 
 In dev mode (no SUPABASE_URL) emails and reset tokens are kept in memory so the endpoints can be tried
 from /docs and tested without a database or an email provider.
@@ -158,6 +159,11 @@ def signup(body: SignupRequest, registrar: Registrar = Depends(get_registrar)):
 RESET_REQUEST_MESSAGE = "If an account exists for this email, a password reset link has been sent. The link is valid for 1 hour."
 INVALID_RESET_LINK_MESSAGE = "This reset link is invalid or has expired. Please request a new one."
 SAME_PASSWORD_MESSAGE = "The new password must be different from your current password."
+RESET_DONE_MESSAGE = "Password changed. Please sign in with your new password."
+RESET_DONE_NOT_SIGNED_OUT_MESSAGE = (
+    "Password changed, but we could not sign you out on your other devices. They stay signed in until their "
+    "session expires (up to 1 hour). Sign in with your new password."
+)
 RESET_LINK_LIFETIME_SECONDS = 3600  # documentation for the dev-mode resetter; Supabase decides in production
 
 
@@ -186,6 +192,9 @@ class ResetConfirm(BaseModel):
 
 class ResetConfirmResponse(BaseModel):
     message: str
+    # False when the password was changed but the other devices could not be signed out (they stay signed
+    # in until their session expires, at most one hour).
+    signed_out_everywhere: bool = True
 
 
 class InvalidResetToken(Exception):
@@ -199,7 +208,9 @@ class SamePassword(Exception):
 class PasswordResetter(Protocol):
     def request_reset(self, email: str) -> None: ...
 
-    def confirm_reset(self, token: str, password: str) -> None: ...
+    def confirm_reset(self, token: str, password: str) -> bool:
+        """Change the password. True if every other session was signed out too, False if that step failed."""
+        ...
 
 
 class MemoryResetter:
@@ -225,7 +236,7 @@ class MemoryResetter:
         self._tokens[token] = (email, self._clock() + self._lifetime)
         log.info("DEV MODE reset token for %s: %s (no email is sent)", email, token)
 
-    def confirm_reset(self, token: str, password: str) -> None:
+    def confirm_reset(self, token: str, password: str) -> bool:
         entry = self._tokens.get(token)
         if entry is None or self._clock() >= entry[1]:
             self._tokens.pop(token, None)
@@ -236,6 +247,7 @@ class MemoryResetter:
         del self._tokens[token]  # a reset link works once
         self.passwords[email] = password
         self.signed_out.append(email)
+        return True
 
 
 class SupabaseResetter:
@@ -263,7 +275,7 @@ class SupabaseResetter:
                 raise SignupRejected("Too many attempts. Please wait a minute and try again.", 429) from exc
             raise
 
-    def confirm_reset(self, token: str, password: str) -> None:
+    def confirm_reset(self, token: str, password: str) -> bool:
         headers = {"apikey": self._key, "Authorization": f"Bearer {token}"}
         with httpx.Client(timeout=15, transport=self._transport) as http:
             response = http.put(f"{self._auth_url}/user", headers=headers, json={"password": password})
@@ -274,10 +286,17 @@ class SupabaseResetter:
             response.raise_for_status()
             # Every other device must log in again with the new password: revoke all refresh tokens.
             # (An access token that was already issued stays valid until it expires, at most 1 hour.)
-            logout = http.post(f"{self._auth_url}/logout", params={"scope": "global"}, headers=headers)
+            # The password is already changed here, so a failure of this step is reported, not raised:
+            # an error answer would make the student retry a reset that already worked.
+            try:
+                logout = http.post(f"{self._auth_url}/logout", params={"scope": "global"}, headers=headers)
+            except httpx.HTTPError:
+                log.exception("Password changed but signing out other sessions failed")
+                return False
             if logout.status_code >= 400:
                 log.error("Password changed but signing out other sessions failed (HTTP %s)", logout.status_code)
-                raise RuntimeError("global sign-out failed")
+                return False
+            return True
 
 
 def _error_code(response: httpx.Response) -> str | None:
@@ -314,7 +333,7 @@ def reset_password_request(body: ResetRequest, resetter: PasswordResetter = Depe
 def reset_password_confirm(body: ResetConfirm, resetter: PasswordResetter = Depends(get_resetter)):
     """Set the new password with the token from the email link, and sign the student out everywhere."""
     try:
-        resetter.confirm_reset(body.access_token, body.password)
+        signed_out_everywhere = resetter.confirm_reset(body.access_token, body.password)
     except InvalidResetToken:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_RESET_LINK_MESSAGE)
     except SamePassword:
@@ -322,4 +341,7 @@ def reset_password_confirm(body: ResetConfirm, resetter: PasswordResetter = Depe
     except Exception:
         log.exception("Password reset failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not change the password. Please try again later.")
-    return ResetConfirmResponse(message="Password changed. Please sign in with your new password.")
+    return ResetConfirmResponse(
+        message=RESET_DONE_MESSAGE if signed_out_everywhere else RESET_DONE_NOT_SIGNED_OUT_MESSAGE,
+        signed_out_everywhere=signed_out_everywhere,
+    )

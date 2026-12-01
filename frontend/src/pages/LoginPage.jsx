@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../config'
 import { supabase } from '../supabase'
 
@@ -45,7 +46,7 @@ export default function LoginPage() {
         </label>
         {error && <p role="alert" className="error-text">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        <a href="/forgot-password">Forgot password?</a>
+        <Link to="/forgot-password">Forgot password?</Link>
       </form>
     </main>
   )
