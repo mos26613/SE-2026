@@ -20,11 +20,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import ai_filter
 from .auth import CurrentUser, get_current_user
-from .change_detection import compare_with_stored
+from .change_detection import compare_with_stored, merge_with_local_edits
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
-from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
+from .models import AIResult, ConflictResolutionRequest, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
@@ -59,7 +59,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
     allow_origin_regex=r"chrome-extension://.*",
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
 )
@@ -175,17 +175,25 @@ def sync_tasks(
     ai_results = ai_filter.classify_tasks(unique, settings)
     rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
 
-    # Which tasks are new, which changed on Moodle, and which came back identical (US 3.3.1).
+    # Which tasks are new, which changed on Moodle, and which came back identical (US 3.3.1 / 3.3.3).
     diff = compare_with_stored(stored, rows)
-    new_ids, modified_ids, refresh_ids = set(diff.new), set(diff.modified), set(diff.refresh)
+    new_ids, modified_ids, refresh_ids, conflict_ids = (
+        set(diff.new),
+        set(diff.modified),
+        set(diff.refresh),
+        set(diff.conflicts),
+    )
 
     to_save = []
     for row in rows:
         moodle_id = row["moodle_id"]
-        if moodle_id in modified_ids:
-            to_save.append({**row, "is_modified": True})  # the "Recently Modified" flag
-        elif moodle_id in new_ids:
+        if moodle_id in new_ids:
             to_save.append(row)
+        elif moodle_id in conflict_ids or moodle_id in modified_ids:
+            merged, has_non_conflicting, _ = merge_with_local_edits(stored[moodle_id], row)
+            if has_non_conflicting:
+                merged["is_modified"] = True
+            to_save.append(merged)
         elif moodle_id in refresh_ids:
             # Identical on Moodle, but a link, the course or a first description has to be saved.
             # Not flagged: nothing changed that the student needs to be told about.
@@ -206,9 +214,51 @@ def sync_tasks(
         created=len(diff.new),
         updated=len(diff.modified),
         unchanged=len(diff.unchanged),
+        conflicts=len(diff.conflicts),
         filtered_out=sum(1 for r in ai_results.values() if not r.is_relevant),
         ai_applied=bool(ai_results),
     )
+
+
+@app.patch("/api/tasks/{moodle_id}", response_model=TaskOut, tags=["tasks"])
+def update_task(
+    moodle_id: str,
+    body: TaskUpdate,
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Save local student edits to a task (US 3.3.3)."""
+    updates = body.model_dump(exclude_unset=True)
+    if "due_date" in updates and updates["due_date"] is not None:
+        updates["due_date"] = updates["due_date"].isoformat()
+    if not updates:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields provided to update")
+    try:
+        updated = store.update_task(user.id, moodle_id, updates)
+    except Exception:
+        log.exception("Updating task failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not update task in the database")
+    if updated is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    return updated
+
+
+@app.post("/api/tasks/{moodle_id}/resolve-conflict", response_model=TaskOut, tags=["tasks"])
+def resolve_task_conflict(
+    moodle_id: str,
+    body: ConflictResolutionRequest,
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Resolve a sync conflict by keeping local edits or accepting Moodle's values (US 3.3.3)."""
+    try:
+        resolved = store.resolve_conflict(user.id, moodle_id, body.resolution)
+    except Exception:
+        log.exception("Resolving task conflict failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not resolve task conflict")
+    if resolved is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    return resolved
 
 
 @app.get("/api/tasks", response_model=list[TaskOut], tags=["tasks"])

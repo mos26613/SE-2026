@@ -39,6 +39,9 @@ erDiagram
         timestamptz due_date
         text status "open or done"
         boolean is_modified
+        text[] edited_fields "US 3.3.3"
+        boolean has_conflict "US 3.3.3"
+        jsonb conflict_data "US 3.3.3"
         boolean is_relevant
         text ai_category
         smallint ai_priority "1 to 5"
@@ -80,6 +83,12 @@ key when one of its columns is empty, so a task without a course is allowed.
 example the lecturer moved the due date. The dashboard uses it for the "Recently Modified" badge. The sync
 sets it (User Story 3.3.1) when a task comes back with a different title, description or due date.
 Nothing clears it yet.
+
+**Conflict resolution (`edited_fields`, `has_conflict`, `conflict_data`).** When a student edits
+`title`, `description`, or `due_date` locally (US 3.3.3), those field names are recorded in
+`edited_fields`. If a later Moodle sync sends a different value for an edited field, the local value
+is preserved and the incoming Moodle value is stored in `conflict_data` with `has_conflict = true`
+until the student chooses to keep their edit or accept Moodle's value.
 
 **One row per assignment.** The `(user_id, moodle_id)` uniqueness lets the sync update an existing task
 instead of creating a duplicate.

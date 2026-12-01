@@ -103,6 +103,35 @@ class SyncDiff:
     modified: list[str] = field(default_factory=list)  # saved before, and the details changed
     unchanged: list[str] = field(default_factory=list)  # saved before, identical
     refresh: list[str] = field(default_factory=list)  # unchanged, but a link/course/first description needs saving
+    conflicts: list[str] = field(default_factory=list)  # locally edited fields clashed with Moodle
+
+
+def merge_with_local_edits(stored: dict, incoming: dict) -> tuple[dict, bool, bool]:
+    """Merge an incoming Moodle row with a stored row that may have local edits (US 3.3.3).
+
+    Returns ``(merged_row, has_non_conflicting_modifications, has_conflict)``:
+    - Fields not in ``stored['edited_fields']`` accept Moodle's value (and flag ``is_modified``).
+    - Fields in ``stored['edited_fields']`` preserve the local value; if Moodle sent a different
+      value, it is recorded in ``conflict_data`` and ``has_conflict`` is set to True.
+    """
+    edited = set(stored.get("edited_fields") or [])
+    changed = changed_fields(stored, incoming)
+    non_conflicting = [f for f in changed if f not in edited]
+    conflicting = [f for f in changed if f in edited]
+
+    merged = dict(incoming)
+    conflict_data = dict(stored.get("conflict_data") or {})
+    for field_name in edited:
+        if field_name in stored:
+            merged[field_name] = stored[field_name]
+    for field_name in conflicting:
+        conflict_data[field_name] = incoming.get(field_name)
+
+    has_conflict = bool(conflicting) or bool(stored.get("has_conflict"))
+    if conflict_data:
+        merged["conflict_data"] = conflict_data
+    merged["has_conflict"] = has_conflict
+    return merged, bool(non_conflicting), bool(conflicting)
 
 
 def compare_with_stored(stored: dict[str, dict], incoming: list[dict]) -> SyncDiff:
@@ -116,8 +145,14 @@ def compare_with_stored(stored: dict[str, dict], incoming: list[dict]) -> SyncDi
         old = stored.get(moodle_id)
         if old is None:
             diff.new.append(moodle_id)
-        elif changed_fields(old, row):
-            diff.modified.append(moodle_id)
+            continue
+        edited = set(old.get("edited_fields") or [])
+        changed = changed_fields(old, row)
+        if changed:
+            if any(f in edited for f in changed):
+                diff.conflicts.append(moodle_id)
+            if any(f not in edited for f in changed):
+                diff.modified.append(moodle_id)
         else:
             diff.unchanged.append(moodle_id)
             if refreshed_fields(old, row):

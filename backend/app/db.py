@@ -21,18 +21,24 @@ from .models import TaskOut
 COLUMNS = [
     "moodle_id", "title", "moodle_course_id", "description", "due_date", "moodle_url",
     "is_relevant", "ai_category", "ai_priority", "ai_summary", "is_modified",
+    "edited_fields", "has_conflict", "conflict_data",
 ]
 
 # What we read back to tell whether an incoming task changed (see change_detection.py).
 # ai_category tells us whether the AI has already looked at the task. The course name comes
 # from the courses table (added in existing_tasks), like in list_tasks.
-COMPARE_COLUMNS = "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category"
+COMPARE_COLUMNS = (
+    "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
+    "edited_fields,has_conflict,conflict_data"
+)
 
 
 class TaskStore(Protocol):
     def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]: ...
     def upsert(self, user_id: str, rows: list[dict]) -> None: ...
     def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]: ...
+    def update_task(self, user_id: str, moodle_id: str, updates: dict) -> TaskOut | None: ...
+    def resolve_conflict(self, user_id: str, moodle_id: str, resolution: str) -> TaskOut | None: ...
 
 
 def _sort_key(task: TaskOut):
@@ -59,6 +65,30 @@ class MemoryStore:
         if not include_filtered:
             tasks = [t for t in tasks if t.is_relevant]
         return sorted(tasks, key=_sort_key)
+
+    def update_task(self, user_id: str, moodle_id: str, updates: dict) -> TaskOut | None:
+        mine = self._data.get(user_id, {})
+        row = mine.get(moodle_id)
+        if row is None:
+            return None
+        edited = list(dict.fromkeys([*(row.get("edited_fields") or []), *(k for k in updates if k in ("title", "description", "due_date"))]))
+        updated = {**row, **updates, "edited_fields": edited}
+        mine[moodle_id] = updated
+        return TaskOut(**updated)
+
+    def resolve_conflict(self, user_id: str, moodle_id: str, resolution: str) -> TaskOut | None:
+        mine = self._data.get(user_id, {})
+        row = mine.get(moodle_id)
+        if row is None:
+            return None
+        conflict_data = row.get("conflict_data") or {}
+        if resolution == "use_moodle":
+            edited = [f for f in (row.get("edited_fields") or []) if f not in conflict_data]
+            updated = {**row, **conflict_data, "edited_fields": edited, "has_conflict": False, "conflict_data": None}
+        else:
+            updated = {**row, "has_conflict": False, "conflict_data": None}
+        mine[moodle_id] = updated
+        return TaskOut(**updated)
 
 
 class SupabaseStore:
@@ -144,3 +174,51 @@ class SupabaseStore:
             course = row.pop(self._courses, None) or {}
             tasks.append(TaskOut(**row, course_name=course.get("name")))
         return tasks
+
+    def _get_task_row(self, user_id: str, moodle_id: str) -> dict | None:
+        res = (
+            self._client.table(self._table)
+            .select(f"*, {self._courses}(name)")
+            .eq("user_id", user_id)
+            .eq("moodle_id", moodle_id)
+            .limit(1)
+            .execute()
+        )
+        return res.data[0] if res.data else None
+
+    def update_task(self, user_id: str, moodle_id: str, updates: dict) -> TaskOut | None:
+        row = self._get_task_row(user_id, moodle_id)
+        if row is None:
+            return None
+        edited = list(dict.fromkeys([*(row.get("edited_fields") or []), *(k for k in updates if k in ("title", "description", "due_date"))]))
+        res = (
+            self._client.table(self._table)
+            .update({**updates, "edited_fields": edited})
+            .eq("user_id", user_id)
+            .eq("moodle_id", moodle_id)
+            .execute()
+        )
+        updated = res.data[0] if res.data else {**row, **updates, "edited_fields": edited}
+        course = row.get(self._courses) or {}
+        return TaskOut(**{k: v for k, v in updated.items() if k != self._courses}, course_name=course.get("name"))
+
+    def resolve_conflict(self, user_id: str, moodle_id: str, resolution: str) -> TaskOut | None:
+        row = self._get_task_row(user_id, moodle_id)
+        if row is None:
+            return None
+        conflict_data = row.get("conflict_data") or {}
+        if resolution == "use_moodle":
+            edited = [f for f in (row.get("edited_fields") or []) if f not in conflict_data]
+            patch = {**conflict_data, "edited_fields": edited, "has_conflict": False, "conflict_data": None}
+        else:
+            patch = {"has_conflict": False, "conflict_data": None}
+        res = (
+            self._client.table(self._table)
+            .update(patch)
+            .eq("user_id", user_id)
+            .eq("moodle_id", moodle_id)
+            .execute()
+        )
+        updated = res.data[0] if res.data else {**row, **patch}
+        course = row.get(self._courses) or {}
+        return TaskOut(**{k: v for k, v in updated.items() if k != self._courses}, course_name=course.get("name"))

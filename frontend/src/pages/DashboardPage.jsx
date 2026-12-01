@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchSummary, fetchTasks } from '../api'
+import { fetchSummary, fetchTasks, resolveTaskConflict, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import SummaryWidgets from '../components/SummaryWidgets'
@@ -45,6 +45,22 @@ export default function DashboardPage({ token }) {
     load()
   }, [load])
 
+  const handleUpdateTask = useCallback(async (moodleId, patch) => {
+    const updated = await updateTask(token, moodleId, patch)
+    setState((s) => ({
+      ...s,
+      tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? updated : t)),
+    }))
+  }, [token])
+
+  const handleResolveConflict = useCallback(async (moodleId, resolution) => {
+    const resolved = await resolveTaskConflict(token, moodleId, resolution)
+    setState((s) => ({
+      ...s,
+      tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? resolved : t)),
+    }))
+  }, [token])
+
   const courseCount = new Set(state.tasks.map((t) => t.course_name ?? '')).size
 
   return (
@@ -88,7 +104,11 @@ export default function DashboardPage({ token }) {
             <ul className="task-list" aria-label="Tasks">
               {state.tasks.map((task) => (
                 <li key={task.moodle_id}>
-                  <TaskCard task={task} />
+                  <TaskCard
+                    task={task}
+                    onUpdateTask={handleUpdateTask}
+                    onResolveConflict={handleResolveConflict}
+                  />
                 </li>
               ))}
             </ul>

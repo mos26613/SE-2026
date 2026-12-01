@@ -22,6 +22,40 @@ export async function fetchTasks(accessToken) {
   return response.json()
 }
 
+/** PATCH /api/tasks/{moodle_id}: save local student edits (US 3.3.3). */
+export async function updateTask(accessToken, moodleId, patch) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/${encodeURIComponent(moodleId)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not update the task. Please try again.')
+  return response.json()
+}
+
+/** POST /api/tasks/{moodle_id}/resolve-conflict: keep local edits or use Moodle values (US 3.3.3). */
+export async function resolveTaskConflict(accessToken, moodleId, resolution) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/${encodeURIComponent(moodleId)}/resolve-conflict`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolution }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not resolve the conflict. Please try again.')
+  return response.json()
+}
+
 /**
  * GET /api/tasks/summary: how many open tasks are overdue, due within 24 hours, due within 7 days
  * ({ overdue, due_today, due_this_week, as_of }). Counted by the backend from the same tasks as the list.
