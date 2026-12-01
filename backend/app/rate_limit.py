@@ -1,19 +1,22 @@
 """Rate limiting for the sync endpoint (User Story 3.1.4, AB#381).
 
-A middleware counts the requests to the endpoints listed in RULES in a sliding one-minute window.
-Over the quota the request is stopped with 429 Too Many Requests and a Retry-After header, before
-it reaches the (slow, paid) AI filter or the database.
+Requests to the endpoints listed in RULES are counted in a sliding one-minute window. Over the quota the
+request is stopped with 429 Too Many Requests and a Retry-After header, before it reaches the (slow,
+paid) AI filter or the database. Two counters protect an endpoint, one on each side of the login check:
 
-Two counters protect an endpoint:
-  * per student (the bearer token): the quota that matters, `sync_rate_limit_per_minute`;
-  * per IP address: a higher ceiling (`rate_limit_ip_per_minute`) that also catches callers who send
-    garbage or endlessly changing tokens, which would otherwise each get a fresh per-student counter.
+  * per IP address, in a middleware that runs BEFORE the login check: a higher ceiling
+    (`rate_limit_ip_per_minute`) that stops callers who flood the API with invalid or endlessly changing
+    tokens, before each of those requests costs an authentication;
+  * per student, in the dependency `limit_per_student` that runs AFTER the login check: the quota that
+    matters (`sync_rate_limit_per_minute`). It is counted on the verified student id, so it can neither be
+    dodged by a new token (tokens are renewed every hour) nor by a forged id.
 
-Every answer from a limited endpoint carries X-RateLimit-Limit / -Remaining / -Reset (seconds until the
-window frees a slot). Counters live in this process's memory: right for one backend process (our
-Docker setup); with several workers each would count separately.
+Answers of a limited endpoint carry X-RateLimit-Limit / -Remaining / -Reset (seconds until the window
+frees a slot) for the per-student quota; a 429 also carries Retry-After. Counters live in this process's
+memory: right for one backend process (our Docker setup); with several workers each would count separately.
+
+To protect another endpoint: add it to RULES and put `dependencies=[Depends(limit_per_student)]` on it.
 """
-import hashlib
 import math
 import threading
 import time
@@ -21,9 +24,10 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
-from starlette.requests import Request
+from fastapi import Depends, HTTPException, Request, Response
 from starlette.responses import JSONResponse
 
+from .auth import CurrentUser, get_current_user
 from .config import Settings, get_settings
 
 WINDOW_SECONDS = 60.0
@@ -79,16 +83,12 @@ class SlidingWindowLimiter:
 _limiter = SlidingWindowLimiter()
 
 
-def _identity(request: Request) -> str:
-    """Who is calling: a short hash of the bearer token (never stored in clear), else the IP address."""
-    header = request.headers.get("authorization", "")
-    if header.lower().startswith("bearer ") and header[7:].strip():
-        return "token:" + hashlib.sha256(header[7:].strip().encode()).hexdigest()[:16]
-    return "ip:" + _client_ip(request)
-
-
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
+
+
+def _too_many(decision: Decision) -> str:
+    return f"Too many requests. Please wait {decision.retry_after} seconds and try again."
 
 
 def _headers(decision: Decision) -> dict[str, str]:
@@ -100,7 +100,7 @@ def _headers(decision: Decision) -> dict[str, str]:
 
 
 class RateLimitMiddleware:
-    """Pure ASGI middleware. Create it with add_middleware(RateLimitMiddleware)."""
+    """Pure ASGI middleware: the per-IP ceiling, before the login check. Add it with add_middleware."""
 
     def __init__(
         self,
@@ -118,34 +118,39 @@ class RateLimitMiddleware:
             return
 
         request = Request(scope)
-        field = RULES.get((request.method, request.url.path))
+        path = request.url.path
         settings = self._settings()
-        if field is None or not settings.rate_limit_enabled:
+        if (request.method, path) not in RULES or not settings.rate_limit_enabled:
             await self.app(scope, receive, send)
             return
 
-        path = request.url.path
-        quota = int(getattr(settings, field))
-        ip_decision = self._limiter.hit(f"{path}|ceiling:{_client_ip(request)}", settings.rate_limit_ip_per_minute)
-        decision = ip_decision
-        if ip_decision.allowed:
-            decision = self._limiter.hit(f"{path}|{_identity(request)}", quota)
-
+        decision = self._limiter.hit(f"{path}|ip:{_client_ip(request)}", settings.rate_limit_ip_per_minute)
         if not decision.allowed:
             response = JSONResponse(
                 status_code=429,
-                content={"detail": f"Too many requests. Please wait {decision.retry_after} seconds and try again."},
+                content={"detail": _too_many(decision)},
                 headers={**_headers(decision), "Retry-After": str(decision.retry_after)},
             )
             await response(scope, receive, send)
             return
+        await self.app(scope, receive, send)
 
-        async def send_with_headers(message):
-            if message["type"] == "http.response.start":
-                headers = list(message.get("headers", []))
-                for name, value in _headers(decision).items():
-                    headers.append((name.lower().encode(), value.encode()))
-                message = {**message, "headers": headers}
-            await send(message)
 
-        await self.app(scope, receive, send_with_headers)
+def limit_per_student(
+    request: Request,
+    response: Response,
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Dependency: count this request for the logged-in student (see the module docstring)."""
+    field = RULES.get((request.method, request.url.path))
+    if field is None or not settings.rate_limit_enabled:
+        return
+    decision = _limiter.hit(f"{request.url.path}|user:{user.id}", int(getattr(settings, field)))
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=_too_many(decision),
+            headers={**_headers(decision), "Retry-After": str(decision.retry_after)},
+        )
+    response.headers.update(_headers(decision))

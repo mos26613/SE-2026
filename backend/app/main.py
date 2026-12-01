@@ -24,7 +24,7 @@ from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
-from .rate_limit import RateLimitMiddleware
+from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
 from .routers import chat as chat_router
 from .summary import TaskSummary, summarize
@@ -48,8 +48,9 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# Added before CORS, so CORS wraps it: a 429 answer still carries the CORS headers and the browser or
-# the extension can read it. Counts requests to the sync endpoint only (US 3.1.4, see rate_limit.py).
+# The per-IP ceiling on the sync endpoint (US 3.1.4, see rate_limit.py); the per-student quota is the
+# dependency limit_per_student on the endpoint. Added before CORS, so CORS wraps it: a 429 answer still
+# carries the CORS headers and the browser or the extension can read it.
 app.add_middleware(RateLimitMiddleware)
 
 app.add_middleware(
@@ -144,7 +145,7 @@ def health_db(settings: Settings = Depends(get_settings)):
     return {"status": result.status}
 
 
-@app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"])
+@app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"], dependencies=[Depends(limit_per_student)])
 def sync_tasks(
     body: SyncRequest,
     user: CurrentUser = Depends(get_current_user),

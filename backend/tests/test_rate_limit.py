@@ -1,18 +1,20 @@
 """Tests for rate limiting of the sync endpoint (User Story 3.1.4, AB#381).
 
-The limiter is tested with a fake clock (no sleeping), the middleware on a tiny app that has the
-same endpoint, and the real app once to see the sync endpoint is really protected.
+The limiter is tested with a fake clock (no sleeping), the two counters (per-IP middleware and the
+per-student dependency) on a tiny app that has the same endpoint, and the real app once to see the sync
+endpoint is really protected.
 
 Run:  python -m pytest tests/test_rate_limit.py -v
 """
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.testclient import TestClient
 
 from app import main, rate_limit
+from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import MemoryStore
-from app.rate_limit import RateLimitMiddleware, SlidingWindowLimiter
+from app.rate_limit import RateLimitMiddleware, SlidingWindowLimiter, limit_per_student
 
 SYNC = "/api/tasks/sync"
 
@@ -86,17 +88,28 @@ def test_old_counters_are_swept(monkeypatch):
     assert set(limiter._hits) == {"new"}
 
 
-# --- the middleware ------------------------------------------------------------
+# --- the two counters on a tiny app -------------------------------------------------
 
 def make_client(limit=3, ip_limit=60, enabled=True, clock=None):
     settings = Settings(
         _env_file=None, rate_limit_enabled=enabled, sync_rate_limit_per_minute=limit, rate_limit_ip_per_minute=ip_limit
     )
     limiter = SlidingWindowLimiter(clock=clock or Clock())
+    # The per-student counter reads the shared limiter, so this app gets its own for the test.
+    rate_limit._limiter = limiter
     app = FastAPI()
     app.add_middleware(RateLimitMiddleware, limiter=limiter, settings_provider=lambda: settings)
+    app.dependency_overrides[get_settings] = lambda: settings
 
-    @app.post(SYNC)
+    def fake_login(x_student: str | None = Header(None), authorization: str | None = Header(None)):
+        # The student is named by X-Student; the token (Authorization) may change freely.
+        if not x_student:
+            raise HTTPException(401, "Missing login")
+        return CurrentUser(id=x_student, access_token=authorization or "")
+
+    app.dependency_overrides[get_current_user] = fake_login
+
+    @app.post(SYNC, dependencies=[Depends(limit_per_student)])
     def sync():
         return {"ok": True}
 
@@ -104,37 +117,44 @@ def make_client(limit=3, ip_limit=60, enabled=True, clock=None):
     def read_sync():
         return {"ok": True}
 
-    @app.post("/api/chat")
+    @app.post("/api/chat", dependencies=[Depends(limit_per_student)])
     def chat():
         return {"ok": True}
 
     return TestClient(app)
 
 
-def bearer(token: str) -> dict:
-    return {"Authorization": f"Bearer {token}"}
+@pytest.fixture(autouse=True)
+def restore_limiter():
+    original = rate_limit._limiter
+    yield
+    rate_limit._limiter = original
+
+
+def student(name: str, token: str = "token") -> dict:
+    return {"X-Student": name, "Authorization": f"Bearer {token}"}
 
 
 def test_requests_within_the_quota_are_processed_without_throttling():
     client = make_client(limit=3)
     for _ in range(3):
-        assert client.post(SYNC, headers=bearer("t1")).status_code == 200
+        assert client.post(SYNC, headers=student("s1")).status_code == 200
 
 
 def test_every_answer_carries_the_rate_limit_headers():
     client = make_client(limit=3)
-    first = client.post(SYNC, headers=bearer("t1"))
+    first = client.post(SYNC, headers=student("s1"))
     assert first.headers["X-RateLimit-Limit"] == "3"
     assert first.headers["X-RateLimit-Remaining"] == "2"
     assert int(first.headers["X-RateLimit-Reset"]) > 0
-    assert client.post(SYNC, headers=bearer("t1")).headers["X-RateLimit-Remaining"] == "1"
+    assert client.post(SYNC, headers=student("s1")).headers["X-RateLimit-Remaining"] == "1"
 
 
 def test_request_over_the_quota_gets_429_with_retry_after():
     client = make_client(limit=3)
     for _ in range(3):
-        client.post(SYNC, headers=bearer("t1"))
-    r = client.post(SYNC, headers=bearer("t1"))
+        client.post(SYNC, headers=student("s1"))
+    r = client.post(SYNC, headers=student("s1"))
     assert r.status_code == 429
     assert int(r.headers["Retry-After"]) >= 1
     assert r.headers["X-RateLimit-Limit"] == "3"
@@ -145,44 +165,76 @@ def test_request_over_the_quota_gets_429_with_retry_after():
 def test_works_again_after_the_wait():
     clock = Clock()
     client = make_client(limit=2, clock=clock)
-    client.post(SYNC, headers=bearer("t1"))
-    client.post(SYNC, headers=bearer("t1"))
-    blocked = client.post(SYNC, headers=bearer("t1"))
+    client.post(SYNC, headers=student("s1"))
+    client.post(SYNC, headers=student("s1"))
+    blocked = client.post(SYNC, headers=student("s1"))
     clock.now += int(blocked.headers["Retry-After"])
-    assert client.post(SYNC, headers=bearer("t1")).status_code == 200
+    assert client.post(SYNC, headers=student("s1")).status_code == 200
 
 
 def test_each_student_has_their_own_quota():
     client = make_client(limit=2)
     for _ in range(2):
-        client.post(SYNC, headers=bearer("student-1"))
-    assert client.post(SYNC, headers=bearer("student-1")).status_code == 429
-    assert client.post(SYNC, headers=bearer("student-2")).status_code == 200
+        client.post(SYNC, headers=student("student-1"))
+    assert client.post(SYNC, headers=student("student-1")).status_code == 429
+    assert client.post(SYNC, headers=student("student-2")).status_code == 200
 
 
-def test_changing_tokens_does_not_get_around_the_ip_ceiling():
+def test_a_new_token_does_not_reset_the_students_quota():
+    client = make_client(limit=2)
+    client.post(SYNC, headers=student("s1", token="before-refresh"))
+    client.post(SYNC, headers=student("s1", token="after-refresh"))
+    assert client.post(SYNC, headers=student("s1", token="a-third-token")).status_code == 429
+
+
+def test_an_endpoint_without_a_rule_is_not_limited():
+    client = make_client(limit=1)
+    # /api/chat has the dependency but no entry in RULES: it is not limited, only the sync endpoint is
+    assert client.post(SYNC, headers=student("s1")).status_code == 200
+    assert client.post("/api/chat", headers=student("s1")).status_code == 200
+    assert client.post("/api/chat", headers=student("s1")).status_code == 200
+    assert client.post(SYNC, headers=student("s1")).status_code == 429
+
+
+def test_requests_without_a_valid_login_do_not_use_up_a_students_quota():
+    client = make_client(limit=2)
+    for _ in range(5):
+        assert client.post(SYNC).status_code == 401  # no login: refused before the quota is counted
+    assert client.post(SYNC, headers=student("s1")).status_code == 200
+    assert client.post(SYNC, headers=student("s1")).status_code == 200
+
+
+def test_changing_students_does_not_get_around_the_ip_ceiling():
     client = make_client(limit=3, ip_limit=5)
-    codes = [client.post(SYNC, headers=bearer(f"garbage-{i}")).status_code for i in range(7)]
+    codes = [client.post(SYNC, headers=student(f"made-up-{i}")).status_code for i in range(7)]
     assert codes == [200] * 5 + [429] * 2
 
 
-def test_without_a_token_the_ip_address_is_counted():
-    client = make_client(limit=2)
-    assert [client.post(SYNC).status_code for _ in range(3)] == [200, 200, 429]
+def test_the_ip_ceiling_also_counts_requests_without_a_login():
+    client = make_client(limit=3, ip_limit=3)
+    assert [client.post(SYNC).status_code for _ in range(4)] == [401, 401, 401, 429]
 
 
-def test_other_methods_and_endpoints_are_not_counted():
+def test_the_ip_ceiling_answer_has_retry_after_too():
+    client = make_client(limit=3, ip_limit=1)
+    client.post(SYNC, headers=student("s1"))
+    r = client.post(SYNC, headers=student("s2"))
+    assert r.status_code == 429
+    assert int(r.headers["Retry-After"]) >= 1
+    assert r.headers["X-RateLimit-Limit"] == "1"
+
+
+def test_other_methods_are_not_counted():
     client = make_client(limit=1)
     for _ in range(5):
-        assert client.get(SYNC, headers=bearer("t1")).status_code == 200
-        assert client.post("/api/chat", headers=bearer("t1")).status_code == 200
-    assert client.post(SYNC, headers=bearer("t1")).status_code == 200  # still has its quota
+        assert client.get(SYNC, headers=student("s1")).status_code == 200
+    assert client.post(SYNC, headers=student("s1")).status_code == 200  # still has its quota
 
 
 def test_can_be_switched_off():
     client = make_client(limit=1, enabled=False)
-    assert all(client.post(SYNC, headers=bearer("t1")).status_code == 200 for _ in range(5))
-    assert "X-RateLimit-Limit" not in client.post(SYNC, headers=bearer("t1")).headers
+    assert all(client.post(SYNC, headers=student("s1")).status_code == 200 for _ in range(5))
+    assert "X-RateLimit-Limit" not in client.post(SYNC, headers=student("s1")).headers
 
 
 # --- the real app ----------------------------------------------------------------
@@ -192,7 +244,7 @@ def real_client(monkeypatch):
     settings = Settings(
         _env_file=None, supabase_url="", rate_limit_enabled=True, sync_rate_limit_per_minute=2, cors_origins="http://localhost:5173"
     )
-    monkeypatch.setattr(rate_limit, "get_settings", lambda: settings)
+    monkeypatch.setattr(rate_limit, "get_settings", lambda: settings)  # the middleware reads settings this way
     rate_limit._limiter.clear()
     main.app.dependency_overrides[get_settings] = lambda: settings
     monkeypatch.setattr(main, "_memory_store", MemoryStore())
@@ -204,12 +256,23 @@ def real_client(monkeypatch):
 BODY = {"tasks": [{"moodle_id": "101", "title": "Homework 3"}]}
 
 
-def test_the_real_sync_endpoint_is_limited(real_client):
-    assert real_client.post(SYNC, json=BODY).status_code == 200
+def test_the_real_sync_endpoint_is_limited_per_student(real_client):
+    first = real_client.post(SYNC, json=BODY)
+    assert first.status_code == 200
+    assert first.headers["X-RateLimit-Remaining"] == "1"
     assert real_client.post(SYNC, json=BODY).status_code == 200
     third = real_client.post(SYNC, json=BODY)
     assert third.status_code == 429
     assert "Retry-After" in third.headers
+
+
+def test_a_refused_request_does_not_reach_the_ai_or_the_database(real_client, monkeypatch):
+    called = []
+    monkeypatch.setattr(main.ai_filter, "classify_tasks", lambda tasks, settings: called.append(1) or {})
+    for _ in range(2):
+        real_client.post(SYNC, json=BODY)
+    assert real_client.post(SYNC, json=BODY).status_code == 429
+    assert len(called) == 2  # only the two accepted requests ran the AI filter
 
 
 def test_the_429_answer_can_be_read_by_the_dashboard_and_the_extension(real_client):
