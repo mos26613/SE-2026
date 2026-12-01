@@ -98,9 +98,189 @@ class IsraeliIdRedactor:
         return value.replace("-", "").replace(" ", "")
 
 
+# ---------------------------------------------------------------------------
+# User Story 5.2.2: Email addresses and personal names
+# ---------------------------------------------------------------------------
+
+
+class EmailRedactor:
+    """Finds email addresses such as ``dana.levi@mail.tau.ac.il``.
+
+    Requires a domain with at least a two-letter TLD so ``@mention`` handles
+    are left alone, and stops before trailing sentence punctuation.
+    """
+
+    label = "EMAIL"
+
+    _pattern = re.compile(
+        r"(?<![A-Za-z0-9._%+-])"
+        r"[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*"
+        r"@"
+        r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+        r"\b"
+    )
+
+    def find(self, text: str) -> Iterable[Span]:
+        for match in self._pattern.finditer(text):
+            yield match.span()
+
+    def key(self, value: str) -> str:
+        return value.strip().lower()
+
+
+# Curated common first names (Hebrew and English/transliterated) used to detect
+# unlabeled "First Last" names without masking capitalized course titles such as
+# "Linear Algebra" or "Software Engineering".
+_EN_FIRST_NAMES: frozenset[str] = frozenset(
+    {
+        "adam", "adi", "agam", "alex", "alexander", "alice", "alon", "amit", "amir",
+        "anna", "ari", "ariel", "avigail", "avi", "aviad", "aviv", "ayala", "ayelet",
+        "bar", "barak", "ben", "benjamin", "carmel", "chen", "dan", "dana", "daniel",
+        "danielle", "david", "dor", "doron", "eden", "efrat", "ehud", "eitan", "eli",
+        "elad", "ella", "emily", "emma", "eran", "erez", "esther", "etai", "eyal",
+        "gal", "galit", "gideon", "gil", "gilad", "guy", "hadar", "hagar", "hana",
+        "hannah", "hila", "idan", "ido", "ilan", "ilana", "inbal", "itai", "itamar",
+        "itzhak", "jacob", "john", "jonathan", "karen", "keren", "kfir", "liat",
+        "lior", "liran", "lihi", "maayan", "maya", "michael", "michal", "miriam",
+        "mor", "moran", "moshe", "nadav", "naomi", "neta", "nir", "nitzan", "noa",
+        "noam", "ofer", "ofir", "omer", "omri", "or", "oren", "ori", "orly", "osher",
+        "peleg", "rachel", "ran", "raz", "rebecca", "roei", "roi", "ron", "roni",
+        "rotem", "ruth", "saar", "sagi", "sapir", "sarah", "shai", "shaked", "shani",
+        "shira", "shlomi", "shlomo", "sivan", "stav", "tal", "tamar", "tamir",
+        "tehil", "tehila", "tom", "tomer", "uri", "yael", "yair", "yaniv", "yarden",
+        "yaron", "yehuda", "yoav", "yonatan", "yoni", "yossi", "yuval", "zohar",
+    }
+)
+
+_HE_FIRST_NAMES: frozenset[str] = frozenset(
+    {
+        "אבי", "אביגיל", "אביב", "אביעד", "אדם", "אהוד", "אופיר", "אור", "אורי",
+        "אורית", "אורלי", "אייל", "אילן", "אילנה", "איתי", "איתמר", "אלון", "אלי",
+        "אלה", "אלעד", "אמיר", "אפרת", "אריאל", "ארז", "אסתר", "בנימין", "בר",
+        "ברק", "גיא", "גיל", "גל", "גלית", "דוד", "דור", "דורון", "דן", "דנה",
+        "דניאל", "דניאלה", "הדר", "הגר", "הילה", "זוהר", "חן", "חנה", "טל", "יאיר",
+        "יהודה", "יואב", "יונתן", "יוני", "יוסי", "יובל", "יעל", "יניב", "יצחק",
+        "ירדן", "ירון", "כפיר", "כרמל", "ליהי", "ליאור", "ליאת", "לירן", "מאיה",
+        "מור", "מורן", "מיכאל", "מיכל", "מעיין", "מרים", "משה", "נדב", "נועה",
+        "נועם", "נטע", "ניצן", "ניר", "נעמי", "ספיר", "סיון", "סתיו", "עדן",
+        "עדי", "עומר", "עומרי", "עופר", "עידו", "עידן", "עמית", "ענבל", "ערן",
+        "פלג", "רות", "רותם", "רז", "רחל", "רועי", "רון", "רוני", "שגיא", "שי",
+        "שירה", "שלומי", "שלמה", "שני", "שקד", "שרה", "תהילה", "תום", "תומר",
+        "תמר", "תמיר",
+    }
+)
+
+# Common Hebrew words that may follow a first name in prose without being a surname.
+_HE_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "של", "על", "את", "עם", "אל", "מן", "לא", "כן", "או", "גם", "רק", "כי",
+        "אם", "מה", "מי", "איך", "למה", "כמה", "כל", "הוא", "היא", "הם", "הן",
+        "אני", "אתה", "אתם", "אנחנו", "זה", "זאת", "אלה", "אלו", "יש", "אין",
+        "היה", "היתה", "היו", "יהיה", "אפשר", "צריך", "רוצה", "הגיש", "הגישה",
+        "שלח", "שלחה", "כתב", "כתבה", "ביקש", "ביקשה", "קיבל", "קיבלה", "בקורס",
+        "במבחן", "במטלה", "בבקשה", "תודה", "שלום", "בברכה", "לכבוד",
+    }
+)
+
+# Common English words that can appear capitalized in headings/sentences and
+# should not be treated as a surname after a first name.
+_EN_NON_SURNAMES: frozenset[str] = frozenset(
+    {
+        "and", "or", "the", "for", "from", "with", "about", "regarding", "in", "on",
+        "at", "to", "by", "of", "is", "was", "are", "were", "has", "have", "had",
+        "homework", "assignment", "exam", "quiz", "course", "grade", "appeal",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "june", "july", "august",
+        "september", "october", "november", "december",
+    }
+)
+
+
+class NameRedactor:
+    """Finds personal names in English and Hebrew text.
+
+    Matches names in two ways so both common and uncommon names are caught while
+    leaving course titles and normal prose alone:
+      1. After a title, role label, salutation, or sign-off (e.g. ``Dr. David Cohen``,
+         ``Student: Dana Levi``, ``ד"ר דוד כהן``, ``שם: דנה לוי``, ``בברכה, נועה``).
+      2. Unlabeled ``First Last`` pairs when the first token is a recognized first name
+         and the following token looks like a surname rather than a stopword.
+    """
+
+    label = "NAME"
+
+    _EN_PART = r"[A-Z][a-z]{1,24}(?:[-'][A-Za-z][a-z]{1,24})?"
+    _HE_PART = r"[א-ת]{2,20}(?:[-'][א-ת]{2,20})?"
+
+    # Contextual prefix (group 0 includes prefix; group 'name' is only the name itself).
+    _en_context = re.compile(
+        rf"(?<!\w)(?:"
+        rf"(?:Dr|Prof|Mr|Mrs|Ms|Miss)\.?\s+|"
+        rf"(?:Student(?:\s+Name)?|Name|Grader|Lecturer|Instructor|Professor|TA|Author|Submitted\s+by|From|To)\s*:\s*|"
+        rf"(?:Dear|Hi|Hello)\s+(?:(?:Dr|Prof|Mr|Mrs|Ms)\.?\s+)?|"
+        rf"(?:Regards|Sincerely|Best(?:\s+regards)?|Thanks)\s*,\s*"
+        rf")(?P<name>{_EN_PART}(?:\s+(?:(?:Ben|Bar|Abu|Al|El|De|Van|Von)\s+)?{_EN_PART})?)\b"
+    )
+
+    _he_context = re.compile(
+        rf"(?<![א-ת])(?:"
+        rf'(?:ד"ר|דר\'|פרופ[\'׳]|מר|גב\'|גברת|עו"ד)\s+|'
+        rf"(?:שם(?:\s+מלא|\s+הסטודנט(?:ית)?)?|סטודנט(?:ית)?|בודק(?:ת)?|מרצה|מתרגל(?:ת)?|מגיש(?:ה)?|שולח|מאת|עבור)\s*:\s*|"
+        rf'(?:לכבוד|שלום|היי)\s+(?:(?:ד"ר|דר\'|פרופ[\'׳]|מר|גב\')\s+)?|'
+        rf"בברכה\s*,?\s*\n\s*|בברכה\s*,\s*"
+        rf")(?P<name>{_HE_PART}(?:\s+(?:(?:בן|בר|אבו)\s+)?{_HE_PART})?)(?![א-ת])"
+    )
+
+    _en_full_name = re.compile(rf"\b(?P<first>{_EN_PART})\s+(?P<last>(?:(?:Ben|Bar|Abu|Al|El|De|Van|Von)\s+)?{_EN_PART})\b")
+    _he_full_name = re.compile(rf"(?<![א-ת])(?P<first>{_HE_PART})\s+(?P<last>(?:(?:בן|בר|אבו)\s+)?{_HE_PART})(?![א-ת])")
+
+    def find(self, text: str) -> Iterable[Span]:
+        spans: list[Span] = []
+
+        for pattern in (self._en_context, self._he_context):
+            for match in pattern.finditer(text):
+                name_span = match.span("name")
+                candidate = text[name_span[0]:name_span[1]]
+                if not any(tok.lower() in _EN_NON_SURNAMES or tok in _HE_STOPWORDS for tok in candidate.split()):
+                    spans.append(name_span)
+
+        for match in self._en_full_name.finditer(text):
+            first = match.group("first").lower()
+            last_tokens = match.group("last").split()
+            if first in _EN_FIRST_NAMES and all(t.lower() not in _EN_NON_SURNAMES for t in last_tokens):
+                spans.append(match.span())
+
+        for match in self._he_full_name.finditer(text):
+            first = match.group("first")
+            last_tokens = match.group("last").split()
+            if first in _HE_FIRST_NAMES and all(t not in _HE_STOPWORDS for t in last_tokens):
+                spans.append(match.span())
+
+        return _merge_overlapping_spans(spans)
+
+    def key(self, value: str) -> str:
+        return " ".join(value.split()).lower()
+
+
+def _merge_overlapping_spans(spans: list[Span]) -> list[Span]:
+    """Sort spans by start and drop or merge overlaps so replacements never collide."""
+    if not spans:
+        return []
+    ordered = sorted(spans, key=lambda s: (s[0], -(s[1] - s[0])))
+    merged: list[Span] = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_start, prev_end = merged[-1]
+        if start < prev_end:
+            if end > prev_end:
+                merged[-1] = (prev_start, end)
+        else:
+            merged.append((start, end))
+    return merged
+
+
 # Order matters only when two kinds could overlap; earlier redactors win.
-# User Story 5.2.2 adds its name and email redactors here.
-DEFAULT_REDACTORS: list[Redactor] = [IsraeliIdRedactor()]
+# Emails run before names so "dana.levi@..." is replaced as [EMAIL_1] first.
+DEFAULT_REDACTORS: list[Redactor] = [IsraeliIdRedactor(), EmailRedactor(), NameRedactor()]
 
 
 class Anonymizer:

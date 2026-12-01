@@ -6,7 +6,14 @@ The ID numbers below are made up; they only pass the check-digit test.
 """
 import pytest
 
-from app.anonymizer import AnonymizationError, Anonymizer, IsraeliIdRedactor, is_valid_israeli_id
+from app.anonymizer import (
+    AnonymizationError,
+    Anonymizer,
+    EmailRedactor,
+    IsraeliIdRedactor,
+    NameRedactor,
+    is_valid_israeli_id,
+)
 
 VALID_ID = "123456782"
 OTHER_VALID_ID = "039337423"
@@ -143,3 +150,104 @@ def test_old_eight_digit_ids_are_not_detected_on_purpose():
     # 12345674 is 012345674 without the leading zero, a valid ID. Matching 8-digit
     # numbers would also mask about 1 in 10 grades, codes and counts, so it is left alone.
     assert Anonymizer().anonymize("ID 12345674") == "ID 12345674"
+
+
+# ---------------------------------------------------------------------------
+# User Story 5.2.2: Email addresses and personal names
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Contact dana@example.com.", "Contact [EMAIL_1]."),
+        ("Email: dana.levi+hw1@mail.tau.ac.il, please", "Email: [EMAIL_1], please"),
+        ("(student_1@post.bgu.ac.il)", "([EMAIL_1])"),
+        ("mailto:avi-cohen@cs.huji.ac.il", "mailto:[EMAIL_1]"),
+        ("Send to a@b.co and c@d.org", "Send to [EMAIL_1] and [EMAIL_2]"),
+    ],
+)
+def test_emails_are_replaced(text, expected):
+    assert Anonymizer().anonymize(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ping @dana in chat",
+        "Use user@localhost for local dev",
+        "Missing TLD foo@bar",
+        "Price is $100 @ 5pm",
+    ],
+)
+def test_non_emails_are_left_alone(text):
+    assert Anonymizer([EmailRedactor()]).anonymize(text) == text
+
+
+def test_same_email_case_variants_share_one_placeholder():
+    anon = Anonymizer()
+    assert anon.anonymize("Dana.Levi@TAU.ac.il and dana.levi@tau.ac.il") == "[EMAIL_1] and [EMAIL_1]"
+    assert anon.restore("[EMAIL_1]") == "Dana.Levi@TAU.ac.il"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Dr. David Cohen reviewed it.", "Dr. [NAME_1] reviewed it."),
+        ("Prof. Sarah Levi", "Prof. [NAME_1]"),
+        ("Student: Xylia Montgomery", "Student: [NAME_1]"),
+        ("Grader: Yossi Ben-Ari", "Grader: [NAME_1]"),
+        ("Dear Dana,\nPlease check.", "Dear [NAME_1],\nPlease check."),
+        ("Regards,\nNoa Shapira", "Regards,\n[NAME_1]"),
+        ("Appeal by Dana Cohen regarding HW3", "Appeal by [NAME_1] regarding HW3"),
+        ("Submitted by Yossi Ben Ari", "Submitted by [NAME_1]"),
+        ('ד"ר דוד כהן בדק את המבחן', 'ד"ר [NAME_1] בדק את המבחן'),
+        ("פרופ' שרה לוי", "פרופ' [NAME_1]"),
+        ("שם: דנה כהן", "שם: [NAME_1]"),
+        ("בודקת: נועה שפירא", "בודקת: [NAME_1]"),
+        ("שלום יעל,", "שלום [NAME_1],"),
+        ("בברכה,\nיוסי בן ארי", "בברכה,\n[NAME_1]"),
+        ("דנה כהן הגישה ערעור על הציון", "[NAME_1] הגישה ערעור על הציון"),
+    ],
+)
+def test_names_are_replaced(text, expected):
+    assert Anonymizer().anonymize(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Course 20417 - Software Engineering",
+        "Exam in Linear Algebra on Sunday",
+        "Submit Homework 3 before Friday",
+        "הגשת מטלה 3 בקורס מבני נתונים",
+        "ערעור על ציון במבחן מועד א",
+        "דנה שלחה את המטלה בזמן",
+    ],
+)
+def test_non_names_are_left_alone(text):
+    assert Anonymizer([NameRedactor()]).anonymize(text) == text
+
+
+def test_same_name_variants_share_one_placeholder():
+    anon = Anonymizer()
+    assert anon.anonymize("Dana Cohen and Dana  Cohen") == "[NAME_1] and [NAME_1]"
+    assert anon.restore("[NAME_1]") == "Dana Cohen"
+
+
+def test_combined_pii_anonymize_and_restore_round_trip():
+    anon = Anonymizer()
+    original = (
+        f"Student: Dana Levi (ID {VALID_ID}), email dana.levi@mail.tau.ac.il.\n"
+        f'הבודק ד"ר דוד כהן (david.cohen@tau.ac.il) כתב הערה.'
+    )
+    safe = anon.anonymize(original)
+    assert VALID_ID not in safe
+    assert "Dana Levi" not in safe
+    assert "dana.levi@mail.tau.ac.il" not in safe
+    assert "דוד כהן" not in safe
+    assert "david.cohen@tau.ac.il" not in safe
+    assert "[ID_1]" in safe
+    assert "[EMAIL_1]" in safe and "[EMAIL_2]" in safe
+    assert "[NAME_1]" in safe and "[NAME_2]" in safe
+    assert anon.restore(safe) == original
