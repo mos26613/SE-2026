@@ -5,8 +5,12 @@ import { HIDDEN_TEXT, addRange, removeRange, splitText } from '../redaction/mark
  * Pasted text with the parts the student hides (User Story 5.2.1, task AB#555). Marked parts
  * become the fixed word [הוסתר] in what is sent. Changing the text clears the marks, because
  * they point at positions in the old text.
+ *
+ * `id` and `label` let a page show more than one box (the appeal form, US 5.4.1, has two).
  */
-export default function TextMarker({ text, ranges, onTextChange, onRangesChange }) {
+const DEFAULT_LABEL = 'Paste the text, select a part to hide, and press "Hide selected text".'
+
+export default function TextMarker({ text, ranges, onTextChange, onRangesChange, id = 'paste-box', label = DEFAULT_LABEL, maxLength }) {
   const box = useRef(null)
 
   function hideSelection() {
@@ -23,9 +27,10 @@ export default function TextMarker({ text, ranges, onTextChange, onRangesChange 
 
   return (
     <div className="text-marker">
-      <label htmlFor="paste-box">Paste the text, select a part to hide, and press "Hide selected text".</label>
+      <label htmlFor={id}>{label}</label>
       <textarea
-        id="paste-box"
+        id={id}
+        maxLength={maxLength}
         ref={box}
         rows={8}
         dir="auto"
@@ -41,7 +46,7 @@ export default function TextMarker({ text, ranges, onTextChange, onRangesChange 
       </div>
 
       {text && (
-        <section aria-label="What will be sent" className="text-preview">
+        <section aria-label={id === 'paste-box' ? 'What will be sent' : `What will be sent: ${label}`} className="text-preview">
           <h3>What will be sent</h3>
           <p dir="auto">
             {splitText(text, ranges).map((part, i) =>

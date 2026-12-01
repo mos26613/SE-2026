@@ -7,6 +7,7 @@
 | [adr/](adr/) | Architecture Decision Records: why key decisions were made |
 | [ui/redaction.md](ui/redaction.md) | Marking screen: hiding personal information before the AI (US 5.2.1) |
 | [security/password-reset.md](security/password-reset.md) | Password reset flow, sign-out on all devices and its one-hour limit (US 1.1.3) |
+| [ui/appeal.md](ui/appeal.md) | Appeal page: grader comments and my answer, review and confirm before sending (US 5.4.1) |
 | [performance/indexing.md](performance/indexing.md) | Database indexes and query-plan benchmark |
 
 Keep these documents up to date as the project evolves. A change that affects requirements or architecture should update the relevant document in the same pull request.
