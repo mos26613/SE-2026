@@ -7,18 +7,21 @@ to Gemini and returns the reply. Nothing is stored on the server.
 Privacy (Feature 5.2): the student decides what is sent. In the chat the student types every
 word, so the messages are sent as written; there is no automatic detection here.
 
-Answers from the student's real tasks (function calls) come in US 5.3.2 (AB#44);
-refusing off-topic requests and prompt injection in US 5.3.4 (AB#46).
+Answers from the student's real tasks (US 5.3.2, AB#44): Gemini gets the functions in
+chat_tools.py. When it asks for one, we run it on the logged-in student's tasks and send the
+result back, for up to MAX_TOOL_ROUNDS rounds, and Gemini answers from the results.
+Refusing off-topic requests and prompt injection: US 5.3.4 (AB#46).
 """
 import logging
 import time
 from datetime import datetime
-from typing import Literal
+from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .config import Settings
-from .models import LOCAL_TIMEZONE
+from .chat_tools import FUNCTION_DECLARATIONS, TaskTools
+from .models import LOCAL_TIMEZONE, TaskOut
 
 log = logging.getLogger(__name__)
 
@@ -29,8 +32,13 @@ SYSTEM_PROMPT = """You are the study assistant inside "Smart Student Task Hub", 
 university student's Moodle assignments, exams and deadlines in one dashboard.
 Help the student plan and understand their study tasks. Keep answers short and practical.
 Answer in the language the student writes in (usually Hebrew or English).
-You cannot see the student's task list yet: if a question needs it, say so briefly and suggest
-checking the dashboard instead of guessing dates or assignments.
+For anything about the student's own tasks, deadlines, exams or courses, call get_tasks or
+get_deadlines and answer ONLY from their results. Never invent a task, course, date or grade.
+If the results are empty, say that no matching tasks were found in their synced Moodle data.
+Dates in the results are already in Israel time. Mention the course and the due date (with the
+weekday) when you list tasks, soonest first.
+Format answers with Markdown (short lists, **bold** for due dates). Write math with LaTeX:
+$...$ inline, and for a formula on its own line put $$ on the line before and the line after it.
 The current date and time in Israel are given below. Use them for anything about today, yesterday,
 tomorrow or days of the week; never guess them and don't ask the student for their time zone."""
 
@@ -41,6 +49,7 @@ def system_prompt(now: datetime | None = None) -> str:
     now = (now or datetime.now(LOCAL_TIMEZONE)).astimezone(LOCAL_TIMEZONE)
     return f"{SYSTEM_PROMPT}\nToday is {now:%A, %d %B %Y}, and the time is {now:%H:%M} (Israel time)."
 
+MAX_TOOL_ROUNDS = 3  # function-call rounds per question; then Gemini must answer with what it has
 RETRY_DELAY_SECONDS = 2.0
 _TRANSIENT_MARKERS = ("500", "503", "504", "DEADLINE_EXCEEDED", "UNAVAILABLE", "INTERNAL")
 
@@ -79,15 +88,17 @@ def _is_transient(error: Exception) -> bool:
     return any(marker in str(error) for marker in _TRANSIENT_MARKERS)
 
 
-def answer(messages: list[ChatMessage], settings: Settings) -> str:
-    """Send the conversation to Gemini and return its reply."""
+def answer(
+    messages: list[ChatMessage],
+    settings: Settings,
+    load_tasks: Optional[Callable[[], list[TaskOut]]] = None,
+) -> str:
+    """Send the conversation to Gemini and return its reply.
+
+    `load_tasks` returns the logged-in student's tasks. Without it (None) Gemini gets no functions.
+    """
     if not settings.gemini_api_key:
         raise AssistantUnavailable("The assistant is not available right now.")
-
-    contents = [
-        {"role": "user" if m.role == "user" else "model", "parts": [{"text": m.content}]}
-        for m in messages
-    ]
 
     try:
         from google import genai
@@ -97,21 +108,59 @@ def answer(messages: list[ChatMessage], settings: Settings) -> str:
             api_key=settings.gemini_api_key,
             http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)),
         )
-        config = types.GenerateContentConfig(system_instruction=system_prompt(), temperature=0.4)
+        contents = [
+            types.Content(role="user" if m.role == "user" else "model", parts=[types.Part(text=m.content)])
+            for m in messages
+        ]
+        tools = TaskTools(load_tasks) if load_tasks else None
 
-        def call():
-            return client.models.generate_content(model=settings.gemini_model, contents=contents, config=config)
+        def config(allow_tools: bool):
+            cfg = types.GenerateContentConfig(system_instruction=system_prompt(), temperature=0.4)
+            if tools:
+                cfg.tools = [types.Tool(function_declarations=FUNCTION_DECLARATIONS)]
+                # We run the functions ourselves (they need the student's login), never the SDK.
+                cfg.automatic_function_calling = types.AutomaticFunctionCallingConfig(disable=True)
+                if not allow_tools:  # out of rounds: answer now with what was found
+                    cfg.tool_config = types.ToolConfig(
+                        function_calling_config=types.FunctionCallingConfig(mode="NONE")
+                    )
+            return cfg
 
-        try:
-            response = call()
-        except Exception as e:
-            if not _is_transient(e):
-                raise
-            log.info("Gemini busy (%s), retrying once in %.0fs", str(e)[:60], RETRY_DELAY_SECONDS)
-            time.sleep(RETRY_DELAY_SECONDS)
-            response = call()
+        def call(allow_tools: bool):
+            try:
+                return client.models.generate_content(
+                    model=settings.gemini_model, contents=contents, config=config(allow_tools)
+                )
+            except Exception as e:
+                if not _is_transient(e):
+                    raise
+                log.info("Gemini busy (%s), retrying once in %.0fs", str(e)[:60], RETRY_DELAY_SECONDS)
+                time.sleep(RETRY_DELAY_SECONDS)
+                return client.models.generate_content(
+                    model=settings.gemini_model, contents=contents, config=config(allow_tools)
+                )
+
+        for round_number in range(MAX_TOOL_ROUNDS + 1):
+            response = call(allow_tools=round_number < MAX_TOOL_ROUNDS)
+            function_calls = (response.function_calls or []) if tools else []
+            if not function_calls:
+                break
+            # Keep Gemini's own turn as it sent it (it carries the thought signatures newer
+            # models require), then answer every call it made in one turn.
+            contents.append(response.candidates[0].content)
+            contents.append(
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_function_response(name=fc.name, response=tools.run(fc.name, fc.args))
+                        for fc in function_calls
+                    ],
+                )
+            )
+        if tools and tools.calls:
+            log.info("Chat used %s", ", ".join(name for name, _ in tools.calls))
         text = (response.text or "").strip()
-    except Exception as e:  # network error, bad key, quota, timeout...
+    except Exception as e:  # network error, bad key, quota, timeout, a database error in a function...
         log.warning("Gemini chat call failed: %s", e)
         raise AssistantUnavailable("The assistant could not answer right now. Please try again.") from e
 
