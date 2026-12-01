@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     # Safety limit on how many tasks one sync request may send.
     max_tasks_per_sync: int = 200
 
+    # Rate limiting of the sync endpoint (US 3.1.4, see rate_limit.py). The extension syncs at most once
+    # every 15 minutes by itself, so 10 per minute leaves room for the "sync now" button and retries.
+    rate_limit_enabled: bool = True
+    sync_rate_limit_per_minute: int = 10  # per student
+    rate_limit_ip_per_minute: int = 60  # per IP address, all students behind it together
+
     @property
     def dev_mode(self) -> bool:
         return not self.supabase_url.startswith("http")

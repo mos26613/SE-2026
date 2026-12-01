@@ -24,6 +24,7 @@ from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
+from .rate_limit import RateLimitMiddleware
 from .routers import auth as auth_router
 from .routers import chat as chat_router
 from .summary import TaskSummary, summarize
@@ -47,12 +48,17 @@ app = FastAPI(
     version="0.1.0",
 )
 
+# Added before CORS, so CORS wraps it: a 429 answer still carries the CORS headers and the browser or
+# the extension can read it. Counts requests to the sync endpoint only (US 3.1.4, see rate_limit.py).
+app.add_middleware(RateLimitMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
     allow_origin_regex=r"chrome-extension://.*",
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
 )
 
 app.include_router(auth_router.router)
