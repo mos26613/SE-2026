@@ -194,3 +194,16 @@ describe('ChatPanel', () => {
     expect(screen.getByLabelText('Your question')).toHaveAttribute('dir', 'auto')
   })
 })
+
+describe('ChatPanel formatting (US 5.3.2)', () => {
+  it('formats the assistant reply but shows my own message as I typed it', async () => {
+    const api = deferredFetch()
+    const user = await openChat()
+    await user.type(screen.getByLabelText('Your question'), 'what is **this**?{Enter}')
+    api.reply('It is **bold** and $x^2$.')
+    await screen.findByText('bold')
+    expect(screen.getByText('bold').tagName).toBe('STRONG')
+    expect(conversation().querySelector('.katex')).not.toBeNull()
+    expect(within(conversation()).getByText('what is **this**?')).toBeInTheDocument()
+  })
+})
