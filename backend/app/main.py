@@ -7,6 +7,7 @@ Flow for every sync:
                                            -> save new and changed tasks to Supabase (db.py)
   React dashboard  --GET /api/tasks------> read from Supabase
   React dashboard  --POST /api/chat------> study assistant (chat.py -> Gemini)
+  React dashboard  --POST /api/appeals/analyze--> grounds for an appeal (appeal.py -> Gemini)
 
 Run locally:   python -m uvicorn app.main:app --reload
 Then open:     http://localhost:8000/docs
@@ -25,6 +26,7 @@ from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
 from .routers import auth as auth_router
+from .routers import appeals as appeals_router
 from .routers import chat as chat_router
 from .summary import TaskSummary, summarize
 
@@ -57,6 +59,7 @@ app.add_middleware(
 
 app.include_router(auth_router.router)
 app.include_router(chat_router.router)
+app.include_router(appeals_router.router)
 
 # One shared in-memory store for dev mode.
 _memory_store = MemoryStore()
