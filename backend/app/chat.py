@@ -166,4 +166,5 @@ def answer(
 
     if not text:
         raise AssistantUnavailable("The assistant could not answer right now. Please try again.")
-    return text
+    # Put back any real values the task results carried as placeholders (ADR 0003).
+    return tools.anonymizer.restore(text) if tools else text

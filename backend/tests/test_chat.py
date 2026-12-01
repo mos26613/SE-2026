@@ -280,3 +280,34 @@ def test_tasks_are_not_read_when_gemini_doesnt_ask(client, fake, store, monkeypa
     fake("Hello!")
     ask(client, ("user", "Hi"))
     assert reads == []
+
+
+def test_an_id_in_a_task_never_reaches_gemini_and_the_reply_gets_it_back(client, fake, store):
+    store.upsert(DEV_USER_ID, [{"moodle_id": "20", "title": "Form for 123456782", "course_name": "Algorithms",
+                                "description": "Write your ID 123456782 on top", "ai_summary": "Fill in 123456782",
+                                "due_date": "2026-12-04T10:00:00+02:00", "is_relevant": True}])
+    gemini = fake([call("get_tasks")], "Remember to write [ID_1] on the form.")
+    r = ask(client, ("user", "What do I need for the form?"))
+    assert "123456782" not in str([function_results(c) for c in gemini.calls])
+    assert r.json()["reply"] == "Remember to write 123456782 on the form."
+
+
+def test_odd_argument_names_from_gemini_dont_break_the_chat(client, fake, store):
+    gemini = fake([call("get_tasks", start="2026-12-01", matches=3, self="x", now="later")], "Here they are.")
+    r = ask(client, ("user", "What's due?"))
+    assert r.status_code == 200
+    [(_, result)] = function_results(gemini.calls[1])
+    assert result["count"] == 2
+
+
+def test_task_text_that_cant_be_anonymized_is_never_sent(client, fake, store, monkeypatch):
+    from app.anonymizer import AnonymizationError, Anonymizer
+
+    def broken(self, text):
+        raise AnonymizationError("bug")
+
+    monkeypatch.setattr(Anonymizer, "anonymize", broken)
+    gemini = fake([call("get_tasks")], "unused")
+    r = ask(client, ("user", "What's due?"))
+    assert r.status_code == 503
+    assert len(gemini.calls) == 1  # the result was never sent back

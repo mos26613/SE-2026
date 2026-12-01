@@ -126,8 +126,38 @@ def test_bad_calls_return_an_error_for_the_model_instead_of_crashing(name, args,
     assert message in result["error"]
 
 
-def test_unknown_arguments_are_ignored():
-    assert titles(tools().run("get_deadlines", {"count": 1, "user_id": "someone-else"})) == ["Midterm exam"]
+@pytest.mark.parametrize("extra", ["user_id", "self", "now", "start", "matches", "upcoming", "handler"])
+def test_unknown_arguments_are_ignored(extra):
+    # Including names that are local variables inside the handlers (review of PR #40).
+    assert titles(tools().run("get_deadlines", {"count": 1, extra: "x"})) == ["Midterm exam"]
+    assert tools().run("get_tasks", {"course": "Physics", extra: "x"})["count"] == 2
+
+
+# --- Privacy (ADR 0003): task text is anonymized before it goes to Gemini ---
+
+def test_id_numbers_in_task_text_are_replaced_and_can_be_restored():
+    # 123456782 is a valid Israeli ID (check digit), so the anonymizer replaces it.
+    t = tools([task("1", "Ex 1 of 123456782", "Algorithms", "2026-12-02 10:00",
+                    description="Submit with ID 123456782 on the first page", ai_summary="Hand in, ID 123456782")])
+    result = t.run("get_tasks", {})
+    sent = str(result)
+    assert "123456782" not in sent
+    item = result["tasks"][0]
+    assert item["title"] == "Ex 1 of [ID_1]"  # the same placeholder in every field
+    assert item["description"] == "Submit with ID [ID_1] on the first page"
+    assert item["summary"] == "Hand in, ID [ID_1]"
+    assert t.anonymizer.restore("Submit [ID_1] by Wednesday") == "Submit 123456782 by Wednesday"
+
+
+def test_anonymization_failure_stops_the_result(monkeypatch):
+    from app.anonymizer import AnonymizationError, Anonymizer
+
+    def broken(self, text):
+        raise AnonymizationError("bug")
+
+    monkeypatch.setattr(Anonymizer, "anonymize", broken)
+    with pytest.raises(AnonymizationError):
+        tools().run("get_tasks", {})
 
 
 def test_tasks_are_read_once_per_question_however_many_calls():

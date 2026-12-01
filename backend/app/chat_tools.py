@@ -10,10 +10,16 @@ logged-in student's own tasks and sends back the result, and Gemini answers from
   only ever return that student's tasks, whatever arguments Gemini sends.
 
 Dates are Israel time (models.LOCAL_TIMEZONE), the same rule as the rest of the backend.
+
+Privacy (ADR 0003): task text comes from Moodle and is stored as it was (the AI summary even has
+real values put back in ai_filter.py), so the free-text fields are anonymized before a result goes
+to Gemini, with the question's Anonymizer; chat.answer restores the placeholders in the reply.
 """
+import inspect
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Optional
 
+from .anonymizer import Anonymizer
 from .models import LOCAL_TIMEZONE, TaskOut
 
 MAX_TASKS = 50  # most tasks one call returns; more are reported as "truncated"
@@ -89,23 +95,25 @@ def _local(dt: datetime) -> datetime:
     return dt.astimezone(LOCAL_TIMEZONE) if dt.tzinfo else dt.replace(tzinfo=LOCAL_TIMEZONE)
 
 
-def _task_for_model(task: TaskOut, now: datetime) -> dict[str, Any]:
-    """The facts Gemini needs about one task, and nothing else (no ids, no user data)."""
+def _task_for_model(task: TaskOut, now: datetime, anon: Anonymizer) -> dict[str, Any]:
+    """The facts Gemini needs about one task, and nothing else. Free text goes through `anon`."""
     due = _local(task.due_date) if task.due_date else None
     item: dict[str, Any] = {
-        "title": task.title,
-        "course": task.course_name,
+        "title": anon.anonymize(task.title),
+        "course": anon.anonymize(task.course_name),
         "due": due.strftime("%Y-%m-%d %H:%M") if due else None,
         "due_weekday": due.strftime("%A") if due else None,
         "overdue": bool(due and due < now and task.status != "done"),
         "status": task.status,
         "category": task.ai_category,
         "priority": task.ai_priority,
-        "summary": task.ai_summary,
+        "summary": anon.anonymize(task.ai_summary),
         "link": task.moodle_url,
     }
     if task.description:
         text = " ".join(task.description.split())
+        # Anonymize the whole text before cutting it, so an ID can't be split at the cut.
+        text = anon.anonymize(text)
         item["description"] = text[:DESCRIPTION_CHARS] + ("…" if len(text) > DESCRIPTION_CHARS else "")
     if task.is_modified:
         item["changed_on_moodle"] = True
@@ -118,11 +126,18 @@ class TaskTools:
     """Runs the functions on one student's tasks.
 
     `load_tasks` returns that student's relevant tasks (the same list as GET /api/tasks). It is
-    called at most once per question, however many functions Gemini calls.
+    called at most once per question, however many functions Gemini calls. `anonymizer` is the
+    question's Anonymizer: the caller restores its placeholders in Gemini's final reply.
     """
 
-    def __init__(self, load_tasks: Callable[[], list[TaskOut]], now: Optional[Callable[[], datetime]] = None):
+    def __init__(
+        self,
+        load_tasks: Callable[[], list[TaskOut]],
+        now: Optional[Callable[[], datetime]] = None,
+        anonymizer: Optional[Anonymizer] = None,
+    ):
         self._load = load_tasks
+        self.anonymizer = anonymizer or Anonymizer()
         self._tasks: Optional[list[TaskOut]] = None
         self._now = now or (lambda: datetime.now(LOCAL_TIMEZONE))
         self.calls: list[tuple[str, dict]] = []  # what Gemini asked for, for logs and tests
@@ -133,14 +148,17 @@ class TaskTools:
         return self._tasks
 
     def run(self, name: str, args: Optional[dict]) -> dict[str, Any]:
-        """Run one function call and return its result as a JSON-able dict (never raises for bad input)."""
+        """Run one function call and return its result as a JSON-able dict (never raises for bad input).
+
+        AnonymizationError is not caught: if task text can't be anonymized, nothing is sent."""
         args = dict(args or {})
         self.calls.append((name, args))
         handler = {"get_tasks": self.get_tasks, "get_deadlines": self.get_deadlines}.get(name)
         if handler is None:
             return {"error": f"Unknown function {name!r}. Available: get_tasks, get_deadlines."}
         try:
-            return handler(**{k: v for k, v in args.items() if k in handler.__code__.co_varnames})
+            accepted = inspect.signature(handler).parameters  # the real parameters, not local variables
+            return handler(**{k: v for k, v in args.items() if k in accepted})
         except ToolError as e:
             return {"error": str(e)}
 
@@ -172,7 +190,7 @@ class TaskTools:
         now = self._now()
         return {
             "count": len(matches),
-            "tasks": [_task_for_model(t, now) for t in matches[:limit]],
+            "tasks": [_task_for_model(t, now, self.anonymizer) for t in matches[:limit]],
             "truncated": len(matches) > limit,
         }
 
@@ -181,4 +199,4 @@ class TaskTools:
         now = self._now()
         upcoming = [t for t in self._all() if t.status == "open" and t.due_date and _local(t.due_date) >= now]
         upcoming.sort(key=lambda t: _local(t.due_date))
-        return {"count": len(upcoming), "tasks": [_task_for_model(t, now) for t in upcoming[:count]]}
+        return {"count": len(upcoming), "tasks": [_task_for_model(t, now, self.anonymizer) for t in upcoming[:count]]}
