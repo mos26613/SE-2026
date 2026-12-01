@@ -31,7 +31,9 @@ Fallback to the old way (ask Supabase `get_user` for every token): tokens signed
 A locally checked token cannot know that its session was **revoked**. After the global sign-out of a password
 reset (US 1.1.3) the old access token keeps working until it expires, **at most one hour** (refresh tokens
 are revoked at once, so no new tokens are issued). Set `JWKS_LOCAL_VERIFY=false` if a revoked session must stop
-working immediately, at the price of one Supabase call per request.
+working immediately, at the price of one Supabase call per request. Decision for now: accept the one-hour
+limit. The same limit is described from the password reset side in `docs/security/password-reset.md`
+(US 1.1.3), together with the other option: a shorter *JWT expiry* in the Supabase dashboard.
 
 ## How it was measured
 
