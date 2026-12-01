@@ -71,3 +71,34 @@ export async function sendChat(accessToken, messages) {
   const body = await response.json()
   return body.reply
 }
+
+/**
+ * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. Call it only after
+ * the student reviewed and confirmed exactly this text; `appeal` holds the already-redacted
+ * fields. Returns the analysis text.
+ */
+export async function analyzeAppeal(accessToken, appeal) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/appeals/analyze`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...appeal, confirmed: true }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = ''
+    if (response.status === 503) {
+      try {
+        detail = (await response.json()).detail
+      } catch {
+        // no JSON body
+      }
+    }
+    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The analysis could not be done. Please try again.')
+  }
+  return (await response.json()).analysis
+}
