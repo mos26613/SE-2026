@@ -2,8 +2,10 @@ import { Suspense, lazy, useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { supabase } from './supabase'
 import DashboardPage from './pages/DashboardPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import LoginPage from './pages/LoginPage'
 import RedactionPage from './pages/RedactionPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 
 // Loaded when first opened, so the dashboard's own bundle stays small.
 const AppealPage = lazy(() => import('./pages/AppealPage'))
@@ -25,6 +27,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={session ? <Navigate to="/" replace /> : <LoginPage />} />
+      {/* Password reset (US 1.1.3): open to everyone. The email link signs the student in with a recovery session. */}
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route
         path="/"
         element={session ? <DashboardPage token={session.access_token} /> : <Navigate to="/login" replace />}
