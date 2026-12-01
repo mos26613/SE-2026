@@ -86,6 +86,19 @@ button:disabled { opacity: 0.6; cursor: default; }
 .chat-form { display: flex; gap: 0.5rem; padding: 0.6rem; border-top: 1px solid var(--border); }
 .chat-form textarea { flex: 1; resize: none; font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .dashboard { padding-bottom: 5rem; }
+/* Formatted assistant replies (US 5.3.2, AB#44) */
+.chat-message.assistant { white-space: normal; }
+.assistant-text > :first-child { margin-top: 0; }
+.assistant-text > :last-child { margin-bottom: 0; }
+.assistant-text p, .assistant-text ul, .assistant-text ol { margin: 0.4rem 0; }
+.assistant-text ul, .assistant-text ol { padding-inline-start: 1.3rem; }
+.assistant-text code { font-size: 0.9em; background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.25rem; }
+.assistant-text pre { overflow-x: auto; }
+.assistant-text table { border-collapse: collapse; font-size: 0.9em; display: block; overflow-x: auto; }
+.assistant-text th, .assistant-text td { border: 1px solid var(--border); padding: 0.2rem 0.4rem; }
+.assistant-text a { color: var(--accent); }
+.assistant-text .katex-display { overflow-x: auto; overflow-y: hidden; margin: 0.4rem 0; }
+.assistant-text .katex { direction: ltr; unicode-bidi: isolate; }
 
 .header-links { display: flex; align-items: center; gap: 1rem; }
 
