@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { supabase } from './supabase'
 import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
 import RedactionPage from './pages/RedactionPage'
+
+// Loaded when first opened, so the dashboard's own bundle stays small.
+const AppealPage = lazy(() => import('./pages/AppealPage'))
 
 function useSession() {
   const [session, setSession] = useState(undefined) // undefined = still checking
@@ -27,6 +30,18 @@ export default function App() {
         element={session ? <DashboardPage token={session.access_token} /> : <Navigate to="/login" replace />}
       />
       <Route path="/redact" element={session ? <RedactionPage /> : <Navigate to="/login" replace />} />
+      <Route
+        path="/appeal"
+        element={
+          session ? (
+            <Suspense fallback={null}>
+              <AppealPage token={session.access_token} />
+            </Suspense>
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

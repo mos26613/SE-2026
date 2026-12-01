@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { sendChat } from '../api'
+
+// The Markdown and math libraries are big: load them only when the first reply is shown.
+const AssistantText = lazy(() => import('./AssistantText'))
 
 /**
  * User Story 5.3.1 (AB#43): a chat window for questions about my tasks, in natural language.
@@ -130,7 +133,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
       <ol className="chat-messages" ref={listRef} aria-label="Conversation" aria-live="polite">
         {messages.length === 0 && (
           <li className="chat-hint">
-            Ask about your assignments, exams and how to plan your week.
+            Ask about your assignments and deadlines, for example "What's due this week?"
             <br />
             Don't type personal details such as your ID number.
           </li>
@@ -138,7 +141,13 @@ export default function ChatPanel({ token, onUnauthorized }) {
         {messages.map((m, i) => (
           <li key={i} className={`chat-message ${m.role}`} dir="auto">
             <span className="visually-hidden">{m.role === 'user' ? 'You: ' : 'Assistant: '}</span>
-            {m.content}
+            {m.role === 'assistant' ? (
+              <Suspense fallback={m.content}>
+                <AssistantText text={m.content} />
+              </Suspense>
+            ) : (
+              m.content
+            )}
           </li>
         ))}
         {sending && (
