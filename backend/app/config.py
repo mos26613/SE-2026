@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     # Sorting assignments is simple, so "minimal" keeps it fast. Empty = model default.
     gemini_thinking_level: str = "minimal"
 
+    # Checking the login token without a network call (US 1.1.4, see auth.py). Turn the first one off to
+    # ask Supabase about every token instead: slower, but a revoked session stops working at once.
+    jwks_local_verify: bool = True
+    jwks_cache_seconds: int = 3600  # how long the downloaded signing keys are kept
+    jwt_audience: str = "authenticated"  # the `aud` claim of Supabase access tokens
+
     # Which websites may call the API from a browser (the dashboard, the extension).
     # Comma-separated, e.g. "http://localhost:5173,chrome-extension://abcdefg"
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
