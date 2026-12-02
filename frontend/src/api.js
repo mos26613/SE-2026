@@ -72,15 +72,11 @@ export async function sendChat(accessToken, messages) {
   return body.reply
 }
 
-/**
- * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. Call it only after
- * the student reviewed and confirmed exactly this text; `appeal` holds the already-redacted
- * fields. Returns the analysis text.
- */
-export async function analyzeAppeal(accessToken, appeal) {
+/** Shared by the appeal calls: sends confirmed=true and turns errors into messages for the student. */
+async function postAppeal(path, accessToken, appeal, fallback) {
   let response
   try {
-    response = await fetch(`${API_URL}/api/appeals/analyze`, {
+    response = await fetch(`${API_URL}/api/appeals/${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...appeal, confirmed: true }),
@@ -98,9 +94,27 @@ export async function analyzeAppeal(accessToken, appeal) {
         // no JSON body
       }
     }
-    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The analysis could not be done. Please try again.')
+    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback)
   }
-  return (await response.json()).analysis
+  return response.json()
+}
+
+/**
+ * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. Call it only after
+ * the student reviewed and confirmed exactly this text; `appeal` holds the already-redacted
+ * fields. Returns the analysis text.
+ */
+export async function analyzeAppeal(accessToken, appeal) {
+  return (await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.')).analysis
+}
+
+/**
+ * POST /api/appeals/letter (US 5.4.2, AB#48): a formal appeal letter from the same confirmed texts,
+ * plus the analysis. Returns { letter, blanks }: the letter has fixed blanks for the student's name,
+ * ID, the lecturer's name and the date, which are filled in the browser and never sent.
+ */
+export async function writeAppealLetter(accessToken, appeal) {
+  return postAppeal('letter', accessToken, appeal, 'The letter could not be written. Please try again.')
 }
 
 /** Reads the `detail` of an error answer when it is a plain message written for the student. */
