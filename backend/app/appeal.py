@@ -3,7 +3,8 @@
 The student pastes the grader's comments and their own answer, marks what must not be sent
 (those parts arrive here already replaced with [הוסתר], Feature 5.2), reviews exactly what will
 be sent and confirms. Only then does the dashboard call POST /api/appeals/analyze, and this
-module asks Gemini where the answer may deserve more credit. The formal letter is US 5.4.2 (AB#48).
+module asks Gemini where the answer may deserve more credit. The formal letter (US 5.4.2,
+AB#48) is in appeal_letter.py.
 
 Nothing is stored on the server. Gemini is called directly for now; the AI Gateway (US 5.2.4,
 AB#567) will take over these calls when it is ready.
@@ -88,7 +89,11 @@ def _prompt(req: AppealRequest) -> str:
     )
 
 
-def analyze(req: AppealRequest, settings: Settings) -> str:
+def _generate(system_prompt: str, contents: str, settings: Settings, unavailable: str, **config_extra) -> str:
+    """One Gemini call with the appeal settings: retried once on a transient error, empty answers refused.
+
+    Shared by the analysis (US 5.4.1) and the letter (US 5.4.2). Raises AnalysisUnavailable with
+    `unavailable`, a message safe to show the student."""
     if not settings.gemini_api_key:
         raise AnalysisUnavailable("The appeal assistant is not available right now.")
     try:
@@ -99,8 +104,7 @@ def analyze(req: AppealRequest, settings: Settings) -> str:
             api_key=settings.gemini_api_key,
             http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)),
         )
-        config = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, temperature=0.3)
-        contents = _prompt(req)
+        config = types.GenerateContentConfig(system_instruction=system_prompt, temperature=0.3, **config_extra)
 
         def call():
             return client.models.generate_content(model=settings.gemini_model, contents=contents, config=config)
@@ -115,8 +119,12 @@ def analyze(req: AppealRequest, settings: Settings) -> str:
             response = call()
         text = (response.text or "").strip()
     except Exception as e:
-        log.warning("Gemini appeal analysis failed: %s", e)
-        raise AnalysisUnavailable("The analysis could not be done right now. Please try again.") from e
+        log.warning("Gemini appeal call failed: %s", e)
+        raise AnalysisUnavailable(unavailable) from e
     if not text:
-        raise AnalysisUnavailable("The analysis could not be done right now. Please try again.")
+        raise AnalysisUnavailable(unavailable)
     return text
+
+
+def analyze(req: AppealRequest, settings: Settings) -> str:
+    return _generate(SYSTEM_PROMPT, _prompt(req), settings, "The analysis could not be done right now. Please try again.")
