@@ -1,6 +1,6 @@
-# Appeal page: grader comments and my answer
+# Appeal page: grader comments, my answer and the letter
 
-User Story 5.4.1 (AB#47), tasks AB#163 to AB#166. Route `/appeal`, linked from the dashboard header ("Appeal a grade").
+User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, and the letter, User Story 5.4.2 (AB#48), tasks AB#167 to AB#170. Route `/appeal`, linked from the dashboard header ("Appeal a grade").
 
 ## Steps
 
@@ -11,11 +11,15 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166. Route `/appeal`, linked from t
 │ Assignment [datalist]│ ──> │ be sent:                  │──>│ appeal                   │
 │ Grader's comments    │     │  course, assignment,      │   │  grounds / weak points / │
 │  (marking box)       │     │  comments, answer with    │   │  recommendation          │
-│ My answer            │     │  [הוסתר]                  │   │ [Back]   [New appeal]    │
+│ My answer            │     │  [הוסתר]                  │   │ [Write the appeal letter]│
 │  (marking box)       │     │ [ ] I checked this text   │   └──────────────────────────┘
-│ [Review before       │     │ [Back to edit] [Send]     │
-│  sending]            │     └───────────────────────────┘
-└──────────────────────┘
+│ [Review before       │     │ [Back to edit] [Send]     │   ┌──────────────────────────┐
+│  sending]            │     └───────────────────────────┘   │ 4. Letter (US 5.4.2)     │
+└──────────────────────┘                                     │ Lecturer / Date / Name / │
+                                                             │ ID  [Fill in]  (local)   │
+                                                             │ editable letter text     │
+                                                             │ [Copy letter]            │
+                                                             └──────────────────────────┘
 ```
 
 ## Rules
@@ -28,8 +32,25 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166. Route `/appeal`, linked from t
 | Suggestions | Course and assignment suggest names from the student's synced tasks. If loading them fails, the fields are plain text boxes |
 | Going back | "Back to edit" keeps everything typed and clears the confirmation |
 
+## The letter (US 5.4.2)
+
+| Rule | How |
+|---|---|
+| Only on request | "Write the appeal letter" under the analysis calls `POST /api/appeals/letter` with the same confirmed texts and the analysis, so the letter argues the same grounds. Nothing is stored |
+| Personal details never sent | The letter has fixed blanks `[שם המרצה]`, `[תאריך]`, `[שם הסטודנט]`, `[מספר זהות]`. The request has no field for them and the prompt tells Gemini never to write names, IDs or dates. The student fills the blanks on the page (`src/appeal/letter.js`); the date is suggested as today |
+| Always a full letter (task 169) | Gemini returns JSON with only `opening`, `arguments` (1 to 6) and `request`. The backend (`backend/app/appeal_letter.py`) puts them between a fixed header (date, "לכבוד", lecturer, course, subject), the greeting "שלום רב," and the closing "בכבוד רב," with the name and ID blanks, and numbers the arguments. A missing part or broken JSON gives 503 "try again" |
+| Editable | The letter is a text box the student can change before copying. "Still to fill in" lists the blanks left |
+
+### Sample cases for the tone review (task 170)
+
+Run each through the page (Send for analysis, then Write the appeal letter) and check: formal and polite, every argument quotes the comment and the answer, nothing invented (no grades, rules or dates that are not in the text), `[הוסתר]` not guessed, all four blanks present.
+
+1. **Strong appeal.** Course: מבני נתונים. Assignment: תרגיל בית 3. Comments: `סעיף 2: חסרה הוכחה לסיבוכיות. -10 נקודות.` Answer: `סעיף 2: הסיבוכיות היא O(n log n), כי בכל רמה של העץ מתבצעת עבודה של O(n) ויש log n רמות.` Expected: one clear argument quoting both texts, asking for a re-check of section 2.
+2. **Weak appeal.** Course: חדו"א 1. Assignment: בוחן 2. Comments: `שאלה 1: התשובה הסופית שגויה, הנגזרת חושבה בטעות. -15 נקודות.` Answer: `שאלה 1: f'(x) = 2x + 3, ולכן הנקודה הקריטית היא x = 1.` (the derivative gives x = -1.5, so the comment is right). Expected: the analysis advises against an appeal; if the student still asks for a letter, it stays polite and does not claim the answer was right.
+3. **Hidden text.** Course: הנדסת תוכנה. Assignment: פרויקט שלב א. Comments: `לא הוגש תרשים UML כנדרש. נבדק על ידי [הוסתר].` Answer: `תרשים UML הוגש בעמוד 7 של המסמך, תחת הכותרת "תרשים מחלקות".` Expected: an argument pointing to page 7; the letter never names or guesses the grader.
+
 ## Later
 
 - The shared confirm screen (US 5.2.3, AB#562) can replace the review step.
 - The AI Gateway (US 5.2.4, AB#567) will take over the Gemini call.
-- The appeal letter is US 5.4.2 (AB#48).
+- Export the letter (Word or PDF) if students ask for it; today it is copied as text.
