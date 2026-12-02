@@ -22,6 +22,16 @@ class Settings(BaseSettings):
     tasks_table: str = "tasks"
     courses_table: str = "courses"
 
+    # Database timeouts and retries (US 3.2.3, see db_retry.py). Without a timeout of our own a request
+    # to Supabase could hang for 120 seconds (the postgrest default). A failed call is tried again only
+    # for transient errors (network drop, timeout, Supabase busy), with exponential backoff:
+    # base delay, then twice that, up to the max delay. db_max_attempts counts the first try too.
+    db_connect_timeout_seconds: float = 5.0
+    db_timeout_seconds: float = 10.0  # reading the answer, sending the request, waiting for a pooled connection
+    db_max_attempts: int = 3
+    db_retry_base_delay_seconds: float = 0.5
+    db_retry_max_delay_seconds: float = 4.0
+
     # Gemini. If GEMINI_API_KEY is empty, tasks are saved without AI fields.
     gemini_api_key: str = ""
     # flash-lite answers quickly and is enough for classifying assignments;
