@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { analyzeAppeal, fetchTasks } from '../api'
+import { analyzeAppeal, fetchTasks, writeAppealLetter } from '../api'
+import AppealLetter from '../components/AppealLetter'
 import TextMarker from '../components/TextMarker'
 import { LIMITS, validateAppeal } from '../appeal/validate'
 import { redactText } from '../redaction/marks'
@@ -16,7 +17,9 @@ import { supabase } from '../supabase'
  *              [הוסתר]. Required fields and lengths are checked on "Review" (task 164).
  *   2. review  exactly what will be sent, a confirmation box, and Send (task 165). Until the
  *              shared confirm screen (US 5.2.3, AB#562) exists, this step is that confirmation.
- *   3. result  the possible grounds for an appeal. The letter itself is US 5.4.2 (AB#48).
+ *   3. result  the possible grounds for an appeal, and on request the formal letter (US 5.4.2,
+ *              AB#48), written from the same confirmed text. Its blanks for names, ID and date
+ *              are filled in on the page and never sent.
  */
 const EMPTY = { course: '', assignment: '', graderComments: '', myAnswer: '' }
 
@@ -31,6 +34,9 @@ export default function AppealPage({ token }) {
   const [sendError, setSendError] = useState('')
   const [analysis, setAnalysis] = useState('')
   const [tasks, setTasks] = useState([])
+  const [letter, setLetter] = useState(null) // { letter, blanks }
+  const [writing, setWriting] = useState(false)
+  const [letterError, setLetterError] = useState('')
 
   // Suggestions from the student's synced tasks. Only a convenience: if this fails, the fields
   // are plain text boxes.
@@ -93,17 +99,45 @@ export default function AppealPage({ token }) {
         my_answer: outgoing.myAnswer,
       })
       setAnalysis(text)
+      setLetter(null)
+      setLetterError('')
       setStep('result')
     } catch (err) {
-      if (err.status === 401) {
-        await supabase.auth.signOut()
-        navigate('/login', { replace: true })
-        return
-      }
+      if (await signOutIfExpired(err)) return
       setSendError(err.message)
     } finally {
       setSending(false)
     }
+  }
+
+  // The same confirmed text as the analysis, plus the analysis, so the letter argues the same grounds.
+  async function writeLetter() {
+    if (writing) return
+    setWriting(true)
+    setLetterError('')
+    try {
+      setLetter(
+        await writeAppealLetter(token, {
+          course: outgoing.course,
+          assignment: outgoing.assignment,
+          grader_comments: outgoing.graderComments,
+          my_answer: outgoing.myAnswer,
+          analysis,
+        }),
+      )
+    } catch (err) {
+      if (await signOutIfExpired(err)) return
+      setLetterError(err.message)
+    } finally {
+      setWriting(false)
+    }
+  }
+
+  async function signOutIfExpired(err) {
+    if (err.status !== 401) return false
+    await supabase.auth.signOut()
+    navigate('/login', { replace: true })
+    return true
   }
 
   function startOver() {
@@ -111,6 +145,8 @@ export default function AppealPage({ token }) {
     setRanges({ graderComments: [], myAnswer: [] })
     setErrors({})
     setAnalysis('')
+    setLetter(null)
+    setLetterError('')
     setStep('form')
   }
 
@@ -232,12 +268,21 @@ export default function AppealPage({ token }) {
             course rules.
           </p>
           <div dir="auto" className="sent-text analysis">{analysis}</div>
+          {letterError && <p className="error-text" role="alert">{letterError}</p>}
           <div className="marker-footer">
-            <button type="button" className="link-button" onClick={() => setStep('review')}>Back</button>
-            <button type="button" onClick={startOver}>New appeal</button>
+            <button type="button" className="link-button" onClick={() => setStep('review')} disabled={writing}>Back</button>
+            <button type="button" onClick={startOver} disabled={writing}>New appeal</button>
+            {!letter && (
+              <button type="button" onClick={writeLetter} disabled={writing}>
+                {writing ? 'Writing…' : 'Write the appeal letter'}
+              </button>
+            )}
           </div>
+          {writing && <p className="status" role="status">Writing a formal letter from the same text…</p>}
         </section>
       )}
+
+      {step === 'result' && letter && <AppealLetter key={letter.letter} letter={letter.letter} blanks={letter.blanks} />}
     </div>
   )
 }

@@ -139,3 +139,12 @@ button:disabled { opacity: 0.6; cursor: default; }
 .confirm-box { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 500; margin: 0.5rem 0; }
 .confirm-box input { margin-top: 0.25rem; }
 .appeal-result .analysis { line-height: 1.5; }
+
+/* User Story 5.4.2 (AB#48): the appeal letter, with its blanks filled in on the page */
+.appeal-letter { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
+.appeal-letter h2 { margin: 0; }
+.appeal-letter .hint { margin: 0; font-size: 0.85rem; }
+.letter-blanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; align-items: end; }
+.letter-blanks label { display: grid; gap: 0.25rem; font-weight: 500; }
+.letter-blanks input { font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.appeal-letter textarea { font: inherit; line-height: 1.6; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); resize: vertical; width: 100%; box-sizing: border-box; }
