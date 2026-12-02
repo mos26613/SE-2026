@@ -64,7 +64,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Export the tasks table from the read replica to a CSV backup.")
     parser.add_argument("--out", default="backups", help="folder for the CSV file (default: ./backups)")
     parser.add_argument("--user", help="only this student's tasks (their user id, a UUID)")
-    parser.add_argument("--since", type=date.fromisoformat, help="only tasks updated on or after this date (YYYY-MM-DD)")
+    parser.add_argument(
+        "--since", type=date.fromisoformat, help="only tasks updated on or after this date (YYYY-MM-DD)"
+    )
     parser.add_argument("--page-size", type=int, default=PAGE_SIZE, help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
@@ -94,7 +96,9 @@ def fetch_pages(client: httpx.Client, url: str, args: argparse.Namespace):
         except httpx.TimeoutException:
             raise ExportError("The database did not answer in time. Check the replica URL and try again.") from None
         except httpx.HTTPError as e:
-            raise ExportError(f"Could not reach the database ({type(e).__name__}). Check the URL and your connection.") from None
+            raise ExportError(
+                f"Could not reach the database ({type(e).__name__}). Check the URL and your connection."
+            ) from None
         if response.status_code in (401, 403):
             raise ExportError("The database refused the key. Check SUPABASE_SERVICE_ROLE_KEY.")
         if response.status_code == 416:  # asked past the last row

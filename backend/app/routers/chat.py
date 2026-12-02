@@ -20,6 +20,7 @@ def _store(user: CurrentUser = Depends(get_current_user), settings: Settings = D
 
     return get_store(user, settings)
 
+
 log = logging.getLogger("task-api")
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])

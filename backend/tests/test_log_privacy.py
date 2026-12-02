@@ -73,7 +73,6 @@ def test_install_is_idempotent(captured):
     assert logger.handlers[0].filters.count(log_privacy._FILTER) == 1
 
 
-
 def test_uvicorn_and_root_loggers_are_covered_by_default():
     assert log_privacy.SANITIZED_LOGGERS == ("", "uvicorn", "uvicorn.error", "uvicorn.access")
 
@@ -94,7 +93,8 @@ def test_uvicorn_access_lines_still_format():
         "uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
         ("127.0.0.1:5000", "GET", "/health?email=dana@example.com", "1.1", 200), None,
     )
-    line = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False).format(_filtered(record))
+    formatter = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False)
+    line = formatter.format(_filtered(record))
     # uvicorn adds the status phrase ("200 OK").
     assert line == '127.0.0.1:5000 - "GET /health?email=d***@example.com HTTP/1.1" 200 OK'
 
@@ -108,7 +108,9 @@ def test_uvicorn_startup_line_keeps_its_number():
 
 
 def test_args_keep_their_shape_and_are_masked_one_by_one():
-    record = _filtered(logging.LogRecord("x", logging.INFO, __file__, 1, "%s owes %d (%s)", ("dana@example.com", 3, None), None))
+    record = _filtered(
+        logging.LogRecord("x", logging.INFO, __file__, 1, "%s owes %d (%s)", ("dana@example.com", 3, None), None)
+    )
     assert record.args == ("d***@example.com", 3, None)
     assert record.getMessage() == "d***@example.com owes 3 (None)"
 
@@ -117,7 +119,9 @@ def test_args_keep_their_shape_and_are_masked_one_by_one():
 
 
 def test_exceptions_passed_as_arguments_are_masked():
-    record = _filtered(logging.LogRecord("x", logging.INFO, __file__, 1, "failed: %s", (ValueError("user moshe@example.com"),), None))
+    record = _filtered(
+        logging.LogRecord("x", logging.INFO, __file__, 1, "failed: %s", (ValueError("user moshe@example.com"),), None)
+    )
     assert "moshe@example.com" not in record.getMessage()
 
 
@@ -156,6 +160,8 @@ def test_a_bad_letter_from_gemini_is_logged_without_its_text(caplog):
 
     caplog.set_level(logging.WARNING)
     with pytest.raises(AnalysisUnavailable):
-        appeal_letter.parse_draft('{"opening": "I wrote that the answer is 42", "arguments": "not a list", "request": ""}')
+        appeal_letter.parse_draft(
+            '{"opening": "I wrote that the answer is 42", "arguments": "not a list", "request": ""}'
+        )
     assert "Gemini letter was not valid JSON" in caplog.text
     assert "answer is 42" not in caplog.text and "not a list" not in caplog.text

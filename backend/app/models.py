@@ -20,7 +20,9 @@ class TaskIn(BaseModel):
     moodle_id: str = Field(..., min_length=1, max_length=100, description="Moodle's own ID for the assignment")
     title: str = Field(..., min_length=1, max_length=500)
     course_name: Optional[str] = Field(None, max_length=300)
-    moodle_course_id: Optional[int] = Field(None, ge=0, description="Moodle's own ID for the course (links the task to the courses table)")
+    moodle_course_id: Optional[int] = Field(
+        None, ge=0, description="Moodle's own ID for the course (links the task to the courses table)"
+    )
     description: Optional[str] = Field(None, max_length=10_000)
     due_date: Optional[datetime] = Field(None, description="ISO 8601, e.g. 2026-12-01T23:59:00+02:00")
     moodle_url: Optional[HttpUrl] = None
@@ -43,7 +45,9 @@ class AIResult(BaseModel):
     """What Gemini adds to each task."""
 
     moodle_id: str
-    is_relevant: bool = Field(..., description="False if this is not a real task for the student (e.g. an announcement)")
+    is_relevant: bool = Field(
+        ..., description="False if this is not a real task for the student (e.g. an announcement)"
+    )
     category: Literal["homework", "exam", "project", "quiz", "reading", "other"] = "other"
     priority: int = Field(3, ge=1, le=5, description="1 = low, 5 = urgent/important")
     summary: str = Field("", max_length=300)
@@ -71,7 +75,9 @@ class SyncResponse(BaseModel):
     message: str = Field("Sync completed", description="Human-readable result, e.g. 'Synced 3 tasks' (US 3.1.1)")
     received: int
     created: int
-    updated: int = Field(..., description="Saved tasks whose title, description or due date changed on Moodle (flagged as modified)")
+    updated: int = Field(
+        ..., description="Saved tasks whose title, description or due date changed on Moodle (flagged as modified)"
+    )
     unchanged: int = Field(0, description="Saved tasks that came back identical; not rewritten")
     filtered_out: int = Field(..., description="Tasks Gemini marked as not relevant (still saved, hidden by default)")
     ai_applied: bool = Field(..., description="False if Gemini was skipped or failed; tasks were saved anyway")

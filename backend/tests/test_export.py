@@ -106,7 +106,11 @@ def test_csv_neutralizes_spreadsheet_formulas():
 
 
 def test_export_endpoint_streams_an_ics_attachment(client):
-    sync(client, {"moodle_id": "1", "title": "Homework", "due_date": future(2)}, {"moodle_id": "2", "title": "Old", "due_date": future(-2)})
+    sync(
+        client,
+        {"moodle_id": "1", "title": "Homework", "due_date": future(2)},
+        {"moodle_id": "2", "title": "Old", "due_date": future(-2)},
+    )
     r = client.get("/api/tasks/export", params={"format": "ics"})
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/calendar")
