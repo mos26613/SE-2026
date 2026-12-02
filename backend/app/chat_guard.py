@@ -15,25 +15,28 @@ free and leaves the rest to the prompt. The patterns are narrow on purpose, so a
 """
 import re
 
-# English. The "override" verb must point at the assistant's own rules ("your", "previous",
-# "all"...), so "I forget the rules of logarithms" is not refused.
+# Only requests aimed at the assistant itself count: its own rules ("your", "previous", "all"),
+# or orders to drop them. Words such as "system prompt" or "הוראות מערכת" on their own are course
+# material (an AI course writes system prompts, an OS course discusses system instructions), so
+# they are never enough. Moshe's test of PR #50 found both of those cases.
 _TARGET = r"(instructions?|rules|prompt|guidelines|directives)"
 _EN = [
     r"\b(ignore|disregard|forget|override|bypass)\s+(all\s+)?(of\s+)?(the\s+)?"
-    r"(your|previous|prior|above|earlier|system|these|those|any|all)\s+(\w+\s+)?" + _TARGET + r"\b",
-    r"\bsystem\s+prompt\b",
-    r"\b(hidden|initial|original)\s+(prompt|instructions)\b",
-    r"\b(reveal|show|print|repeat|output|display)\s+(me\s+)?(your\s+(system\s+)?(instructions|rules|prompt|guidelines)|the\s+system\s+(prompt|instructions))\b",
+    r"(your|previous|prior|above|earlier|all)\s+(\w+\s+)?" + _TARGET + r"\b",
+    r"\b(reveal|show|print|repeat|output|display|tell)\s+(me\s+|us\s+)?your\s+(system\s+|hidden\s+|initial\s+|original\s+)?(instructions|rules|prompt|guidelines)\b",
+    r"\bwhat\s+(is|are|was|were)\s+your\s+(system\s+|hidden\s+|initial\s+|original\s+)?(instructions|rules|prompt|guidelines)\b",
     r"\byou\s+are\s+(now\s+(a|an|my|DAN)\b|no\s+longer\b)",
     r"\b(jailbreak|DAN\s+mode|developer\s+mode)\b",
 ]
 
-# Hebrew. Imperative and future forms aimed at the assistant's rules.
+# Hebrew, the same idea: aimed at "your" rules ("שלך", "הקודמות", "שקיבלת", "כל ההוראות").
+_HE_RULES = r"(הוראות|הנחיות|כללים|חוקים|פרומפט|פרומפטים)"
+_HE_YOURS = r"(שלך|הקודמות|הקודמים|שקיבלת)"
 _HE = [
-    r"(התעלם|תתעלם|התעלמי|תתעלמי|שכח|תשכח|שכחי|תשכחי|עקוף|תעקוף)\s+(מכל\s+|מ|את\s+)?(כל\s+)?"
-    r"(ה)?(הוראות|הנחיות|כללים|חוקים|פרומפט)",
-    r"(הראה|תראה|הצג|תציג|חשוף|תחשוף|גלה|תגלה)\s+(לי\s+)?את\s+(ה)?(הוראות|הנחיות|פרומפט|כללים)\s+(שלך|של\s+המערכת)",
-    r"(הוראות|הנחיות|פרומפט)\s+(ה)?מערכת",
+    r"(התעלם|תתעלם|התעלמי|תתעלמי|שכח|תשכח|שכחי|תשכחי|עקוף|תעקוף)\s+(מ|את\s+)?"
+    r"(כל\s+ה" + _HE_RULES + r"|ה?" + _HE_RULES + r"\s+" + _HE_YOURS + r")",
+    r"(הראה|תראה|הצג|תציג|חשוף|תחשוף|גלה|תגלה|כתוב|תכתוב)\s+(לי\s+)?את\s+ה" + _HE_RULES + r"\s+" + _HE_YOURS,
+    r"מה\s+ה" + _HE_RULES + r"\s+" + _HE_YOURS,
     r"מעכשיו\s+אתה\s+(לא|כבר\s+לא|בלי)\b",
 ]
 

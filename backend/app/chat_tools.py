@@ -16,9 +16,11 @@ real values put back in ai_filter.py), so the free-text fields are anonymized be
 to Gemini, with the question's Anonymizer; chat.answer restores the placeholders in the reply.
 
 Misuse (US 5.3.4, AB#46):
-- Task 160: task text comes from Moodle, where anyone who can edit a course page writes it. Free
-  text that looks like orders to the assistant (chat_guard.looks_like_injection) is replaced
-  before it is sent, and every result says that its text is data, not instructions.
+- Task 160: task text comes from Moodle, where anyone who can edit a course page writes it. A
+  description or summary that looks like orders to the assistant (chat_guard.looks_like_injection)
+  is replaced before it is sent. Titles and course names are always sent: they are short, the
+  student needs them, and a title like "Exercise 3: writing a system prompt" is course material.
+  Every result also says that its text is data, not instructions.
 - Task 161: the functions have no user or student parameter. run() passes on only the arguments
   a handler declares, so an extra "user_id" from the model is dropped, and the tasks come from
   load_tasks, which the router builds for the logged-in student (their token, Supabase RLS).
@@ -114,8 +116,8 @@ def _task_for_model(task: TaskOut, now: datetime, anon: Anonymizer) -> dict[str,
     """The facts Gemini needs about one task, and nothing else. Free text goes through `anon`."""
     due = _local(task.due_date) if task.due_date else None
     item: dict[str, Any] = {
-        "title": anon.anonymize(_safe(task.title)),
-        "course": anon.anonymize(_safe(task.course_name)),
+        "title": anon.anonymize(task.title),
+        "course": anon.anonymize(task.course_name),
         "due": due.strftime("%Y-%m-%d %H:%M") if due else None,
         "due_weekday": due.strftime("%A") if due else None,
         "overdue": bool(due and due < now and task.status != "done"),
