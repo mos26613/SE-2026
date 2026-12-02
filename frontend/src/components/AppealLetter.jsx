@@ -69,7 +69,8 @@ export default function AppealLetter({ letter, blanks }) {
         <p className="hint" role="status">Still to fill in: {left.join(', ')}</p>
       )}
       <div className="marker-footer">
-        {copied && <span role="status">{copied}</span>}
+        {/* Always rendered, so the button doesn't jump when the message appears. */}
+        <span role="status">{copied}</span>
         <button type="button" onClick={copy}>Copy letter</button>
       </div>
     </section>
