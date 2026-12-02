@@ -62,10 +62,22 @@ class MemoryStore:
 
 
 class SupabaseStore:
-    def __init__(self, settings: Settings, access_token: str) -> None:
-        from supabase import create_client
+    def __init__(self, settings: Settings, access_token: str, http_client=None) -> None:
+        import httpx
+        from supabase import ClientOptions, create_client
 
-        self._client = create_client(settings.supabase_url, settings.supabase_key)
+        # Timeouts of our own (US 3.2.3): without them a request could hang for 120 seconds. The retry
+        # built into postgrest-py is off, because RetryingStore (db_retry.py) retries instead: it also
+        # covers writes and timeouts, and two layers of retries would multiply the waiting time.
+        # Tests pass `http_client` to simulate network failures.
+        options = ClientOptions(
+            postgrest_client_timeout=httpx.Timeout(
+                settings.db_timeout_seconds, connect=settings.db_connect_timeout_seconds
+            ),
+            postgrest_client_retry=False,
+            httpx_client=http_client,
+        )
+        self._client = create_client(settings.supabase_url, settings.supabase_key, options=options)
         # Act as the student, not as an admin, so Row Level Security applies.
         self._client.postgrest.auth(access_token)
         self._table = settings.tasks_table

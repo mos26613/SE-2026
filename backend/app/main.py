@@ -24,6 +24,7 @@ from .change_detection import compare_with_stored
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
+from .db_retry import RetryingStore, RetryPolicy
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
@@ -78,7 +79,8 @@ def get_store(
 ) -> TaskStore:
     if settings.dev_mode:
         return _memory_store
-    return SupabaseStore(settings, user.access_token)
+    # Transient database errors are retried with backoff before the request fails (US 3.2.3).
+    return RetryingStore(SupabaseStore(settings, user.access_token), RetryPolicy.from_settings(settings))
 
 
 # Fields that only some pages of Moodle give us. When missing, the saved value is kept.

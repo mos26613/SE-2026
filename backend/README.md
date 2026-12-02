@@ -25,6 +25,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/anonymizer.py` | Removes personal data (Israeli ID numbers so far) before anything is sent to Gemini, and puts it back in Gemini's answer. See "Anonymization" below |
 | `app/ai_filter.py` | The Gemini step. Anonymizes the prompt first. Never blocks saving: if Gemini is missing, busy or fails, tasks are saved without AI fields (one automatic retry on 5xx) |
 | `app/db.py` | Saving and reading. `SupabaseStore` for the real database, `MemoryStore` for dev mode and tests. The only file to change if the table's columns differ |
+| `app/db_retry.py` | Retries database calls that fail for a passing reason (network drop, timeout, Supabase busy), with exponential backoff. See "Timeouts and retries" below |
 | `app/auth.py` | Checks the student's Supabase login token |
 | `app/config.py` | Settings from the root `.env` |
 | `app/db_health.py` | Checks on startup that Supabase answers with our URL and key, and logs the result |
@@ -33,6 +34,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `tests/test_rls.py` | Row Level Security tests against the real Supabase project with two test students. Skipped unless configured, see [docs/security/rls.md](../docs/security/rls.md) |
 | `tests/test_anonymizer.py` | Tests for the anonymization rules |
 | `tests/test_db_health.py` | Connection diagnostics: connected, wrong key, wrong URL, no network, SSL error, timeout, dev mode (Supabase faked, no internet needed) |
+| `tests/test_db_retry.py` | Timeouts and retries: which errors are retried, the backoff, and simulated network failures against `SupabaseStore` and the API (no internet needed) |
 
 ## Endpoints
 
@@ -142,6 +144,15 @@ What is removed so far:
 2. Restart. The first log lines should say `Supabase connection OK`, and `GET /health` should show `"mode": "supabase"` and `"database": "connected"`. If it says `Supabase connection FAILED`, the reason follows: `rejected` means the key or URL is wrong, `unreachable` means no network, an SSL problem (Techloq: set `SSL_CERT_FILE`) or a timeout. Fix `.env` and open `GET /health/db` to check again without restarting (the reason appears in the log).
 
 **Decision:** a missing `SUPABASE_URL` is logged as info, not as a critical error, because it means dev mode on purpose (that is how the tests and a fresh clone run). Everything else that stops the connection (a URL without a key, a refused key, no network) is logged as an error.
+
+### Timeouts and retries (US 3.2.3)
+
+- **Timeouts:** every request to Supabase gives up after 5 seconds without a connection or 10 seconds without an answer (`DB_CONNECT_TIMEOUT_SECONDS`, `DB_TIMEOUT_SECONDS`). Without them a request could hang for 120 seconds, the postgrest-py default.
+- **Retries:** a call that fails for a transient reason is tried again, 3 times in total (`DB_MAX_ATTEMPTS`), after 0.5 s and then 1 s (`DB_RETRY_BASE_DELAY_SECONDS`, doubling up to `DB_RETRY_MAX_DELAY_SECONDS`), plus up to 10% random jitter. Transient: connection errors and timeouts, PostgREST `PGRST000`-`PGRST003` (no database connection), Postgres connection errors (class `08`, `53300`, `57P01`-`57P03`, `40001`, `40P01`) and 502/503/504 from the gateway. Anything else (a refused permission, an expired login, bad data) fails at once.
+- **Writes too:** the task upsert is retried as well. It is safe, because it writes the same rows with `on_conflict`. postgrest-py's own retry (reads only, no timeouts) is turned off so the two do not multiply.
+- **When it gives up:** the endpoint answers as before (502 with a short message such as "Could not read tasks from the database"). Every retry is logged as a warning and the final failure as an error, with the operation, the attempt and the error code, never the data.
+
+The worst case for one database call is about 30 seconds (three tries of 10 seconds plus the waits); a sync makes two calls.
 
 The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend relies on:
 
