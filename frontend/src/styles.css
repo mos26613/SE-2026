@@ -159,3 +159,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .letter-blanks label { display: grid; gap: 0.25rem; font-weight: 500; }
 .letter-blanks input { font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .appeal-letter textarea { font: inherit; line-height: 1.6; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); resize: vertical; width: 100%; box-sizing: border-box; }
+
+/* Live countdown (US 4.2.3) */
+.countdown { font-variant-numeric: tabular-nums; font-weight: 600; }
+.countdown-overdue { color: #c62828; }
