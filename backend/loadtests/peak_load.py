@@ -53,7 +53,16 @@ def sign_in_once(environment, **kwargs):
         timeout=30,
     )
     if response.status_code != 200:
-        raise SystemExit(f"Sign-in for the load test failed (HTTP {response.status_code}). Check the test account.")
+        try:
+            body = response.json()
+            reason = body.get("error_code") or body.get("error") or ""
+            detail = body.get("msg") or body.get("error_description") or ""
+        except ValueError:
+            reason, detail = "", ""
+        raise SystemExit(
+            f"Sign-in for the load test failed (HTTP {response.status_code} {reason}: {detail}). "
+            "Check the email and password, and that the account signs in with a password (not only Google)."
+        )
     _token["value"] = response.json()["access_token"]
 
 
