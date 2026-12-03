@@ -16,6 +16,7 @@ docs/security/logging-privacy.md.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 
@@ -38,16 +39,32 @@ def sanitize(text: str) -> str:
     return text
 
 
+def _clean_arg(value):
+    """A log argument with personal data masked. Numbers and None stay as they are, so %d still works."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return sanitize(value)
+    if isinstance(value, bytes):
+        return sanitize(value.decode("utf-8", "replace"))
+    return sanitize(str(value))  # exceptions and other objects: their text could hold an email
+
+
 class SanitizingFilter(logging.Filter):
-    """Rewrites each record's final message (and traceback) with `sanitize()`. Never drops a record."""
+    """Masks personal data in each record without changing its shape. Never drops a record.
+
+    The message template and every argument are cleaned one by one, and `args` keeps its type (tuple
+    or dict). Formatters that read the arguments themselves, like uvicorn's access log
+    (`"%s - "%s %s HTTP/%s" %d"` built from the args), keep working.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        try:
-            message = record.getMessage()
-        except Exception:  # a bad format string: keep what we have rather than lose the line
-            message = str(record.msg)
-        record.msg = sanitize(message)
-        record.args = None
+        if isinstance(record.msg, str):
+            record.msg = sanitize(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(_clean_arg(a) for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: _clean_arg(v) for k, v in record.args.items()}
         if record.exc_info and not record.exc_text:
             record.exc_text = logging.Formatter().formatException(record.exc_info)
         if record.exc_text:
@@ -56,6 +73,22 @@ class SanitizingFilter(logging.Filter):
         if record.stack_info:
             record.stack_info = sanitize(record.stack_info)
         return True
+
+
+def describe_error(error: BaseException) -> str:
+    """What went wrong, without the data: for log lines about content we must not log.
+
+    Pydantic errors list only the field and the error type (never `input_value`, which can quote the
+    student's text or Gemini's answer); JSON errors give the position; anything else only its type.
+    """
+    from pydantic import ValidationError
+
+    if isinstance(error, ValidationError):
+        problems = [f"{'.'.join(str(part) for part in e['loc']) or '(root)'}: {e['type']}" for e in error.errors()[:5]]
+        return f"ValidationError ({error.error_count()} errors): " + "; ".join(problems)
+    if isinstance(error, json.JSONDecodeError):
+        return f"JSONDecodeError at line {error.lineno} column {error.colno}"
+    return type(error).__name__
 
 
 _FILTER = SanitizingFilter()
