@@ -21,7 +21,9 @@ import logging
 import re
 
 EMAIL = re.compile(r"\b([A-Za-z0-9])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
-AUTH_HEADER = re.compile(r"(?i)\b(authorization|apikey|x-api-key)(['\"]?\s*[:=]\s*['\"]?)[^'\",\s}]+(?:\s+[^'\",\s}]+)?")
+AUTH_HEADER = re.compile(
+    r"(?i)\b(authorization|apikey|x-api-key)(['\"]?\s*[:=]\s*['\"]?)[^'\",\s}]+(?:\s+[^'\",\s}]+)?"
+)
 BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
 JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")
 ISRAELI_ID = re.compile(r"(?<![\d-])\d{9}(?![\d-])")

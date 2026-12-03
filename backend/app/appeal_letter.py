@@ -75,7 +75,11 @@ class LetterDraft(BaseModel):
 
 
 class AppealLetterRequest(AppealRequest):
-    analysis: str = Field("", max_length=MAX_ANALYSIS_CHARS, description="The analysis from POST /api/appeals/analyze, if the student got one")
+    analysis: str = Field(
+        "",
+        max_length=MAX_ANALYSIS_CHARS,
+        description="The analysis from POST /api/appeals/analyze, if the student got one",
+    )
 
 
 class AppealLetter(BaseModel):
@@ -105,7 +109,10 @@ def parse_draft(raw: str) -> LetterDraft:
     arguments = [_clean(a) for a in draft.arguments if _clean(a)][:MAX_ARGUMENTS]
     opening, request = _clean(draft.opening), _clean(draft.request)
     if not (opening and arguments and request):
-        log.warning("Gemini letter is missing a part (opening=%s, arguments=%d, request=%s)", bool(opening), len(arguments), bool(request))
+        log.warning(
+            "Gemini letter is missing a part (opening=%s, arguments=%d, request=%s)",
+            bool(opening), len(arguments), bool(request),
+        )
         raise AnalysisUnavailable(UNAVAILABLE)
     return LetterDraft(opening=opening, arguments=arguments, request=request)
 

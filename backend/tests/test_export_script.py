@@ -23,7 +23,10 @@ def env(monkeypatch):
 
 
 def rows(n, start=0):
-    return [{"id": f"id-{i}", "user_id": "u1", "moodle_id": str(i), "title": f"מטלה {i}", "status": "open"} for i in range(start, start + n)]
+    return [
+        {"id": f"id-{i}", "user_id": "u1", "moodle_id": str(i), "title": f"מטלה {i}", "status": "open"}
+        for i in range(start, start + n)
+    ]
 
 
 def client_for(handler):

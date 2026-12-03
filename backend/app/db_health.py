@@ -69,7 +69,9 @@ def check_database(settings: Settings, client: Optional[httpx.Client] = None) ->
     if response.status_code == 200:
         return DatabaseStatus("connected", http_status=200)
     if response.status_code in (401, 403):
-        return DatabaseStatus("rejected", "Supabase refused SUPABASE_KEY (use the anon public key)", response.status_code)
+        return DatabaseStatus(
+            "rejected", "Supabase refused SUPABASE_KEY (use the anon public key)", response.status_code
+        )
     if response.status_code == 404:
         return DatabaseStatus("rejected", "Not a Supabase project URL (check SUPABASE_URL)", response.status_code)
     return DatabaseStatus("unreachable", f"Supabase answered HTTP {response.status_code}", response.status_code)

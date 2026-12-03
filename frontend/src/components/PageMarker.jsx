@@ -7,8 +7,11 @@ const pct = (n) => `${n * 100}%`
  * One page of the student's file with the areas they marked (User Story 5.2.1, task AB#554).
  * Drag on the page to add a mark. Every mark is an opaque black box, never a blur, and has
  * its own remove button.
+ *
+ * `disabled` locks the marks (no new mark, no remove) while the pages are being flattened
+ * (5.2.2), so what the student sees is exactly what is burned in.
  */
-export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove }) {
+export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove, disabled = false }) {
   const surface = useRef(null)
   const [start, setStart] = useState(null)
   const [draft, setDraft] = useState(null)
@@ -19,6 +22,7 @@ export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove })
   }
 
   function down(event) {
+    if (disabled) return
     if (event.button !== undefined && event.button !== 0) return
     if (event.target.closest('button')) return // a remove button, not a new mark
     const p = point(event)
@@ -36,14 +40,15 @@ export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove })
     const rect = rectFromPoints(start, point(event))
     setStart(null)
     setDraft(null)
-    if (isUsableRect(rect)) onAdd(rect)
+    if (!disabled && isUsableRect(rect)) onAdd(rect)
   }
 
   return (
     <div
       ref={surface}
-      className="page-surface"
+      className={disabled ? 'page-surface locked' : 'page-surface'}
       data-testid="page-surface"
+      aria-disabled={disabled || undefined}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -57,7 +62,7 @@ export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove })
           data-testid="redaction-box"
           style={{ left: pct(m.x), top: pct(m.y), width: pct(m.w), height: pct(m.h) }}
         >
-          <button type="button" className="remove-mark" aria-label={`Remove mark ${i + 1}`} onClick={() => onRemove(m.id)}>
+          <button type="button" className="remove-mark" aria-label={`Remove mark ${i + 1}`} disabled={disabled} onClick={() => onRemove(m.id)}>
             ×
           </button>
         </div>

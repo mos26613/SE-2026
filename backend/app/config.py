@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     # Supabase allows 30 sign-ins and sign-ups per 5 minutes per IP, and it sees one IP, this server's,
     # for all students. 5 per minute is plenty for a student who mistyped the password a few times.
     login_rate_limit_ip_per_minute: int = 5
+    # The chat's quick-question buttons (US 5.3.5): no AI behind them, so only a generous ceiling.
+    quick_question_rate_limit_per_minute: int = 30  # per student
 
     @property
     def dev_mode(self) -> bool:

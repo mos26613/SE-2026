@@ -203,6 +203,8 @@ If a real secret was ever committed, deleting it in a new commit is not enough: 
 
 In short: pick a work item in Azure Boards, branch from `main`, make small focused commits that reference `AB#<id>`, open a pull request, get a review, merge. The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+Every push and pull request runs GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), which checks backend linting (`flake8`), runs backend/frontend/extension tests, scans for secrets, and validates Docker image builds.
+
 ## Documentation
 
 | Document | Purpose |

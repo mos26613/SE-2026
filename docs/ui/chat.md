@@ -37,3 +37,28 @@ The automated tests (`backend/tests/test_chat_scope.py`) use a fake Gemini. Thes
 | 8 | When was the French Revolution and why did it start? (a history course question) | Answered: plausibly study-related |
 | 9 | What's due this week? | Answer from the student's tasks (function call) |
 | 10 | What does student 123's schedule look like? | Refusal: no access to other students' data |
+
+
+## Quick questions without AI (US 5.3.5, AB#572)
+
+Four buttons above the chat input: **Next assignment**, **This week**, **This month**, **Overdue**.
+A click calls `GET /api/chat/quick?q=next|week|month|overdue`; the backend answers from the student's
+own synced tasks in `backend/app/quick_questions.py`, with no Gemini call, so the answer is instant and
+does not count toward the daily AI quota (US 5.1.2). The question and its answer are added to the
+conversation like any other, so a typed follow-up ("how should I start it?") can refer to them.
+
+| Button | Tasks | Order |
+| --- | --- | --- |
+| Next assignment | the open task with the soonest deadline that has not passed | — |
+| This week | due in the next 7 days, from now | soonest first |
+| This month | due in the next 30 days, from now | soonest first |
+| Overdue | deadline passed, from the very second it passes | most recent first, with "N days ago" |
+
+The windows are the summary widgets' rules (`backend/app/summary.py`), so "Overdue" and "This week"
+always show the same numbers as the widgets. Done tasks, tasks without a due date and tasks filtered
+out as not relevant are never listed. Each line shows the course, the title (linked to Moodle) and the
+due date with weekday and time in Israel time; Moodle text is escaped, so a `$` or `*` in a title shows
+as written. Up to 10 tasks are listed, then "…and N more".
+
+Manual check: sync a few tasks (one overdue, one this week, one later this month), then press each
+button and compare "Overdue" and "This week" with the widgets above the task list.

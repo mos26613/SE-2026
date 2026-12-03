@@ -99,7 +99,9 @@ def test_the_prompt_is_never_logged(caplog):
 
 def test_no_module_calls_gemini_outside_the_gateway():
     """'No direct Gemini calls elsewhere': only ai_gateway.py may import the SDK or call the model."""
-    forbidden = re.compile(r"from google import genai|import google\.genai|from google\.genai|genai\.Client|generate_content\(")
+    forbidden = re.compile(
+        r"from google import genai|import google\.genai|from google\.genai|genai\.Client|generate_content\("
+    )
     offenders = [
         path.name
         for path in APP_DIR.rglob("*.py")
