@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from .. import google_oauth
 from ..auth import CurrentUser, get_current_user
 from ..config import Settings, get_settings
-from ..google_oauth import GoogleClient, GoogleOAuthError, HttpGoogleClient
+from ..google_oauth import Connection, GoogleClient, GoogleOAuthError, HttpGoogleClient
 from ..google_store import GoogleConnectionStore, MemoryGoogleStore, SupabaseGoogleStore
 
 log = logging.getLogger("task-api")
@@ -122,17 +122,23 @@ def callback(
     except GoogleOAuthError as e:
         raise _fail(e)
 
+    previous = None
     try:
         previous = store.get(user.id)
         store.save(user.id, connection)
     except Exception:
         log.exception("Saving the Google connection failed")
-        # The new token is not saved anywhere: take it back at Google, so no access is left behind.
-        google.revoke(tokens["refresh_token"])
+        # The new token is not saved anywhere: take it back at Google, so no access is left behind. Not when
+        # the saved connection is the same Google account: Google's revoke ends the app's whole access to that
+        # account, so it would also kill the token that is still saved.
+        if not _same_account(previous, connection):
+            google.revoke(tokens["refresh_token"])
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, DATABASE_FAILED_MESSAGE)
 
-    if previous is not None and previous.refresh_token_encrypted != connection.refresh_token_encrypted:
-        _revoke_saved(previous.refresh_token_encrypted, google, settings)  # connecting again replaces the old access
+    if previous is not None and _different_account(previous, connection):
+        # Connecting a different Google account replaces the old one: take back the old account's access.
+        # Connecting the same account again must not revoke anything, for the same reason as above.
+        _revoke_saved(previous.refresh_token_encrypted, google, settings)
     log.info("Google account connected")
     return GoogleStatus(
         connected=True, google_email=connection.google_email, connected_at=connection.connected_at, available=True
@@ -159,6 +165,21 @@ def disconnect(
         _revoke_saved(connection.refresh_token_encrypted, google, settings)
         log.info("Google account disconnected")
     return GoogleStatus(connected=False, available=google_oauth.is_configured(settings))
+
+
+def _same_account(previous: Connection | None, connection: Connection) -> bool:
+    if previous is None or previous.google_email is None or connection.google_email is None:
+        return False
+    return previous.google_email.lower() == connection.google_email.lower()
+
+
+def _different_account(previous: Connection, connection: Connection) -> bool:
+    # Only when both e-mails are known: if one is missing we cannot tell, and revoking the same account
+    # by mistake would break the new connection. An old access left behind is still listed in the
+    # student's Google account (Security, Third-party connections), where they can remove it.
+    if previous.google_email is None or connection.google_email is None:
+        return False
+    return previous.google_email.lower() != connection.google_email.lower()
 
 
 def _revoke_saved(ciphertext: str, google: GoogleClient, settings: Settings) -> None:

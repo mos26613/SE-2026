@@ -51,7 +51,9 @@ class SupabaseGoogleStore:
         from supabase import ClientOptions, create_client
 
         options = ClientOptions(
-            postgrest_client_timeout=httpx.Timeout(settings.db_timeout_seconds, connect=settings.db_connect_timeout_seconds),
+            postgrest_client_timeout=httpx.Timeout(
+                settings.db_timeout_seconds, connect=settings.db_connect_timeout_seconds
+            ),
         )
         self._client = create_client(settings.supabase_url, settings.supabase_key, options=options)
         # Act as the student, not as an admin, so Row Level Security applies.

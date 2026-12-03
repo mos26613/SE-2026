@@ -108,7 +108,9 @@ def test_a_forged_state_is_refused(state):
 
 
 def test_a_state_made_with_another_key_or_purpose_is_refused():
-    other_key = Fernet(Fernet.generate_key()).encrypt(json.dumps({"purpose": "google-connect", "uid": ALICE, "v": "v"}).encode())
+    other_key = Fernet(Fernet.generate_key()).encrypt(
+        json.dumps({"purpose": "google-connect", "uid": ALICE, "v": "v"}).encode()
+    )
     wrong_purpose = Fernet(KEY.encode()).encrypt(json.dumps({"purpose": "other", "uid": ALICE, "v": "v"}).encode())
     for state in (other_key, wrong_purpose):
         with pytest.raises(GoogleOAuthError):
@@ -205,6 +207,22 @@ def test_google_being_down_is_a_502(answer):
     with pytest.raises(GoogleOAuthError) as caught:
         google_http(handler).exchange_code(CODE, "v")
     assert caught.value.status_code == 502
+
+
+def test_without_a_given_client_each_call_opens_and_closes_its_own(monkeypatch):
+    opened = []
+
+    class RecordingClient(httpx.Client):
+        def __init__(self, **kwargs):
+            super().__init__(transport=httpx.MockTransport(lambda request: httpx.Response(200)), **kwargs)
+            opened.append(self)
+
+    monkeypatch.setattr(google_oauth.httpx, "Client", RecordingClient)
+    google = HttpGoogleClient(settings())
+    google.revoke(REFRESH)
+    google.revoke(REFRESH)
+    assert len(opened) == 2
+    assert all(client.is_closed for client in opened)
 
 
 def test_revoking_sends_the_token_and_never_raises():
@@ -325,14 +343,39 @@ def test_unticking_the_calendar_permission_is_reported(app_state):
     assert app_state["store"].get(ALICE) is None
 
 
-def test_connecting_again_replaces_and_revokes_the_old_access(app_state):
+def saved_token(app_state) -> str:
+    return google_oauth.decrypt_token(app_state["store"].get(ALICE).refresh_token_encrypted, app_state["settings"])
+
+
+def test_connecting_another_account_replaces_and_revokes_the_old_access(app_state):
     client = app_state["client"]
     finish(client, start(client))
     app_state["google"] = FakeGoogle(answer=tokens(refresh="1//new-refresh", email="other@gmail.com"))
     r = finish(client, start(client))
     assert r.json()["google_email"] == "other@gmail.com"
     assert app_state["google"].revoked == [REFRESH]
-    assert google_oauth.decrypt_token(app_state["store"].get(ALICE).refresh_token_encrypted, app_state["settings"]) == "1//new-refresh"
+    assert saved_token(app_state) == "1//new-refresh"
+
+
+def test_connecting_the_same_account_again_revokes_nothing(app_state):
+    # Google's revoke ends the app's whole access to the account, so revoking the old token would
+    # also kill the new one that was just saved.
+    client = app_state["client"]
+    finish(client, start(client))
+    app_state["google"] = FakeGoogle(answer=tokens(refresh="1//new-refresh", email="Student@gmail.com"))
+    r = finish(client, start(client))
+    assert r.status_code == 200
+    assert app_state["google"].revoked == []
+    assert saved_token(app_state) == "1//new-refresh"
+
+
+def test_when_an_email_is_unknown_nothing_is_revoked(app_state):
+    client = app_state["client"]
+    finish(client, start(client))
+    app_state["google"] = FakeGoogle(answer=tokens(refresh="1//new-refresh", email=None))
+    finish(client, start(client))
+    assert app_state["google"].revoked == []
+    assert saved_token(app_state) == "1//new-refresh"
 
 
 def test_if_saving_fails_the_new_access_is_taken_back(app_state):
@@ -341,6 +384,18 @@ def test_if_saving_fails_the_new_access_is_taken_back(app_state):
     r = finish(client, start(client))
     assert r.status_code == 502
     assert app_state["google"].revoked == [REFRESH]
+
+
+def test_if_saving_fails_for_the_same_account_the_saved_access_is_kept(app_state):
+    client = app_state["client"]
+    finish(client, start(client))
+    failing = FailingStore()
+    failing._rows = app_state["store"]._rows
+    app_state["store"] = failing
+    app_state["google"] = FakeGoogle(answer=tokens(refresh="1//new-refresh"))
+    r = finish(client, start(client))
+    assert r.status_code == 502
+    assert app_state["google"].revoked == []  # revoking the new token would also end the saved one
 
 
 def test_disconnect_revokes_and_forgets_the_token(app_state):
@@ -422,7 +477,10 @@ def test_the_supabase_store_upserts_one_row_per_student():
 
 def test_the_supabase_store_reads_and_deletes_by_student():
     calls = []
-    rows = [{"google_email": "s@gmail.com", "refresh_token_encrypted": "c", "scopes": "email", "connected_at": "2026-12-03T15:00:00+00:00"}]
+    rows = [{
+        "google_email": "s@gmail.com", "refresh_token_encrypted": "c", "scopes": "email",
+        "connected_at": "2026-12-03T15:00:00+00:00",
+    }]
     store = fake_supabase_store(calls, rows)
     connection = store.get(ALICE)
     assert connection.google_email == "s@gmail.com" and connection.connected_at.year == 2026
@@ -435,7 +493,8 @@ def test_the_supabase_store_reads_and_deletes_by_student():
 def test_the_migration_turns_on_row_level_security_for_the_new_table():
     from pathlib import Path
 
-    sql = (Path(__file__).resolve().parents[2] / "supabase/migrations/20261203170000_google_connections.sql").read_text()
+    migration = "supabase/migrations/20261203170000_google_connections.sql"
+    sql = (Path(__file__).resolve().parents[2] / migration).read_text()
     assert "enable row level security" in sql
     assert "using ((select auth.uid()) = user_id)" in sql and "with check ((select auth.uid()) = user_id)" in sql
     assert "revoke all on table public.google_connections from anon" in sql

@@ -155,13 +155,19 @@ class HttpGoogleClient:
 
     def __init__(self, settings: Settings, http: httpx.Client | None = None) -> None:
         self._settings = settings
-        self._http = http or httpx.Client(timeout=httpx.Timeout(10.0, connect=5.0))
+        self._http = http  # tests pass a client with a mock transport; otherwise one per call, closed after it
+
+    def _post(self, url: str, data: dict) -> httpx.Response:
+        if self._http is not None:
+            return self._http.post(url, data=data)
+        with httpx.Client(timeout=httpx.Timeout(10.0, connect=5.0)) as http:
+            return http.post(url, data=data)
 
     def exchange_code(self, code: str, verifier: str) -> dict:
         try:
-            response = self._http.post(
+            response = self._post(
                 TOKEN_URL,
-                data={
+                {
                     "code": code,
                     "client_id": self._settings.google_client_id,
                     "client_secret": self._settings.google_client_secret,
@@ -184,7 +190,7 @@ class HttpGoogleClient:
 
     def revoke(self, token: str) -> None:
         try:
-            response = self._http.post(REVOKE_URL, data={"token": token})
+            response = self._post(REVOKE_URL, {"token": token})
         except httpx.HTTPError as e:
             log.warning("Google token revoke failed: %s", type(e).__name__)
             return
