@@ -1,5 +1,6 @@
 // User Story 5.2.1 (AB#552), task AB#556: the marking screen.
-import { fireEvent, render, screen, within } from '@testing-library/react'
+// User Story 5.2.2 (AB#557): Continue flattens the marked pages before handing them over.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,16 @@ vi.mock('../redaction/loadPages', async (importOriginal) => ({
   releasePages: vi.fn(),
 }))
 
+// The flattening itself is tested in flatten.test.js; here only what the screen does with it.
+const flattenPages = vi.fn()
+vi.mock('../redaction/flatten', async (importOriginal) => ({
+  ...(await importOriginal()),
+  flattenPages: (...args) => flattenPages(...args),
+  releaseFlattened: vi.fn(),
+}))
+
 import RedactionPage from '../pages/RedactionPage'
+import { FlattenError } from '../redaction/flatten'
 import { FileNotSupportedError } from '../redaction/loadPages'
 
 const twoPages = [
@@ -43,8 +53,19 @@ function drag(x1, y1, x2, y2) {
   fireEvent.pointerUp(surface, { clientX: x2, clientY: y2 })
 }
 
+const flatPage = (n) => ({
+  name: `page-0${n}.png`,
+  type: 'image/png',
+  blob: new Blob(['png'], { type: 'image/png' }),
+  url: `blob:flat-${n}`,
+  width: 800,
+  height: 1000,
+})
+
 beforeEach(() => {
   loadPages.mockReset()
+  flattenPages.mockReset()
+  flattenPages.mockImplementation(async (pages) => pages.map((_, i) => flatPage(i + 1)))
   failure = null
 })
 
@@ -110,7 +131,24 @@ describe('marking a file', () => {
     expect(screen.getAllByTestId('redaction-box')).toHaveLength(1)
   })
 
-  it('hands over the pages and marks, but never the file name', async () => {
+  it('flattens every page with its own marks', async () => {
+    loadPages.mockResolvedValue(twoPages)
+    renderPage(vi.fn())
+    await pick()
+    await screen.findByAltText('Page 1')
+    drag(80, 100, 400, 300)
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    const [given] = flattenPages.mock.calls[0]
+    expect(given).toHaveLength(2)
+    expect(given[0].url).toBe(twoPages[0].url)
+    expect(given[0].marks).toHaveLength(1)
+    const [m] = given[0].marks
+    expect(Object.keys(m).sort()).toEqual(['h', 'w', 'x', 'y'])
+    expect([m.x, m.y, m.w, m.h].map((n) => Math.round(n * 100))).toEqual([10, 10, 40, 20])
+    expect(given[1].marks).toEqual([])
+  })
+
+  it('hands over only the flattened images: no marks, no original page, never the file name', async () => {
     loadPages.mockResolvedValue(twoPages)
     const onContinue = vi.fn()
     renderPage(onContinue)
@@ -118,15 +156,42 @@ describe('marking a file', () => {
     await screen.findByAltText('Page 1')
     drag(80, 100, 400, 300)
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
     const result = onContinue.mock.calls[0][0]
-    expect(result.kind).toBe('file')
-    expect(result.pages).toHaveLength(2)
-    expect(result.pages[0].marks).toHaveLength(1)
-    const [m] = result.pages[0].marks
-    expect(Object.keys(m).sort()).toEqual(['h', 'w', 'x', 'y'])
-    expect([m.x, m.y, m.w, m.h].map((n) => Math.round(n * 100))).toEqual([10, 10, 40, 20])
-    expect(result.pages[1].marks).toEqual([])
-    expect(JSON.stringify(result)).not.toContain('dana_cohen')
+    expect(result).toEqual({ kind: 'file', pages: [flatPage(1), flatPage(2)] })
+    const json = JSON.stringify(result)
+    expect(json).not.toContain('dana_cohen')
+    expect(json).not.toContain('marks')
+    expect(json).not.toContain(twoPages[0].url)
+  })
+
+  it('shows that the pages are being prepared, and Continue waits', async () => {
+    loadPages.mockResolvedValue(twoPages)
+    let done
+    flattenPages.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+    renderPage()
+    await pick()
+    await screen.findByAltText('Page 1')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('button', { name: 'Preparing pages…' })).toBeDisabled()
+    done([flatPage(1), flatPage(2)])
+    expect(await screen.findByRole('status')).toHaveTextContent('Your 2 pages are ready as plain images')
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+  })
+
+  it('explains when the pages cannot be flattened, and hands nothing over', async () => {
+    loadPages.mockResolvedValue(twoPages)
+    flattenPages.mockImplementation(async () => {
+      throw new FlattenError('At most 20 pages can be sent to the AI. This file has 25.')
+    })
+    const onContinue = vi.fn()
+    renderPage(onContinue)
+    await pick()
+    await screen.findByAltText('Page 1')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('At most 20 pages')
+    expect(onContinue).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 
   it('explains when a file cannot be used', async () => {

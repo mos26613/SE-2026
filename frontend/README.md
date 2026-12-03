@@ -65,12 +65,13 @@ npm test
 | `summaryWidgets.test.jsx` | Widget counts, 0 vs dash, Overdue highlight, `fetchSummary` request and errors (US 4.1.3) |
 | `taskCard.test.jsx` | Card fields, Israel-time deadline, Moodle link, missing course/deadline, done status, Hebrew titles |
 | `app.test.jsx` | Signed-out → sign-in page, signed-in → dashboard |
-| `redaction.test.jsx` | Marking screen (US 5.2.1): pages and page navigation, a drag draws a black mark, a click does not, × removes a mark, marks per page, Continue hands over pages and marks without the file name, unsupported files, pasted text → `[הוסתר]`, showing a part again, editing clears marks |
+| `redaction.test.jsx` | Marking screen (US 5.2.1): pages and page navigation, a drag draws a black mark, a click does not, × removes a mark, marks per page, Continue flattens the pages and hands over only the flattened images (US 5.2.2), "Preparing pages…" and flattening errors, unsupported files, pasted text → `[הוסתר]`, showing a part again, editing clears marks |
+| `flatten.test.js` | Flattening (US 5.2.2): every pixel under a mark becomes opaque black and nothing else changes (AB#561), marks rounded outward at any page size, PNG text/EXIF/time/ICC chunks and trailing bytes dropped (AB#559), neutral names (AB#560), shrinking a page over 10 MB, the 20-page limit |
 | `marks.test.js` | Mark rules: rectangles in any drag direction and inside the page, merging text ranges, `[הוסתר]` in Hebrew and English text |
 
 ## Not done yet (other stories)
 
-- After marking: flatten pages to images (US 5.2.2, AB#557), the confirm screen (US 5.2.3, AB#562) and the AI Gateway check (US 5.2.4, AB#567). Until then, Continue on `/redact` only says the marks are ready; nothing is sent.
+- After flattening: the confirm screen (US 5.2.3, AB#562) and the AI Gateway check (US 5.2.4, AB#567). Until then, Continue on `/redact` flattens the pages and says they are ready; nothing is sent.
 
 - Date sections (US 4.2.1, AB#23). The list already comes sorted by deadline from the backend.
 - Load time under 3 s (US 4.1.2, AB#20).
