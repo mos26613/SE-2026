@@ -12,6 +12,8 @@ request can skip the student's review:
 - No metadata: PNG text/EXIF/time chunks and JPEG EXIF/XMP/comment segments are refused, because they
   can carry the author, the device, GPS or the original file name. The dashboard's flattening step
   produces images without them.
+- Nothing hidden after the picture: a PNG must end right after IEND and a JPEG right after its
+  end-of-image marker (FF D9); bytes appended after the image are refused.
 - Nothing is kept: these functions only read the bytes. They never store or log the content, the
   file name (which the server never receives) or the marks. Error messages say what is wrong with
   the file, never what is in it.
@@ -73,6 +75,8 @@ def _check_png(data: bytes) -> None:
             break
     if not seen_end or position > len(data):
         raise ContentRejected("The image file is damaged. Flatten the pages again and retry.")
+    if position != len(data):  # bytes after IEND could carry hidden text
+        raise ContentRejected("The image has extra data after its end. Flatten the pages again and retry.")
 
 
 def _check_jpeg(data: bytes) -> None:
@@ -82,6 +86,10 @@ def _check_jpeg(data: bytes) -> None:
             raise ContentRejected("The image file is damaged. Flatten the pages again and retry.")
         marker = data[position + 1]
         if marker == 0xDA:  # start of scan: the picture itself follows, no more headers
+            # The file must end right after the picture, with the end-of-image marker (FF D9).
+            # Bytes after it could carry hidden text.
+            if not data.endswith(b"\xff\xd9"):
+                raise ContentRejected("The image has extra data after its end. Flatten the pages again and retry.")
             return
         if marker == 0xD9:
             break
@@ -122,6 +130,10 @@ def confirmed_images(images: list[bytes], confirmed: object) -> list[CheckedImag
 
 
 def to_gemini_parts(images: list[CheckedImage]) -> list:
-    """The checked pages as Gemini content parts, ready for ai_gateway.generate()."""
+    """The checked pages as Gemini content parts, ready for ai_gateway.generate().
+
+    The only place in the backend that turns bytes into Gemini parts: tests/test_content_guard.py
+    fails if Part.from_bytes appears anywhere else, so every upload goes through confirmed_images().
+    """
     types = ai_gateway.types()
     return [types.Part.from_bytes(data=image.data, mime_type=image.mime_type) for image in images]

@@ -89,6 +89,33 @@ def test_empty_damaged_and_too_big_images_are_blocked(monkeypatch):
         content_guard.check_flattened_image(make_png())
 
 
+# --- data after the end of the image ---------------------------------------------------------
+
+
+SMUGGLED = b"Student name: Israel Israeli, ID 123456789"
+
+
+def test_png_with_data_after_iend_is_blocked():
+    with pytest.raises(ContentRejected, match="extra data after its end"):
+        content_guard.check_flattened_image(make_png() + SMUGGLED)
+
+
+def test_jpeg_with_data_after_the_end_marker_is_blocked():
+    with pytest.raises(ContentRejected, match="extra data after its end"):
+        content_guard.check_flattened_image(make_jpeg() + SMUGGLED)
+
+
+def test_jpeg_without_an_end_marker_is_blocked():
+    with pytest.raises(ContentRejected, match="extra data after its end"):
+        content_guard.check_flattened_image(make_jpeg()[:-2])
+
+
+def test_the_smuggled_text_is_not_repeated_in_the_error():
+    with pytest.raises(ContentRejected) as error:
+        content_guard.check_flattened_image(make_png() + SMUGGLED)
+    assert "Israeli" not in str(error.value) and "123456789" not in str(error.value)
+
+
 # --- metadata -------------------------------------------------------------------------------
 
 
@@ -150,3 +177,17 @@ def test_rejections_never_log_or_repeat_the_content(caplog):
 def test_checked_pages_become_gemini_parts():
     parts = content_guard.to_gemini_parts(content_guard.confirmed_images([make_png()], True))
     assert parts[0].inline_data.mime_type == "image/png"
+
+
+def test_images_reach_gemini_only_through_the_content_guard():
+    """Every future upload endpoint (US 5.2.2 / 5.2.3) must use confirmed_images() and to_gemini_parts()."""
+    import pathlib
+    import re
+
+    app_dir = pathlib.Path(content_guard.__file__).parent
+    offenders = [
+        path.name
+        for path in app_dir.rglob("*.py")
+        if path.name != "content_guard.py" and re.search(r"Part\.from_bytes|from_bytes\(", path.read_text(encoding="utf-8"))
+    ]
+    assert offenders == []

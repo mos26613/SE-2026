@@ -148,6 +148,8 @@ What the student uploads (exam pages, graded work) goes through a stricter lock 
 - The request must carry `confirmed: true` (the JSON value, not `"true"` or `1`): the student reviewed exactly what will be sent.
 - Every page must be a flattened PNG or JPEG, checked by its bytes. PDFs are refused because they have a text layer under the picture; any other format is refused too.
 - Images with metadata are refused: PNG `tEXt` / `zTXt` / `iTXt` / `eXIf` / `tIME` chunks, JPEG EXIF / XMP / IPTC segments and comments.
+- Bytes after the end of the image are refused: a PNG must end right after `IEND`, a JPEG right after its end marker `FF D9`.
+- `content_guard.to_gemini_parts()` is the only place that turns image bytes into Gemini parts; a test fails if `Part.from_bytes` appears in any other module, so every future upload endpoint (US 5.2.2 / 5.2.3) has to go through `confirmed_images()`.
 - The content, the file name (never sent to the server) and the marks are never stored or logged. Error messages describe the problem, never the content.
 
 **Limitation of the scraped Moodle text flow:** the task filter (`ai_filter.py`) keeps the automatic ID-number redaction above, but it does **not** hide names or emails. Moodle titles and descriptions rarely contain them, but if one does, it reaches Gemini as is.
