@@ -117,9 +117,10 @@
     </span>
   </div>
 
-  <div id="sessionAlert" class="alert">
-    תוקף ההתחברות ל-Moodle פג. 
-    <a href="https://moodle.jct.ac.il" target="_blank">התחבר מחדש למודל</a>
+  <!-- Not logged in to Moodle (US 2.4.2): the text comes from popup.js, the link goes to the login page. -->
+  <div id="sessionAlert" class="alert" role="alert">
+    <span id="sessionAlertText"></span>
+    <a id="moodleLoginLink" href="https://moodle.jct.ac.il/login/index.php" target="_blank" rel="noopener">התחבר ל-Moodle</a>
   </div>
 
   <div id="errorAlert" class="alert"></div>

@@ -1,6 +1,21 @@
 // Popup UI Controller for Smart Student Task Hub Extension (Feature 2.1)
 const DASHBOARD_URL = "http://localhost:5173";
+// Moodle's login page (US 2.4.2). Same site as MOODLE_URL in background.js and host_permissions.
+const MOODLE_LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
 const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)
+
+// What the popup says when the student is not logged in to Moodle (US 2.4.2): the badge text,
+// and the sentence above the login link that explains why syncing stopped.
+const SESSION_TEXT = {
+  LOGGED_OUT: {
+    badge: "מנותק מ-Moodle (Logged Out)",
+    alert: "אינך מחובר/ת ל-Moodle, ולכן הסנכרון מושהה.",
+  },
+  SESSION_EXPIRED: {
+    badge: "פג תוקף ההתחברות (Session Expired)",
+    alert: "תוקף ההתחברות ל-Moodle פג, ולכן הסנכרון מושהה.",
+  },
+};
 
 document.addEventListener("DOMContentLoaded", async () => {
   const statusBadge = document.getElementById("statusBadge");
@@ -9,6 +24,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   const syncBtn = document.getElementById("syncBtn");
   const openDashboardBtn = document.getElementById("openDashboardBtn");
   const sessionAlert = document.getElementById("sessionAlert");
+  const sessionAlertText = document.getElementById("sessionAlertText");
+  const moodleLoginLink = document.getElementById("moodleLoginLink");
   const errorAlert = document.getElementById("errorAlert");
   const jwtInput = document.getElementById("jwtInput");
 
@@ -44,9 +61,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusBadge.classList.add("syncing");
         statusText.textContent = "מסנכרן...";
         break;
+      case "LOGGED_OUT":
       case "SESSION_EXPIRED":
         statusBadge.classList.add("expired");
-        statusText.textContent = "סשן פג תוקף";
+        statusText.textContent = SESSION_TEXT[status].badge;
+        sessionAlertText.textContent = SESSION_TEXT[status].alert;
         sessionAlert.style.display = "block";
         break;
       case "AUTH_EXPIRED":
@@ -96,6 +115,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   // so the badge changes while the popup is open.
   chrome.runtime.onMessage.addListener((message) => {
     if (message && message.type === MSG.AUTH_STATE_CHANGED) refreshUI();
+  });
+
+  // Open Moodle's login page in a new tab (US 2.4.2). After the student logs in, Moodle sets a
+  // new session cookie; background.js sees it and clears the warning.
+  moodleLoginLink.href = MOODLE_LOGIN_URL;
+  moodleLoginLink.addEventListener("click", (event) => {
+    event.preventDefault();
+    chrome.tabs.create({ url: MOODLE_LOGIN_URL });
   });
 
   openDashboardBtn.addEventListener("click", () => {

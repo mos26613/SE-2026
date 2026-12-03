@@ -30,9 +30,14 @@
    *   Answer: {@link SyncSlot}.
    * @typedef {{ granted: boolean, token?: string, reason?: string, error?: string }} SyncSlot
    *
-   * @typedef {{ type: "SCRAPED_DATA", payload: object[], isManual?: boolean, token: string|null }} ScrapedData
+   * @typedef {{ type: "SCRAPED_DATA", payload: object[], isManual?: boolean, token: string|null,
+   *   sessionProblem?: SessionProblem }} ScrapedData
    *   payload: the tasks in the backend's format. token: the slot granted for this sync.
+   *   sessionProblem: the page or Moodle said the student is not logged in (US 2.4.2).
    *   Answer: {@link Result}.
+   *
+   * @typedef {{ state: "LOGGED_OUT"|"SESSION_EXPIRED", reason: string }} SessionProblem
+   *   Built by moodle.js (sessionProblemFromPage / sessionProblemFromResponse / ...FromErrorCode).
    *
    * @typedef {{ type: "MANUAL_SYNC_TRIGGER" }} ManualSyncTrigger
    *   Answer: {@link Result}.
@@ -41,7 +46,7 @@
    *   domain: the Moodle URL to check. Answer: { isValid: boolean }.
    *
    * @typedef {{ type: "FORCE_SCRAPE" }} ForceScrape
-   *   Answer: { tasks: object[], source: string } or { error: string }.
+   *   Answer: { tasks: object[], source: string, sessionProblem?: SessionProblem } or { error: string }.
    *
    * @typedef {{ type: "AUTH_STATE_CHANGED", state: { state: string, active: boolean } }} AuthStateChanged
    *   No answer.
@@ -51,6 +56,15 @@
 
   const isString = (v) => typeof v === "string";
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+  const SESSION_PROBLEM_STATES = ["LOGGED_OUT", "SESSION_EXPIRED"];
+
+  function checkSessionProblem(p) {
+    if (!isObject(p)) return "sessionProblem must be an object";
+    if (!SESSION_PROBLEM_STATES.includes(p.state)) return "sessionProblem.state must be LOGGED_OUT or SESSION_EXPIRED";
+    if (!isString(p.reason) || !p.reason) return "sessionProblem.reason must be a non-empty string";
+    return null;
+  }
 
   // For each type: a check of its fields that returns an error text, or null when it's fine.
   const CHECKS = {
@@ -62,6 +76,7 @@
       if (m.payload.some((t) => !isObject(t))) return "every task in payload must be an object";
       if (m.isManual !== undefined && typeof m.isManual !== "boolean") return "isManual must be a boolean";
       if (m.token !== null && m.token !== undefined && !isString(m.token)) return "token must be a string";
+      if (m.sessionProblem !== undefined) return checkSessionProblem(m.sessionProblem);
       return null;
     },
     [MSG.CHECK_SESSION]: (m) => (isString(m.domain) && m.domain ? null : "domain must be a non-empty string"),
@@ -92,7 +107,7 @@
     return text || "Unknown messaging error";
   }
 
-  const api = { MSG, validate, isKnownType, describeSendError };
+  const api = { MSG, validate, isKnownType, describeSendError, checkSessionProblem };
   root.TaskHubMessages = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

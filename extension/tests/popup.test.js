@@ -1,5 +1,5 @@
 // Tests for the popup (User Story 2.1.2, AB#471, task 2.1.2.4): how it looks for each sync status
-// and for the last sync time.
+// and for the last sync time. Logged Out / Session Expired and the login link: US 2.4.2, AB#483.
 // Run from the repo root:  node --test extension/tests/   (or `npm test` inside extension/)
 // The real popup.html and popup.js are loaded into jsdom, with a fake `chrome` object, so nothing
 // here needs Chrome.
@@ -71,7 +71,8 @@ const STATUSES = [
   ["CONNECTED", "connected", "Moodle: מסונכרן", false],
   ["NO_TASKS", "connected", "אין מטלות קרובות", false],
   ["SYNCING", "syncing", "מסנכרן...", false],
-  ["SESSION_EXPIRED", "expired", "סשן פג תוקף", true],
+  ["LOGGED_OUT", "expired", "מנותק מ-Moodle (Logged Out)", true],
+  ["SESSION_EXPIRED", "expired", "פג תוקף ההתחברות (Session Expired)", true],
   ["AUTH_EXPIRED", "expired", "התחברות פגה", false],
   ["ERROR", "expired", "שגיאת סנכרון", false],
 ];
@@ -95,10 +96,37 @@ test("an unknown status falls back to Not Synced", async () => {
   assert.equal(badge(doc).text, "לא מסונכרן");
 });
 
-test("the session-expired alert links to Moodle's login", async () => {
-  const { doc } = await openPopup({ syncStatus: "SESSION_EXPIRED" });
-  const link = doc.querySelector("#sessionAlert a");
-  assert.equal(link.getAttribute("href"), "https://moodle.jct.ac.il");
+// US 2.4.2 (AB#483, Task 492): why syncing stopped, and a direct link to Moodle's login page.
+const LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
+
+for (const [status, sentence] of [
+  ["LOGGED_OUT", "אינך מחובר/ת ל-Moodle, ולכן הסנכרון מושהה."],
+  ["SESSION_EXPIRED", "תוקף ההתחברות ל-Moodle פג, ולכן הסנכרון מושהה."],
+]) {
+  test(`${status}: the alert says why syncing stopped and links to Moodle's login page`, async () => {
+    const { doc } = await openPopup({ syncStatus: status });
+    assert.equal(doc.getElementById("sessionAlertText").textContent, sentence);
+    const link = doc.querySelector("#sessionAlert a");
+    assert.equal(link.getAttribute("href"), LOGIN_URL);
+    assert.equal(link.textContent, "התחבר ל-Moodle");
+  });
+}
+
+test("the login link opens Moodle's login page in a new tab", async () => {
+  const { window, doc, opened } = await openPopup({ syncStatus: "SESSION_EXPIRED" });
+  const click = new window.MouseEvent("click", { bubbles: true, cancelable: true });
+  doc.getElementById("moodleLoginLink").dispatchEvent(click);
+  assert.deepEqual(opened, [LOGIN_URL]);
+  assert.equal(click.defaultPrevented, true, "the popup itself does not navigate away");
+});
+
+test("the alert goes away when the student logs in again while the popup is open", async () => {
+  const p = await openPopup({ syncStatus: "LOGGED_OUT" });
+  assert.equal(badge(p.doc).sessionAlertShown, true);
+  p.storage.syncStatus = "NOT_SYNCED";
+  p.listeners[0]({ type: "AUTH_STATE_CHANGED", state: { state: "ACTIVE", active: true } });
+  await settle();
+  assert.equal(badge(p.doc).sessionAlertShown, false);
 });
 
 test("the last sync time is shown as a Hebrew date and time", async () => {
@@ -174,7 +202,7 @@ test("the badge updates while the popup is open when the Moodle login changes", 
   p.storage.syncStatus = "SESSION_EXPIRED";
   p.listeners.forEach((fn) => fn({ type: "AUTH_STATE_CHANGED" }));
   await settle();
-  assert.equal(badge(p.doc).text, "סשן פג תוקף");
+  assert.equal(badge(p.doc).text, "פג תוקף ההתחברות (Session Expired)");
   assert.equal(badge(p.doc).sessionAlertShown, true);
 });
 

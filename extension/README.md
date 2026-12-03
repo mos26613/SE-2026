@@ -14,7 +14,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
 | `sync_scheduler.js` | Decides whether a sync may start: one page-load sync per 15 minutes, never two at once (US 2.2.3). Tested in `tests/` |
 | `messages.js` | The message types the popup, background and content script send each other, what each one carries, and `validate()` for them (US 2.1.4). Tested in `tests/` |
-| `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend, keeps the sync status |
+| `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend, keeps the sync status and the toolbar badge |
 | `popup.html`, `popup.js` | The popup: status, last sync time, Sync Now, temporary token box |
 
 ## Where the tasks come from (US 2.3.1, AB#478)
@@ -52,10 +52,33 @@ The extension needs to know whether the student is logged in to Moodle. `session
 
 When it is read: when the extension is installed, when Chrome starts, before every sync, and **whenever the cookie is added or removed** (`chrome.cookies.onChanged`). Each real change:
 - updates `moodleSession`,
-- sets the popup status to "סשן פג תוקף" (with the "log in to Moodle" alert) when the login is gone, and clears it again after logging in,
+- sets the sync status to `LOGGED_OUT` (no cookie) or `SESSION_EXPIRED` (expired cookie) when the login is gone, and clears it again after logging in (see US 2.4.2 below),
 - sends `{ type: "AUTH_STATE_CHANGED", state }` inside the extension; the popup uses it to update while it is open.
 
 Renewing the cookie with the same expiry (the browser reports it as remove + add) is not a change and fires nothing. The Moodle site is `MOODLE_URL` in `background.js`, the same host as `host_permissions` in `manifest.json`.
+
+## Session expired and logged out alerts (US 2.4.2, AB#483)
+
+The cookie alone can't tell whether the student is logged in: Moodle keeps `MoodleSession` after the login timed out on the server, and sets one for visitors who never logged in. So every sync also checks what the page and Moodle itself say (`moodle.js`):
+
+| Signal | Where | Result |
+|---|---|---|
+| `<body class="... notloggedin ...">` (a visitor's page) | `sessionProblemFromPage` | `LOGGED_OUT` |
+| The page is `/login/index.php` | `sessionProblemFromPage` | `LOGGED_OUT` |
+| Moodle's calendar service answers `401` | `sessionProblemFromResponse` | `SESSION_EXPIRED` |
+| A `302` that ends on the login page (`fetch` follows it, so it arrives as `redirected` with the login URL) | `sessionProblemFromResponse` | `SESSION_EXPIRED` |
+| The service answers `requireloginerror`, `servicerequireslogin` or `invalidsesskey` | `sessionProblemFromErrorCode` | `SESSION_EXPIRED` |
+| No `MoodleSession` cookie / an expired one (US 2.4.1) | `session.js` | `LOGGED_OUT` / `SESSION_EXPIRED` |
+
+Other errors (a `503`, another error code, no `sesskey` on the page) still fall back to reading the page, as before.
+
+What happens then:
+- `content.js` does **not** fall back to reading the page (on a login page it would just find no tasks, and the student would never know why). It sends `SCRAPED_DATA` with `sessionProblem: { state, reason }`, so the sync slot is still freed. Sync Now gets the same in the `FORCE_SCRAPE` answer.
+- `background.js` sends nothing to the backend, saves the status (`syncStatus`: `LOGGED_OUT` or `SESSION_EXPIRED`) and `moodleSession` with `source: "moodle"` and the reason, and **gives the 15-minute window back** (`lastMoodleFetch: 0`), so the first page after logging in syncs right away.
+- **The toolbar badge:** an orange `!`, with the tooltip "Logged Out of Moodle…" or "Moodle Session Expired…". Chrome forgets the badge when it restarts, so it is drawn again from the saved status on start-up. The other badges stay as they were: a green `✓` after a sync, a red `!` after an error.
+- **The popup:** the status reads "מנותק מ-Moodle (Logged Out)" or "פג תוקף ההתחברות (Session Expired)", with a sentence that syncing is paused and a link, "התחבר ל-Moodle", that opens `https://moodle.jct.ac.il/login/index.php` in a new tab.
+
+**When the warning goes away:** when the student logs in again. Moodle then sets a new session cookie, which `chrome.cookies.onChanged` reports, or the next sync works. Reloading a Moodle page with the same cookie does **not** clear a problem Moodle reported: the cookie was there all along, so it proves nothing.
 
 ## Messages between the parts of the extension (US 2.1.4, AB#473)
 
@@ -64,10 +87,10 @@ The popup, the background service worker and the content script talk with `chrom
 | Message | From → to | Carries | Answer |
 |---|---|---|---|
 | `SYNC_SLOT_REQUEST` | content → background | - | `{ granted, token?, reason? }` |
-| `SCRAPED_DATA` | content → background | `payload` (tasks), `token`, `isManual?` | `{ success, data?, error? }` |
+| `SCRAPED_DATA` | content → background | `payload` (tasks), `token`, `isManual?`, `sessionProblem?` (US 2.4.2) | `{ success, data?, error? }` |
 | `MANUAL_SYNC_TRIGGER` | popup → background | - | `{ success, data?, error? }` |
 | `CHECK_SESSION` | any → background | `domain` | `{ isValid }` |
-| `FORCE_SCRAPE` | background → content | - | `{ tasks, source }` or `{ error }` |
+| `FORCE_SCRAPE` | background → content | - | `{ tasks, source, sessionProblem? }` or `{ error }` |
 | `AUTH_STATE_CHANGED` | background → popup | `state` | - |
 
 - The background checks every message with `validate()` first. A malformed one (unknown type, `payload` that isn't a list, ...) gets `{ success: false, error: "Invalid message: ..." }` and is logged; a broken `SCRAPED_DATA` still frees its sync lock.
@@ -93,6 +116,7 @@ Tests: `tests/lifecycle.test.js` (the listeners, install vs. update, and stop/re
 2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → this `extension/` folder.
 3. Paste a Supabase login token into the popup's token box (temporary until sign-in is built into the extension).
 4. Open Moodle, click the extension icon → **Sync Now**. The tasks appear on the dashboard (http://localhost:5173).
+5. To see the session alerts (US 2.4.2): log out of Moodle and open any Moodle page, or click **Sync Now**. The icon gets an orange `!`, and the popup says Logged Out with a link to the login page. Log in again: the warning goes away.
 
 After changing a file, click the reload arrow on the extension in `chrome://extensions` and refresh the Moodle tab.
 
@@ -105,4 +129,4 @@ npm install
 npm test
 ```
 
-`tests/moodle.test.js` covers the calendar service and the throttle; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, and Open Dashboard; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
+`tests/moodle.test.js` covers the calendar service, the throttle and the session signals of US 2.4.2 (401, a redirect to the login page, the login error codes, a visitor's page and the login page); `tests/session_alerts.test.js` runs the real `background.js` for US 2.4.2: the status and the toolbar badge for each case, nothing sent to the backend, the 15-minute window given back, the warning kept on a page reload and cleared by a new login or a working sync, Sync Now, and the badge after a restart; `tests/messages.test.js` also checks that `content.js` reports a session problem instead of falling back to the page; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, the Logged Out / Session Expired alert with its login link, and Open Dashboard; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
