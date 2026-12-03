@@ -180,6 +180,18 @@ def test_tasks_filtered_out_as_not_relevant_are_left_out(client, no_gemini, monk
     assert client.get("/api/chat/quick", params={"q": "overdue"}).json()["count"] == 0
 
 
+def test_a_database_failure_is_a_502_like_get_tasks(client, no_gemini):
+    class BrokenStore:
+        def list_tasks(self, user_id, include_filtered=False):
+            raise ConnectionError("database unreachable")
+
+    from app.routers import chat as chat_router
+    main.app.dependency_overrides[chat_router._store] = lambda: BrokenStore()
+    r = client.get("/api/chat/quick", params={"q": "overdue"})
+    assert r.status_code == 502
+    assert r.json() == {"detail": "Could not read tasks from the database"}
+
+
 def test_an_unknown_question_is_rejected(client):
     assert client.get("/api/chat/quick", params={"q": "everything"}).status_code == 422
     assert client.get("/api/chat/quick").status_code == 422

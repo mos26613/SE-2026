@@ -52,4 +52,9 @@ def quick(
     store: TaskStore = Depends(_store),
 ) -> quick_questions.QuickAnswer:
     """A quick-question button: answered from the student's own tasks, no AI, no AI quota."""
-    return quick_questions.answer(store.list_tasks(user.id, include_filtered=False), q)
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for a quick question failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    return quick_questions.answer(tasks, q)
