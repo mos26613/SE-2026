@@ -13,7 +13,7 @@ import { groupIntoSections } from '../tasks/sections'
  * Layout (docs/ui/dashboard.md):
  *   header (title, sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
- *   task list, soonest deadline first, in date sections: Past deadline, Today, Tomorrow,
+ *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js)
  *   study assistant chat, bottom corner (US 5.3.1, AB#43)
  */
@@ -47,6 +47,8 @@ export default function DashboardPage({ token }) {
     load()
   }, [load])
 
+  // One clock for the whole render, so the sections and the badges always agree.
+  const now = new Date()
   const courseCount = new Set(state.tasks.map((t) => t.course_name ?? '')).size
 
   return (
@@ -88,7 +90,7 @@ export default function DashboardPage({ token }) {
               {courseCount === 1 ? 'course' : 'courses'}
             </p>
             <section className="task-sections" aria-label="Tasks">
-              {groupIntoSections(state.tasks).map((section) => (
+              {groupIntoSections(state.tasks, now).map((section) => (
                 <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
                   <h2 id={`section-${section.key}`} className="section-title">
                     {section.label} <span className="section-count">({section.tasks.length})</span>
@@ -96,7 +98,7 @@ export default function DashboardPage({ token }) {
                   <ul className="task-list" aria-label={section.label}>
                     {section.tasks.map((task) => (
                       <li key={task.moodle_id}>
-                        <TaskCard task={task} />
+                        <TaskCard task={task} now={now} />
                       </li>
                     ))}
                   </ul>
