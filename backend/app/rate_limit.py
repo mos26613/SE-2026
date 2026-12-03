@@ -1,4 +1,4 @@
-"""Rate limiting for the sync endpoint (User Story 3.1.4, AB#381).
+"""Rate limiting for the sync endpoint (User Story 3.1.4, AB#381) and for sign-in (task 1.1.2.5, AB#577).
 
 Requests to the endpoints listed in RULES are counted in a sliding one-minute window. Over the quota the
 request is stopped with 429 Too Many Requests and a Retry-After header, before it reaches the (slow,
@@ -16,6 +16,11 @@ frees a slot) for the per-student quota; a 429 also carries Retry-After. Counter
 memory: right for one backend process (our Docker setup); with several workers each would count separately.
 
 To protect another endpoint: add it to RULES and put `dependencies=[Depends(limit_per_student)]` on it.
+
+Sign-in (POST /api/auth/login) has no student yet, so it is counted per IP address only, with its own,
+lower limit (`login_rate_limit_ip_per_minute`, IP_ONLY_RULES). Every sign-in reaches Supabase Auth from
+this server's address, so Supabase's per-IP sign-in limit is shared by all students: without this, one
+caller guessing passwords could use it up and lock everyone out of signing in.
 """
 import math
 import threading
@@ -37,6 +42,12 @@ MAX_TRACKED_KEYS = 10_000  # when exceeded, counters with no recent requests are
 # Add the next endpoint here (e.g. the chat) to protect it the same way.
 RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/tasks/sync"): "sync_rate_limit_per_minute",
+}
+
+# (HTTP method, path) -> name of the Settings field holding the per-IP limit per minute, for endpoints
+# called before there is a logged-in student. Only the per-IP counter in the middleware applies to them.
+IP_ONLY_RULES: dict[tuple[str, str], str] = {
+    ("POST", "/api/auth/login"): "login_rate_limit_ip_per_minute",
 }
 
 
@@ -99,6 +110,17 @@ def _headers(decision: Decision) -> dict[str, str]:
     }
 
 
+def _ip_limit(method: str, path: str, settings: Settings) -> int | None:
+    """The per-IP limit for this endpoint, or None when the endpoint is not limited."""
+    if not settings.rate_limit_enabled:
+        return None
+    if (method, path) in RULES:
+        return settings.rate_limit_ip_per_minute
+    if (method, path) in IP_ONLY_RULES:
+        return int(getattr(settings, IP_ONLY_RULES[(method, path)]))
+    return None
+
+
 class RateLimitMiddleware:
     """Pure ASGI middleware: the per-IP ceiling, before the login check. Add it with add_middleware."""
 
@@ -120,11 +142,12 @@ class RateLimitMiddleware:
         request = Request(scope)
         path = request.url.path
         settings = self._settings()
-        if (request.method, path) not in RULES or not settings.rate_limit_enabled:
+        limit = _ip_limit(request.method, path, settings)
+        if limit is None:
             await self.app(scope, receive, send)
             return
 
-        decision = self._limiter.hit(f"{path}|ip:{_client_ip(request)}", settings.rate_limit_ip_per_minute)
+        decision = self._limiter.hit(f"{path}|ip:{_client_ip(request)}", limit)
         if not decision.allowed:
             response = JSONResponse(
                 status_code=429,

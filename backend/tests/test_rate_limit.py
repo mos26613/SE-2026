@@ -1,4 +1,4 @@
-"""Tests for rate limiting of the sync endpoint (User Story 3.1.4, AB#381).
+"""Tests for rate limiting of the sync endpoint (User Story 3.1.4, AB#381) and of sign-in (task 1.1.2.5, AB#577).
 
 The limiter is tested with a fake clock (no sleeping), the two counters (per-IP middleware and the
 per-student dependency) on a tiny app that has the same endpoint, and the real app once to see the sync
@@ -15,6 +15,7 @@ from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import MemoryStore
 from app.rate_limit import RateLimitMiddleware, SlidingWindowLimiter, limit_per_student
+from app.routers.auth import InvalidCredentials, get_authenticator
 
 SYNC = "/api/tasks/sync"
 
@@ -287,3 +288,116 @@ def test_the_429_answer_can_be_read_by_the_dashboard_and_the_extension(real_clie
 def test_reading_tasks_is_not_limited(real_client):
     for _ in range(5):
         assert real_client.get("/api/tasks").status_code == 200
+
+
+# --- sign-in: per IP, with its own lower limit (task 1.1.2.5, AB#577) ------------------------------
+
+LOGIN = "/api/auth/login"
+LOGIN_BODY = {"email": "student@example.com", "password": "Wrong-password1"}
+
+
+def make_login_app(login_limit=2, ip_limit=60, enabled=True):
+    settings = Settings(
+        _env_file=None,
+        rate_limit_enabled=enabled,
+        rate_limit_ip_per_minute=ip_limit,
+        login_rate_limit_ip_per_minute=login_limit,
+    )
+    limiter = SlidingWindowLimiter(clock=Clock())
+    app = FastAPI()
+    app.add_middleware(RateLimitMiddleware, limiter=limiter, settings_provider=lambda: settings)
+
+    @app.post(LOGIN)
+    def login():
+        return {"ok": True}
+
+    @app.post("/api/auth/refresh")
+    def refresh():
+        return {"ok": True}
+
+    @app.post(SYNC)
+    def sync():
+        return {"ok": True}
+
+    return app
+
+
+def from_ip(app, ip: str) -> TestClient:
+    return TestClient(app, client=(ip, 50000))
+
+
+def test_sign_in_is_limited_per_ip_with_its_own_lower_limit():
+    client = from_ip(make_login_app(login_limit=2), "10.0.0.1")
+    assert client.post(LOGIN, json=LOGIN_BODY).status_code == 200
+    assert client.post(LOGIN, json=LOGIN_BODY).status_code == 200
+    r = client.post(LOGIN, json=LOGIN_BODY)
+    assert r.status_code == 429
+    assert r.headers["X-RateLimit-Limit"] == "2"
+    assert int(r.headers["Retry-After"]) > 0
+    assert "Too many requests" in r.json()["detail"]
+
+
+def test_sign_in_attempts_from_another_ip_are_counted_separately():
+    app = make_login_app(login_limit=1)
+    assert from_ip(app, "10.0.0.1").post(LOGIN, json=LOGIN_BODY).status_code == 200
+    assert from_ip(app, "10.0.0.1").post(LOGIN, json=LOGIN_BODY).status_code == 429
+    assert from_ip(app, "10.0.0.2").post(LOGIN, json=LOGIN_BODY).status_code == 200
+
+
+def test_sign_in_and_sync_have_separate_ip_counters():
+    client = from_ip(make_login_app(login_limit=2, ip_limit=2), "10.0.0.1")
+    for _ in range(2):
+        client.post(LOGIN, json=LOGIN_BODY)
+    assert client.post(LOGIN, json=LOGIN_BODY).status_code == 429
+    # The sign-in attempts did not use up the sync endpoint's per-IP ceiling.
+    assert client.post(SYNC).status_code == 200
+    assert client.post(SYNC).status_code == 200
+
+
+def test_token_refresh_is_not_limited():
+    client = from_ip(make_login_app(login_limit=1), "10.0.0.1")
+    for _ in range(10):
+        assert client.post("/api/auth/refresh").status_code == 200
+
+
+def test_sign_in_limit_can_be_switched_off():
+    client = from_ip(make_login_app(login_limit=1, enabled=False), "10.0.0.1")
+    for _ in range(5):
+        assert client.post(LOGIN, json=LOGIN_BODY).status_code == 200
+
+
+def test_the_sign_in_limit_defaults_to_5_per_minute():
+    assert Settings(_env_file=None).login_rate_limit_ip_per_minute == 5
+
+
+class CountingAuthenticator:
+    """Answers every sign-in with "wrong email or password" and counts the calls to Supabase."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def sign_in(self, email, password):
+        self.calls += 1
+        raise InvalidCredentials()
+
+    def refresh(self, refresh_token):
+        raise AssertionError("not used")
+
+
+def test_wrong_passwords_count_and_a_blocked_attempt_never_reaches_supabase(monkeypatch):
+    settings = Settings(_env_file=None, supabase_url="", rate_limit_enabled=True, login_rate_limit_ip_per_minute=3)
+    monkeypatch.setattr(rate_limit, "get_settings", lambda: settings)  # the middleware reads settings this way
+    rate_limit._limiter.clear()
+    fake = CountingAuthenticator()
+    main.app.dependency_overrides[get_authenticator] = lambda: fake
+    try:
+        client = TestClient(main.app)
+        for _ in range(3):
+            assert client.post(LOGIN, json=LOGIN_BODY).status_code == 401
+        blocked = client.post(LOGIN, json=LOGIN_BODY)
+        assert blocked.status_code == 429
+        assert "Retry-After" in blocked.headers
+        assert fake.calls == 3  # the fourth attempt was stopped before it reached Supabase Auth
+    finally:
+        main.app.dependency_overrides.pop(get_authenticator, None)
+        rate_limit._limiter.clear()
