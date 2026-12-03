@@ -5,13 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-bundle-size.mjs",
     "preview": "vite preview --port 3000",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.119.2",
+    "@supabase/auth-js": "2.119.2",
     "katex": "0.19.1",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
