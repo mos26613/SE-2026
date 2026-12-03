@@ -1,0 +1,103 @@
+// Shared test harness: a fake chrome.storage.local and a loader that runs the real
+// background.js with a fake `chrome`, so the background tests need no browser.
+// Used by sync_scheduler.test.js and messages.test.js.
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const EXTENSION_DIR = path.join(__dirname, "..", "..");
+// background.js and every file it imports.
+const BACKGROUND_FILES = ["background.js", "session.js", "sync_scheduler.js", "messages.js"];
+
+// A fake chrome.storage.local. Every call yields to the event loop first, like the real one,
+// so requests from two tabs really do interleave. `writes` records every set() call.
+function fakeStorage(initial = {}) {
+  const data = { ...initial };
+  const writes = [];
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  return {
+    data,
+    writes,
+    async get(keys) {
+      await tick();
+      const list = Array.isArray(keys) ? keys : [keys];
+      return Object.fromEntries(list.filter((k) => k in data).map((k) => [k, structuredClone(data[k])]));
+    },
+    async set(items) {
+      await tick();
+      writes.push(structuredClone(items));
+      Object.assign(data, structuredClone(items));
+    },
+  };
+}
+
+// Loads a fresh copy of background.js. Each call is one service worker start: pass the same
+// `storage` to two calls to play Chrome stopping the worker and starting it again.
+//   fetchImpl  what the backend answers (default: 200 { synced: 1 })
+//   tabs       { forceScrape } what the Moodle tab answers to FORCE_SCRAPE
+//   cookies    what chrome.cookies.getAll returns (default: one valid MoodleSession cookie)
+// Returns the captured listeners, so tests can fire Chrome events themselves.
+async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jwtToken: "jwt" }), cookies } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "taskhub-bg-"));
+  for (const f of BACKGROUND_FILES) {
+    fs.copyFileSync(path.join(EXTENSION_DIR, f), path.join(dir, f));
+  }
+  fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
+
+  const listeners = {};
+  const fetches = [];
+  const broadcasts = [];
+  const future = Date.now() / 1000 + 3600;
+  const cookieList = cookies || [
+    { name: "MoodleSessionjct", domain: "moodle.jct.ac.il", value: "x", expirationDate: future },
+  ];
+  const chrome = {
+    storage: { local: storage },
+    runtime: {
+      onInstalled: { addListener: (fn) => { listeners.installed = fn; } },
+      onStartup: { addListener: (fn) => { listeners.startup = fn; } },
+      onMessage: { addListener: (fn) => { listeners.message = fn; } },
+      sendMessage: (message) => {
+        broadcasts.push(message);
+        return Promise.resolve();
+      },
+    },
+    cookies: {
+      onChanged: { addListener: (fn) => { listeners.cookie = fn; } },
+      getAll: async () => cookieList,
+    },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+    tabs: {
+      query: async () => [{ id: 7, url: "https://moodle.jct.ac.il/my/" }],
+      sendMessage: (id, msg, cb) => setImmediate(() => cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] })),
+    },
+  };
+  const previous = { chrome: globalThis.chrome, fetch: globalThis.fetch };
+  globalThis.chrome = chrome;
+  globalThis.fetch = async (url, init) => {
+    fetches.push({ url, body: JSON.parse(init.body) });
+    return fetchImpl ? fetchImpl() : { ok: true, status: 200, json: async () => ({ synced: 1 }) };
+  };
+  delete globalThis.TaskHubScheduler; // load a fresh copy
+  await import(pathToFileURL(path.join(dir, "background.js")).href + `?t=${Date.now()}${Math.random()}`);
+
+  // Send a message the way Chrome would, and wait for the answer.
+  const send = (message, url = "https://moodle.jct.ac.il/my/") =>
+    new Promise((resolve) => {
+      let answered = false;
+      const keepOpen = listeners.message(message, { tab: { url } }, (answer) => {
+        answered = true;
+        resolve(answer);
+      });
+      if (!keepOpen && !answered) resolve(undefined);
+    });
+  const restore = () => {
+    globalThis.chrome = previous.chrome;
+    globalThis.fetch = previous.fetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+  return { send, storage, fetches, broadcasts, listeners, chrome, restore };
+}
+
+module.exports = { fakeStorage, loadBackground, EXTENSION_DIR };

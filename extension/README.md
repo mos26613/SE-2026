@@ -13,6 +13,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `package.json` | Test tooling only (`jsdom` for the fallback and popup tests). The extension itself has no dependencies |
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
 | `sync_scheduler.js` | Decides whether a sync may start: one page-load sync per 15 minutes, never two at once (US 2.2.3). Tested in `tests/` |
+| `messages.js` | The message types the popup, background and content script send each other, what each one carries, and `validate()` for them (US 2.1.4). Tested in `tests/` |
 | `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend, keeps the sync status |
 | `popup.html`, `popup.js` | The popup: status, last sync time, Sync Now, temporary token box |
 
@@ -55,6 +56,25 @@ When it is read: when the extension is installed, when Chrome starts, before eve
 - sends `{ type: "AUTH_STATE_CHANGED", state }` inside the extension; the popup uses it to update while it is open.
 
 Renewing the cookie with the same expiry (the browser reports it as remove + add) is not a change and fires nothing. The Moodle site is `MOODLE_URL` in `background.js`, the same host as `host_permissions` in `manifest.json`.
+
+## Messages between the parts of the extension (US 2.1.4, AB#473)
+
+The popup, the background service worker and the content script talk with `chrome.runtime` / `chrome.tabs` messages. Every type is listed in `messages.js` (`MSG`), with what it carries and what it answers:
+
+| Message | From → to | Carries | Answer |
+|---|---|---|---|
+| `SYNC_SLOT_REQUEST` | content → background | - | `{ granted, token?, reason? }` |
+| `SCRAPED_DATA` | content → background | `payload` (tasks), `token`, `isManual?` | `{ success, data?, error? }` |
+| `MANUAL_SYNC_TRIGGER` | popup → background | - | `{ success, data?, error? }` |
+| `CHECK_SESSION` | any → background | `domain` | `{ isValid }` |
+| `FORCE_SCRAPE` | background → content | - | `{ tasks, source }` or `{ error }` |
+| `AUTH_STATE_CHANGED` | background → popup | `state` | - |
+
+- The background checks every message with `validate()` first. A malformed one (unknown type, `payload` that isn't a list, ...) gets `{ success: false, error: "Invalid message: ..." }` and is logged; a broken `SCRAPED_DATA` still frees its sync lock.
+- Async answers keep the channel open (`return true`) and always answer, also on errors.
+- A message that can't be delivered (worker restarting, page not refreshed after an update) is logged, and in the popup shown as a readable error, never swallowed.
+
+Tests: `tests/messages.test.js` (the message types, `validate()`, how the background answers malformed and valid messages, `content.js` answering Sync Now when reading the page fails) and `tests/popup.test.js` (a Sync Now message that never reaches the background is shown).
 
 ## Trying it
 
