@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchSummary, fetchTasks } from '../api'
+import { fetchSummary, fetchTasks, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import ExportMenu from '../components/ExportMenu'
@@ -16,7 +16,8 @@ import { groupIntoSections } from '../tasks/sections'
  *   header (title, links incl. Google Calendar (US 4.4.1, AB#31), export upcoming deadlines (US 3.4.2, AB#434), sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
- *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js)
+ *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
+ *     student's notes and the "deadline changed" notice (US 3.3.3, AB#418)
  *   study assistant chat, bottom corner (US 5.3.1, AB#43)
  */
 export default function DashboardPage({ token }) {
@@ -48,6 +49,22 @@ export default function DashboardPage({ token }) {
   useEffect(() => {
     load()
   }, [load])
+
+  // Notes and "Got it" on the deadline notice (US 3.3.3). The saved task replaces the old one in
+  // the list. An expired session signs out like everywhere else; any other error goes back to the
+  // card, which shows it.
+  const saveTask = useCallback(async (moodleId, changes) => {
+    try {
+      const updated = await updateTask(token, moodleId, changes)
+      setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? updated : t)) }))
+    } catch (err) {
+      if (err.status === 401) {
+        await signOut()
+        return
+      }
+      throw err
+    }
+  }, [token, signOut])
 
   // The shared clock of the countdowns (US 4.2.3): sections, badges and timers move together, and a
   // task that passes its deadline while the page is open moves to Overdue without a reload.
@@ -105,7 +122,7 @@ export default function DashboardPage({ token }) {
                   <ul className="task-list" aria-label={section.label}>
                     {section.tasks.map((task) => (
                       <li key={task.moodle_id}>
-                        <TaskCard task={task} now={now} />
+                        <TaskCard task={task} now={now} onSave={(changes) => saveTask(task.moodle_id, changes)} />
                       </li>
                     ))}
                   </ul>

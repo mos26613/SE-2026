@@ -165,7 +165,9 @@ def signup(body: SignupRequest, registrar: Registrar = Depends(get_registrar)):
 
 # --- Password reset (US 1.1.3, AB#189) ---------------------------------------
 
-RESET_REQUEST_MESSAGE = "If an account exists for this email, a password reset link has been sent. The link is valid for 1 hour."
+RESET_REQUEST_MESSAGE = (
+    "If an account exists for this email, a password reset link has been sent. The link is valid for 1 hour."
+)
 INVALID_RESET_LINK_MESSAGE = "This reset link is invalid or has expired. Please request a new one."
 SAME_PASSWORD_MESSAGE = "The new password must be different from your current password."
 RESET_DONE_MESSAGE = "Password changed. Please sign in with your new password."

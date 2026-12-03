@@ -53,7 +53,9 @@ class AppealRequest(BaseModel):
     my_answer: str = _text_field(MAX_ANSWER_CHARS, "The student's answer, after the student's marking")
     # The dashboard sends true only after the student reviewed the text and ticked the box.
     # Anything else is refused, so a request can't skip the review step.
-    confirmed: StrictBool = Field(..., description="Must be true: the student reviewed exactly this text and confirmed sending it")
+    confirmed: StrictBool = Field(
+        ..., description="Must be true: the student reviewed exactly this text and confirmed sending it"
+    )
 
     @field_validator("confirmed")
     @classmethod
@@ -112,4 +114,6 @@ def _generate(system_prompt: str, contents: str, settings: Settings, unavailable
 
 
 def analyze(req: AppealRequest, settings: Settings) -> str:
-    return _generate(SYSTEM_PROMPT, _prompt(req), settings, "The analysis could not be done right now. Please try again.")
+    return _generate(
+        SYSTEM_PROMPT, _prompt(req), settings, "The analysis could not be done right now. Please try again."
+    )

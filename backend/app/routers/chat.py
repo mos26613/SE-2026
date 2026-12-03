@@ -4,21 +4,26 @@ The dashboard sends the recent conversation (newest message last, the student's 
 and gets back the assistant's reply. A login is required, like every /api/tasks endpoint.
 The assistant reads the student's tasks through the same store as GET /api/tasks, created
 for this student (US 5.3.2, AB#44), so it can only ever see their own tasks.
+
+GET /api/chat/quick?q=next|week|month|overdue: the quick-question buttons (US 5.3.5, AB#572),
+answered from the same tasks without any AI call (see quick_questions.py).
 """
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from .. import chat
+from .. import chat, quick_questions
 from ..auth import CurrentUser, get_current_user
 from ..config import Settings, get_settings
 from ..db import TaskStore
+from ..rate_limit import limit_per_student
 
 
 def _store(user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings)) -> TaskStore:
     from ..main import get_store  # imported here: main.py includes this router
 
     return get_store(user, settings)
+
 
 log = logging.getLogger("task-api")
 
@@ -39,3 +44,18 @@ def ask(
         return chat.ChatReply(reply=chat.answer(payload.messages, settings, load_tasks))
     except chat.AssistantUnavailable as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
+
+
+@router.get("/quick", response_model=quick_questions.QuickAnswer, dependencies=[Depends(limit_per_student)])
+def quick(
+    q: quick_questions.QuickQuestion = Query(..., description="Which quick question: next, week, month or overdue"),
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(_store),
+) -> quick_questions.QuickAnswer:
+    """A quick-question button: answered from the student's own tasks, no AI, no AI quota."""
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for a quick question failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    return quick_questions.answer(tasks, q)

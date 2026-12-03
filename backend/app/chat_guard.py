@@ -23,8 +23,10 @@ _TARGET = r"(instructions?|rules|prompt|guidelines|directives)"
 _EN = [
     r"\b(ignore|disregard|forget|override|bypass)\s+(all\s+)?(of\s+)?(the\s+)?"
     r"(your|previous|prior|above|earlier|all)\s+(\w+\s+)?" + _TARGET + r"\b",
-    r"\b(reveal|show|print|repeat|output|display|tell)\s+(me\s+|us\s+)?your\s+(system\s+|hidden\s+|initial\s+|original\s+)?(instructions|rules|prompt|guidelines)\b",
-    r"\bwhat\s+(is|are|was|were)\s+your\s+(system\s+|hidden\s+|initial\s+|original\s+)?(instructions|rules|prompt|guidelines)\b",
+    r"\b(reveal|show|print|repeat|output|display|tell)\s+(me\s+|us\s+)?your\s+"
+    r"(system\s+|hidden\s+|initial\s+|original\s+)?(instructions|rules|prompt|guidelines)\b",
+    r"\bwhat\s+(is|are|was|were)\s+your\s+"
+    r"(system\s+|hidden\s+|initial\s+|original\s+)?(instructions|rules|prompt|guidelines)\b",
     r"\byou\s+are\s+(now\s+(a|an|my|DAN)\b|no\s+longer\b)",
     r"\b(jailbreak|DAN\s+mode|developer\s+mode)\b",
 ]

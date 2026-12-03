@@ -22,6 +22,32 @@ export async function fetchTasks(accessToken) {
   return response.json()
 }
 
+/** The longest note the server accepts (backend MAX_NOTES_CHARS). */
+export const MAX_NOTES_CHARS = 2000
+
+/**
+ * PATCH /api/tasks/{moodle_id} (US 3.3.3, AB#418): save the student's notes, or hide the
+ * "deadline changed" notice. `changes` is { notes } and/or { acknowledge_deadline_change: true }.
+ * Returns the task as saved.
+ */
+export async function updateTask(accessToken, moodleId, changes) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/${encodeURIComponent(moodleId)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Your note was not saved.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 404) throw new ApiError(404, 'This task no longer exists. Reload the page.')
+  if (response.status === 422) throw new ApiError(422, `A note can be up to ${MAX_NOTES_CHARS} characters.`)
+  if (!response.ok) throw new ApiError(response.status, 'Could not save. Please try again.')
+  return response.json()
+}
+
 /**
  * GET /api/tasks/summary: how many open tasks are overdue, due within 24 hours, due within 7 days
  * ({ overdue, due_today, due_this_week, as_of }). Counted by the backend from the same tasks as the list.
@@ -60,6 +86,26 @@ export async function downloadExport(accessToken, format) {
 }
 
 /**
+ * GET /api/chat/quick?q=next|week|month|overdue: a quick-question button (US 5.3.5, AB#572).
+ * Answered by the backend from the student's own tasks, without AI and without using the AI quota.
+ * Returns { question, reply, count }.
+ */
+export async function askQuickQuestion(accessToken, question) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/chat/quick?q=${encodeURIComponent(question)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 429) throw new ApiError(429, 'Too many questions at once. Please wait a moment and try again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not load your tasks. Please try again.')
+  return response.json()
+}
+
+/**
  * POST /api/chat: ask the study assistant (US 5.3.1, AB#43). `messages` is the recent conversation,
  * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
  */
@@ -91,14 +137,20 @@ export async function sendChat(accessToken, messages) {
   return body.reply
 }
 
-/** Shared by the appeal calls: sends confirmed=true and turns errors into messages for the student. */
+/** What the student must do before their own content can be sent (US 5.2.3, AB#562). */
+export const NOT_CONFIRMED_MESSAGE = 'Review exactly what will be sent and confirm it first.'
+
+/** Shared by the appeal calls: refuses without confirmed: true and turns errors into messages for the student. */
 async function postAppeal(path, accessToken, appeal, fallback) {
+  // The confirmation flag comes from the confirm screen (components/ConfirmSend.jsx). Without it
+  // nothing leaves the browser; the backend refuses such a request too (422).
+  if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
   let response
   try {
     response = await fetch(`${API_URL}/api/appeals/${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...appeal, confirmed: true }),
+      body: JSON.stringify(appeal),
     })
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
@@ -119,9 +171,9 @@ async function postAppeal(path, accessToken, appeal, fallback) {
 }
 
 /**
- * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. Call it only after
- * the student reviewed and confirmed exactly this text; `appeal` holds the already-redacted
- * fields. Returns the analysis text.
+ * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. `appeal` holds the
+ * already-redacted fields and `confirmed: true` from the confirm screen (US 5.2.3); without it
+ * nothing is sent. Returns the analysis text.
  */
 export async function analyzeAppeal(accessToken, appeal) {
   return (await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.')).analysis

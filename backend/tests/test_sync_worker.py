@@ -121,7 +121,9 @@ def test_a_slow_sync_does_not_block_other_requests(monkeypatch):
     monkeypatch.setattr(ai_filter, "classify_tasks", slow)
     client = TestClient(main.app)
     sync_thread = threading.Thread(
-        target=lambda: client.post("/api/tasks/sync", json={"tasks": [{"moodle_id": str(i), "title": "x"} for i in range(60)]})
+        target=lambda: client.post(
+            "/api/tasks/sync", json={"tasks": [{"moodle_id": str(i), "title": "x"} for i in range(60)]}
+        )
     )
     try:
         sync_thread.start()

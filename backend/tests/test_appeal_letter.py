@@ -63,7 +63,13 @@ def test_letter_has_greeting_numbered_arguments_closing_and_blanks(client, fake)
     for blank in BLANKS:
         assert blank in letter
     assert appeal_letter.GREETING in letter and appeal_letter.SIGN_OFF in letter
-    assert letter.index(appeal_letter.GREETING) < letter.index(DRAFT["opening"]) < letter.index("1. ") < letter.index(DRAFT["request"]) < letter.index(appeal_letter.SIGN_OFF)
+    assert (
+        letter.index(appeal_letter.GREETING)
+        < letter.index(DRAFT["opening"])
+        < letter.index("1. ")
+        < letter.index(DRAFT["request"])
+        < letter.index(appeal_letter.SIGN_OFF)
+    )
     assert "2. " not in letter  # the blank argument was dropped
     assert f"הקורס: {VALID['course']}" in letter
     assert VALID["assignment"] in letter

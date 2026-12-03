@@ -49,7 +49,7 @@ def _executor(workers: int) -> ThreadPoolExecutor:
 
 def batches(tasks: list[TaskIn], size: int) -> list[list[TaskIn]]:
     size = max(1, size)
-    return [tasks[i : i + size] for i in range(0, len(tasks), size)]
+    return [tasks[i:i + size] for i in range(0, len(tasks), size)]
 
 
 def _classify_batch(batch: list[TaskIn], settings: Settings) -> dict[str, AIResult]:
@@ -81,6 +81,9 @@ def classify_in_batches(tasks: list[TaskIn], settings: Settings) -> dict[str, AI
             log.warning("AI batch %d/%d timed out; its tasks are saved without AI fields", number, len(groups))
         except Exception as e:  # a bug or an unexpected error inside one batch
             failed += 1
-            log.warning("AI batch %d/%d failed (%s); its tasks are saved without AI fields", number, len(groups), type(e).__name__)
+            log.warning(
+                "AI batch %d/%d failed (%s); its tasks are saved without AI fields",
+                number, len(groups), type(e).__name__,
+            )
     log.info("AI step: %d tasks in %d batches, %d failed", len(tasks), len(groups), failed)
     return results

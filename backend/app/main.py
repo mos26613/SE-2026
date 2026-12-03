@@ -6,6 +6,7 @@ Flow for every sync:
                                            -> Gemini filter (ai_filter.py)
                                            -> save new and changed tasks to Supabase (db.py)
   React dashboard  --GET /api/tasks------> read from Supabase
+  React dashboard  --PATCH /api/tasks/{moodle_id}--> the student's notes, "I saw the new deadline"
   React dashboard  --POST /api/chat------> study assistant (chat.py -> Gemini)
   React dashboard  --POST /api/appeals/analyze--> grounds for an appeal (appeal.py -> Gemini)
 
@@ -15,18 +16,18 @@ Then open:     http://localhost:8000/docs
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import ai_filter, export, log_privacy, sync_worker
+from . import ai_filter, export, log_privacy, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
 from .auth import CurrentUser, get_current_user
-from .change_detection import compare_with_stored
+from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy
-from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
+from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
@@ -66,9 +67,11 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
     allow_origin_regex=r"chrome-extension://.*",
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],  # PATCH: the student's notes on a task (US 3.3.3)
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
+    expose_headers=[
+        "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
+    ],
 )
 
 app.include_router(auth_router.router)
@@ -198,7 +201,9 @@ def sync_tasks(
     for row in rows:
         moodle_id = row["moodle_id"]
         if moodle_id in modified_ids:
-            to_save.append({**row, "is_modified": True})  # the "Recently Modified" flag
+            # The "Recently Modified" flag. Moodle's title, description and deadline are saved as they are
+            # (the official deadline wins); a moved deadline on a task with notes also gets the notice (US 3.3.3).
+            to_save.append({**row, "is_modified": True, **deadline_change_fields(stored[moodle_id], row)})
         elif moodle_id in new_ids:
             to_save.append(row)
         elif moodle_id in refresh_ids:
@@ -239,6 +244,29 @@ def list_tasks(
     except Exception:
         log.exception("Reading tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+
+
+@app.patch("/api/tasks/{moodle_id}", response_model=TaskOut, tags=["tasks"])
+def update_task(
+    body: TaskUpdate,
+    moodle_id: str = Path(..., min_length=1, max_length=100),
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Called by the dashboard (US 3.3.3): save the student's notes, or hide the "deadline changed" notice.
+
+    Only `notes` and `acknowledge_deadline_change` are accepted. The title, the description and the
+    deadline belong to Moodle, and the sync keeps them up to date without touching the notes.
+    Returns the task as it is now saved.
+    """
+    try:
+        task = store.update_task(user.id, moodle_id, body.changes())
+    except Exception:
+        log.exception("Updating a task failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save the task to the database")
+    if task is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    return task
 
 
 EXPORT_FORMATS = {

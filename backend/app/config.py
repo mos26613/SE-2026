@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     sync_rate_limit_per_minute: int = 10  # per student
     rate_limit_ip_per_minute: int = 60  # per IP address, all students behind it together
+    # Sign-in attempts per minute from one IP address (task 1.1.2.5, AB#577). Lower than the others:
+    # Supabase allows 30 sign-ins and sign-ups per 5 minutes per IP, and it sees one IP, this server's,
+    # for all students. 5 per minute is plenty for a student who mistyped the password a few times.
+    login_rate_limit_ip_per_minute: int = 5
+    # The chat's quick-question buttons (US 5.3.5): no AI behind them, so only a generous ceiling.
+    quick_question_rate_limit_per_minute: int = 30  # per student
 
     # Connecting a Google account (US 4.4.1, see google_oauth.py and docs/security/google-oauth.md).
     # From the OAuth client in Google Cloud (Web application). All three empty = the feature is off.

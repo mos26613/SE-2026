@@ -26,11 +26,11 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, and the letter, User Story 5.4
 
 | Rule | How |
 |---|---|
-| Nothing leaves the browser before Send | The form and review steps make no request except loading the course and assignment suggestions (`GET /api/tasks`). Send is disabled until the box is ticked, and the backend refuses any request without `"confirmed": true` |
+| Nothing leaves the browser before Send | The form and review steps make no request except loading the course and assignment suggestions (`GET /api/tasks`). The review step is the shared confirm screen (US 5.2.3, `components/ConfirmSend.jsx`): Send is disabled until the student accepts the responsibility statement, `api.js` refuses to send without `confirmed: true`, and the backend refuses any request without it |
 | Marking | Both texts use the marking box from US 5.2.1 (`TextMarker`): selected parts become `[הוסתר]`. Nothing is detected automatically |
 | Validation (task 164) | All four fields are required. Limits: course 200, assignment 300, comments 4,000, answer 8,000 characters, counted on the text that will be sent. Checked in the browser (`src/appeal/validate.js`) and again on the server (`backend/app/appeal.py`) |
 | Suggestions | Course and assignment suggest names from the student's synced tasks. If loading them fails, the fields are plain text boxes |
-| Going back | "Back to edit" keeps everything typed and clears the confirmation |
+| Going back | "Back to edit" keeps everything typed and marked, and clears the confirmation |
 
 ## The letter (US 5.4.2)
 
@@ -51,6 +51,5 @@ Run each through the page (Send for analysis, then Write the appeal letter) and 
 
 ## Later
 
-- The shared confirm screen (US 5.2.3, AB#562) can replace the review step.
 - The AI Gateway (US 5.2.4, AB#567) will take over the Gemini call.
 - Export the letter (Word or PDF) if students ask for it; today it is copied as text.
