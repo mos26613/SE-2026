@@ -161,6 +161,25 @@ The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend
 - `users`: one row per student, created automatically on sign-up by the `on_auth_user_created` trigger (`tasks.user_id` references it).
 - Row-level security on all three, and `grant ... to authenticated` so the Data API can reach them (the project doesn't expose new tables automatically). How RLS is set up and tested: [docs/security/rls.md](../docs/security/rls.md).
 
+## Maintenance backup script (US 3.4.4)
+
+`scripts/export_tasks.py` copies the whole `tasks` table to a CSV file, for backups and quick checks. It is standalone: it does not start or import the API, and needs only Python and `httpx` (in `requirements.txt`). It reads from the **read replica**, so a backup does not load the primary database.
+
+1. In the repo's `.env` (or the shell), set `SUPABASE_READ_REPLICA_URL` (Supabase: Database, Replicas; leave it empty to use `SUPABASE_URL`) and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings, API keys). The service key reads every student's rows: keep it on your machine only.
+2. From `backend/`:
+
+   ```
+   python scripts/export_tasks.py                                   # -> backups/tasks-<UTC time>.csv
+   python scripts/export_tasks.py --out D:/backups                  # another folder
+   python scripts/export_tasks.py --user <user uuid> --since 2026-11-01
+   python scripts/export_tasks.py --help
+   ```
+
+- The file is UTF-8 with a BOM (opens in Excel with Hebrew), one row per task, all columns of the table.
+- Rows are read 1,000 at a time and written as they arrive. The file gets its final name only when the export is complete; a failed run leaves nothing behind.
+- If the database is unreachable or refuses the key, the script prints one line to stderr and exits with code 1 (code 2 for bad arguments or missing settings). It never prints the key.
+- `backups/` is for local use; do not commit backup files (they contain students' data).
+
 ## Not done yet
 
 - **PII anonymization (US 5.2.2, 5.2.3, ADR 0003):** ID numbers are now removed before Gemini (see "Anonymization"). Names and email addresses are still sent as they are, so US 5.2.2 must be done before this goes to production.
