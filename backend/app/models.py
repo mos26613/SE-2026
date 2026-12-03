@@ -68,6 +68,7 @@ class TaskOut(BaseModel):
 
 
 class SyncResponse(BaseModel):
+    message: str = Field("Sync completed", description="Human-readable result, e.g. 'Synced 3 tasks' (US 3.1.1)")
     received: int
     created: int
     updated: int = Field(..., description="Saved tasks whose title, description or due date changed on Moodle (flagged as modified)")

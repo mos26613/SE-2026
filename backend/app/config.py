@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     # How much the model "thinks" before answering: minimal / low / medium / high.
     # Sorting assignments is simple, so "minimal" keeps it fast. Empty = model default.
     gemini_thinking_level: str = "minimal"
+    # The AI step of a sync runs in batches on a shared worker pool (US 3.3.4, see sync_worker.py).
+    # 25 tasks keep each prompt small; 4 workers classify a full 200-task sync in 2 rounds while
+    # staying well inside Gemini's per-minute limits when several students sync at once.
+    ai_batch_size: int = Field(25, ge=1, le=200)
+    ai_batch_workers: int = Field(4, ge=1, le=16)
 
     # Checking the login token without a network call (US 1.1.4, see auth.py). Turn the first one off to
     # ask Supabase about every token instead: slower, but a revoked session stops working at once.

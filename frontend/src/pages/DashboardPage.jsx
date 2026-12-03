@@ -3,16 +3,20 @@ import { Link, useNavigate } from 'react-router-dom'
 import { fetchSummary, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
+import ExportMenu from '../components/ExportMenu'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
+import { useNow } from '../tasks/countdown'
+import { groupIntoSections } from '../tasks/sections'
 
 /**
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, sign out)
+ *   header (title, links, export upcoming deadlines (US 3.4.2, AB#434), sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
- *   task list, soonest deadline first (the backend's order; date sections: US 4.2.1, AB#23)
+ *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
+ *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js)
  *   study assistant chat, bottom corner (US 5.3.1, AB#43)
  */
 export default function DashboardPage({ token }) {
@@ -45,6 +49,10 @@ export default function DashboardPage({ token }) {
     load()
   }, [load])
 
+  // The shared clock of the countdowns (US 4.2.3): sections, badges and timers move together, and a
+  // task that passes its deadline while the page is open moves to Overdue without a reload.
+  // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
+  const now = new Date(useNow())
   const courseCount = new Set(state.tasks.map((t) => t.course_name ?? '')).size
 
   return (
@@ -52,8 +60,10 @@ export default function DashboardPage({ token }) {
       <header className="dashboard-header">
         <h1>My tasks</h1>
         <nav className="header-links">
+          <Link to="/calendar">Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
           <Link to="/redact">Hide personal information</Link>
+          <ExportMenu token={token} onUnauthorized={signOut} />
           <button type="button" className="link-button" onClick={signOut}>Sign out</button>
         </nav>
       </header>
@@ -85,13 +95,22 @@ export default function DashboardPage({ token }) {
               {state.tasks.length} {state.tasks.length === 1 ? 'task' : 'tasks'} from {courseCount}{' '}
               {courseCount === 1 ? 'course' : 'courses'}
             </p>
-            <ul className="task-list" aria-label="Tasks">
-              {state.tasks.map((task) => (
-                <li key={task.moodle_id}>
-                  <TaskCard task={task} />
-                </li>
+            <section className="task-sections" aria-label="Tasks">
+              {groupIntoSections(state.tasks, now).map((section) => (
+                <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
+                  <h2 id={`section-${section.key}`} className="section-title">
+                    {section.label} <span className="section-count">({section.tasks.length})</span>
+                  </h2>
+                  <ul className="task-list" aria-label={section.label}>
+                    {section.tasks.map((task) => (
+                      <li key={task.moodle_id}>
+                        <TaskCard task={task} now={now} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </section>
           </>
         )}
       </main>

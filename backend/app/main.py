@@ -17,8 +17,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
-from . import ai_filter
+from . import ai_filter, export, log_privacy, sync_worker
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored
 from .config import Settings, get_settings
@@ -33,11 +34,15 @@ from .routers import chat as chat_router
 from .summary import TaskSummary, summarize
 
 logging.basicConfig(level=logging.INFO)
+# Emails, Authorization headers, tokens and ID numbers are masked in every log line (US 1.3.4).
+log_privacy.install()
 log = logging.getLogger("task-api")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Again on startup: uvicorn sets up its own log handlers after this module is imported.
+    log_privacy.install()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
     yield
@@ -62,7 +67,7 @@ app.add_middleware(
     allow_origin_regex=r"chrome-extension://.*",
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
+    expose_headers=["Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
 )
 
 app.include_router(auth_router.router)
@@ -150,6 +155,11 @@ def health_db(settings: Settings = Depends(get_settings)):
     return {"status": result.status}
 
 
+def _sync_message(count: int) -> str:
+    """The success message the extension shows after a sync (US 3.1.1)."""
+    return f"Synced {count} task" + ("" if count == 1 else "s")
+
+
 @app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"], dependencies=[Depends(limit_per_student)])
 def sync_tasks(
     body: SyncRequest,
@@ -174,7 +184,8 @@ def sync_tasks(
         log.exception("Reading saved tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read saved tasks from the database")
 
-    ai_results = ai_filter.classify_tasks(unique, settings)
+    # Gemini runs in concurrent batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
+    ai_results = sync_worker.classify_in_batches(unique, settings)
     rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
 
     # Which tasks are new, which changed on Moodle, and which came back identical (US 3.3.1).
@@ -204,6 +215,7 @@ def sync_tasks(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
 
     return SyncResponse(
+        message=_sync_message(len(body.tasks)),
         received=len(body.tasks),
         created=len(diff.new),
         updated=len(diff.modified),
@@ -225,6 +237,38 @@ def list_tasks(
     except Exception:
         log.exception("Reading tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+
+
+EXPORT_FORMATS = {
+    "ics": ("text/calendar; charset=utf-8", "deadlines.ics"),
+    "csv": ("text/csv; charset=utf-8", "deadlines.csv"),
+}
+
+
+@app.get("/api/tasks/export", tags=["tasks"], response_class=StreamingResponse)
+def export_tasks(
+    format: str = Query("ics", pattern="^(ics|csv)$", description="ics for calendar apps, csv for spreadsheets"),
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Download all upcoming deadlines at once (US 3.4.2): an ICS calendar or a CSV file.
+
+    Only tasks whose deadline is still ahead, that are not done and not filtered out by the AI.
+    The file is streamed piece by piece, so a large schedule does not build up in memory.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for the export failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    upcoming = export.upcoming(tasks)
+    pieces = export.ics_lines(upcoming) if format == "ics" else export.csv_rows(upcoming)
+    media_type, filename = EXPORT_FORMATS[format]
+    return StreamingResponse(
+        export.encode(pieces),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])

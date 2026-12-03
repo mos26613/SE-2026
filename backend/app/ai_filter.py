@@ -13,10 +13,10 @@ tasks are saved without AI fields.
 """
 import json
 import logging
-import time
 
 from pydantic import TypeAdapter, ValidationError
 
+from . import ai_gateway, log_privacy
 from .anonymizer import Anonymizer
 from .config import Settings
 from .models import AIResult, TaskIn
@@ -37,14 +37,8 @@ Items may be in Hebrew or English. Return ONLY a JSON array, one object per inpu
 
 _results_adapter = TypeAdapter(list[AIResult])
 
-# Errors that usually mean "Google is busy right now" and are worth one more try.
-_TRANSIENT_MARKERS = ("500", "503", "504", "DEADLINE_EXCEEDED", "UNAVAILABLE", "INTERNAL")
-RETRY_DELAY_SECONDS = 2.0
-
-
-def _is_transient(error: Exception) -> bool:
-    text = str(error)
-    return any(marker in text for marker in _TRANSIENT_MARKERS)
+# How long to wait before the gateway's one retry when Google is busy (tests set it to 0).
+RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
 
 
 def _task_for_prompt(task: TaskIn, anon: Anonymizer) -> dict:
@@ -70,17 +64,15 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
     try:
         contents = json.dumps([_task_for_prompt(t, anon) for t in tasks], ensure_ascii=False)
     except Exception as e:  # AnonymizationError, or any other bug while building the prompt
-        log.error("Anonymization failed, not calling Gemini: %s", e)
+        log.error("Anonymization failed, not calling Gemini: %s", log_privacy.describe_error(e))
         return {}
 
     try:
-        from google import genai
-        from google.genai import types
+        # All Gemini calls go through the AI Gateway (US 5.1.1): client setup, the retry on a busy
+        # server and the logging are there.
+        types = ai_gateway.types()
+        client = ai_gateway.client(settings)
 
-        client = genai.Client(
-            api_key=settings.gemini_api_key,
-            http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)),
-        )
         def call(thinking_level: str):
             config = types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
@@ -89,30 +81,23 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
             )
             if thinking_level:
                 config.thinking_config = types.ThinkingConfig(thinking_level=thinking_level.upper())
-            return client.models.generate_content(model=settings.gemini_model, contents=contents, config=config)
-
-        def call_with_fallback():
-            try:
-                return call(settings.gemini_thinking_level)
-            except Exception as e:
-                # Some models don't accept a thinking level; retry once with the model's default.
-                if settings.gemini_thinking_level and "thinking" in str(e).lower():
-                    log.info("Model rejected thinking level, retrying without it")
-                    return call("")
-                raise
+            return ai_gateway.generate(
+                client, settings, contents, config, purpose="task-filter", retry_delay=RETRY_DELAY_SECONDS
+            )
 
         try:
-            response = call_with_fallback()
+            response = call(settings.gemini_thinking_level)
         except Exception as e:
-            if not _is_transient(e):
+            # Some models don't accept a thinking level; retry once with the model's default.
+            if settings.gemini_thinking_level and "thinking" in str(e).lower():
+                log.info("Model rejected thinking level, retrying without it")
+                response = call("")
+            else:
                 raise
-            # Google was busy or slow; wait a moment and try once more.
-            log.info("Gemini busy (%s), retrying once in %.0fs", str(e)[:60], RETRY_DELAY_SECONDS)
-            time.sleep(RETRY_DELAY_SECONDS)
-            response = call_with_fallback()
         results = _results_adapter.validate_json(response.text or "[]")
     except ValidationError as e:
-        log.warning("Gemini returned data in an unexpected shape: %s", e)
+        # Only the fields and error types: the pydantic error would quote Gemini's answer (US 1.3.4).
+        log.warning("Gemini returned data in an unexpected shape: %s", log_privacy.describe_error(e))
         return {}
     except Exception as e:  # network error, bad key, quota, timeout...
         log.warning("Gemini call failed, saving tasks without AI fields: %s", e)

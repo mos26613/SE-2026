@@ -41,6 +41,25 @@ export async function fetchSummary(accessToken) {
 }
 
 /**
+ * GET /api/tasks/export: all upcoming deadlines as one file (US 3.4.2, AB#434).
+ * `format` is 'ics' (calendar apps) or 'csv' (spreadsheets). Returns { blob, filename }.
+ */
+export async function downloadExport(accessToken, format) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/export?format=${encodeURIComponent(format)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not export your deadlines. Please try again.')
+  const match = /filename="([^"]+)"/.exec(response.headers?.get?.('Content-Disposition') || '')
+  return { blob: await response.blob(), filename: match ? match[1] : `deadlines.${format}` }
+}
+
+/**
  * GET /api/chat/quick?q=next|week|month|overdue: a quick-question button (US 5.3.5, AB#572).
  * Answered by the backend from the student's own tasks, without AI and without using the AI quota.
  * Returns { question, reply, count }.

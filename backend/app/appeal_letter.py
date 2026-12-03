@@ -19,6 +19,7 @@ import logging
 
 from pydantic import BaseModel, Field, ValidationError
 
+from . import log_privacy
 from .appeal import HIDDEN_TEXT, AnalysisUnavailable, AppealRequest, _generate, _prompt
 from .config import Settings
 
@@ -98,7 +99,8 @@ def parse_draft(raw: str) -> LetterDraft:
     try:
         draft = LetterDraft.model_validate(json.loads(raw))
     except (ValueError, ValidationError) as e:
-        log.warning("Gemini letter was not valid JSON: %s", str(e)[:200])
+        # Never the error text: a pydantic error quotes the letter, which quotes the student (US 1.3.4).
+        log.warning("Gemini letter was not valid JSON: %s", log_privacy.describe_error(e))
         raise AnalysisUnavailable(UNAVAILABLE) from e
     arguments = [_clean(a) for a in draft.arguments if _clean(a)][:MAX_ARGUMENTS]
     opening, request = _clean(draft.opening), _clean(draft.request)
