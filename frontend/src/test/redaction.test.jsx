@@ -1,5 +1,6 @@
 // User Story 5.2.1 (AB#552), task AB#556: the marking screen.
 // User Story 5.2.2 (AB#557): Continue flattens the marked pages before handing them over.
+// User Story 5.2.3 (AB#562): they are handed over only after the student confirms them.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -35,8 +36,14 @@ const twoPages = [
   { url: 'data:image/png;base64,BBB', width: 800, height: 1000 },
 ]
 
-function renderPage(onContinue) {
-  return render(<MemoryRouter><RedactionPage onContinue={onContinue} /></MemoryRouter>)
+function renderPage(onSend) {
+  return render(<MemoryRouter><RedactionPage onSend={onSend} /></MemoryRouter>)
+}
+
+/** On the confirm screen: accept the responsibility statement and confirm. */
+async function confirm(name = 'Confirm these pages') {
+  await userEvent.click(await screen.findByRole('checkbox'))
+  await userEvent.click(screen.getByRole('button', { name }))
 }
 
 async function pick(file = new File(['%PDF'], 'dana_cohen_ex3.pdf', { type: 'application/pdf' })) {
@@ -148,17 +155,20 @@ describe('marking a file', () => {
     expect(given[1].marks).toEqual([])
   })
 
-  it('hands over only the flattened images: no marks, no original page, never the file name', async () => {
+  it('hands over only the flattened images, after confirming: no marks, no original page, never the file name', async () => {
     loadPages.mockResolvedValue(twoPages)
-    const onContinue = vi.fn()
-    renderPage(onContinue)
+    const onSend = vi.fn()
+    renderPage(onSend)
     await pick()
     await screen.findByAltText('Page 1')
     drag(80, 100, 400, 300)
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
-    const result = onContinue.mock.calls[0][0]
-    expect(result).toEqual({ kind: 'file', pages: [flatPage(1), flatPage(2)] })
+    await screen.findByRole('region', { name: 'Review before sending' })
+    expect(onSend).not.toHaveBeenCalled()
+    await confirm()
+    expect(onSend).toHaveBeenCalledTimes(1)
+    const result = onSend.mock.calls[0][0]
+    expect(result).toEqual({ kind: 'file', pages: [flatPage(1), flatPage(2)], confirmed: true })
     const json = JSON.stringify(result)
     expect(json).not.toContain('dana_cohen')
     expect(json).not.toContain('marks')
@@ -175,7 +185,8 @@ describe('marking a file', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('button', { name: 'Preparing pages…' })).toBeDisabled()
     done([flatPage(1), flatPage(2)])
-    expect(await screen.findByRole('status')).toHaveTextContent('Your 2 pages are ready as plain images')
+    expect(await screen.findByAltText('Page 2 of 2, as it will be sent')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to marking' }))
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 
@@ -185,8 +196,8 @@ describe('marking a file', () => {
     loadPages.mockResolvedValue(twoPages)
     let done
     flattenPages.mockImplementation(() => new Promise((resolve) => { done = resolve }))
-    const onContinue = vi.fn()
-    renderPage(onContinue)
+    const onSend = vi.fn()
+    renderPage(onSend)
     await pick()
     await screen.findByAltText('Page 1')
     drag(100, 100, 300, 200)
@@ -209,9 +220,11 @@ describe('marking a file', () => {
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
 
     done([flatPage(1), flatPage(2)])
-    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
+    await screen.findByRole('region', { name: 'Review before sending' })
     expect(flattenPages.mock.calls[0][0][0].marks).toHaveLength(1)
-    expect(input).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to marking' }))
+    expect(onSend).not.toHaveBeenCalled()
+    expect(document.querySelector('input[type="file"]')).toBeEnabled()
     expect(screen.getByRole('tab', { name: 'Paste text' })).toBeEnabled()
     drag(400, 400, 600, 600)
     expect(screen.getAllByTestId('redaction-box')).toHaveLength(2)
@@ -222,13 +235,14 @@ describe('marking a file', () => {
     flattenPages.mockImplementation(async () => {
       throw new FlattenError('At most 20 pages can be sent to the AI. This file has 25.')
     })
-    const onContinue = vi.fn()
-    renderPage(onContinue)
+    const onSend = vi.fn()
+    renderPage(onSend)
     await pick()
     await screen.findByAltText('Page 1')
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('At most 20 pages')
-    expect(onContinue).not.toHaveBeenCalled()
+    expect(onSend).not.toHaveBeenCalled()
+    expect(screen.queryByRole('region', { name: 'Review before sending' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 
@@ -263,14 +277,17 @@ describe('marking pasted text', () => {
   }
 
   it('replaces the marked words with [הוסתר] in what will be sent', async () => {
-    const onContinue = vi.fn()
-    renderPage(onContinue)
+    const onSend = vi.fn()
+    renderPage(onSend)
     await pasteAndSelect('Grader: Dana Cohen lost 5 points', 'Dana Cohen')
     const preview = screen.getByRole('region', { name: 'What will be sent' })
     expect(within(preview).getByTestId('hidden-text')).toHaveTextContent('[הוסתר]')
     expect(preview).not.toHaveTextContent('Dana')
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(onContinue).toHaveBeenCalledWith({ kind: 'text', text: 'Grader: [הוסתר] lost 5 points' })
+    expect(screen.getByTestId('sent-text')).toHaveTextContent('Grader: [הוסתר] lost 5 points')
+    expect(onSend).not.toHaveBeenCalled()
+    await confirm('Confirm this text')
+    expect(onSend).toHaveBeenCalledWith({ kind: 'text', text: 'Grader: [הוסתר] lost 5 points', confirmed: true })
   })
 
   it('lets the student show a hidden part again', async () => {
