@@ -154,7 +154,11 @@ def test_supabase_signup_sends_the_verification_link_to_the_frontend_when_config
     auth = FakeAuth(SimpleNamespace(user=SimpleNamespace(identities=[object()])))
     registrar_with(auth, redirect_to="https://app.example/welcome").sign_up("a@example.com", "Secret123")
     assert auth.calls == [
-        {"email": "a@example.com", "password": "Secret123", "options": {"email_redirect_to": "https://app.example/welcome"}}
+        {
+            "email": "a@example.com",
+            "password": "Secret123",
+            "options": {"email_redirect_to": "https://app.example/welcome"},
+        }
     ]
 
 

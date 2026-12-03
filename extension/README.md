@@ -6,13 +6,14 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 
 | File | What it does |
 |---|---|
-| `manifest.json` | Permissions, the Moodle host, which scripts run where |
+| `manifest.json` | Permissions, the Moodle host, which scripts run where. Checked against the Manifest V3 rules by `tests/manifest.test.js` (no MV2 keys, a permission for every `chrome.*` API the code uses, every referenced file exists, no remote or inline scripts) |
 | `moodle.js` | Pure helpers: asks Moodle's calendar service for deadlines and converts them to the backend's task format; text cleanup. Tested in `tests/` |
 | `dom_scraper.js` | The fallback: reads tasks from the page itself (Timeline / Upcoming events blocks, a single activity page). Tested with saved Moodle pages in `tests/fixtures/` |
 | `content.js` | Runs on Moodle pages. Gets the tasks (calendar service first, page scraping as fallback); asks the background scheduler before each page-load sync |
 | `package.json` | Test tooling only (`jsdom` for the fallback and popup tests). The extension itself has no dependencies |
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
 | `sync_scheduler.js` | Decides whether a sync may start: one page-load sync per 15 minutes, never two at once (US 2.2.3). Tested in `tests/` |
+| `messages.js` | The message types the popup, background and content script send each other, what each one carries, and `validate()` for them (US 2.1.4). Tested in `tests/` |
 | `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend, keeps the sync status |
 | `popup.html`, `popup.js` | The popup: status, last sync time, Sync Now, temporary token box |
 
@@ -55,6 +56,36 @@ When it is read: when the extension is installed, when Chrome starts, before eve
 - sends `{ type: "AUTH_STATE_CHANGED", state }` inside the extension; the popup uses it to update while it is open.
 
 Renewing the cookie with the same expiry (the browser reports it as remove + add) is not a change and fires nothing. The Moodle site is `MOODLE_URL` in `background.js`, the same host as `host_permissions` in `manifest.json`.
+
+## Messages between the parts of the extension (US 2.1.4, AB#473)
+
+The popup, the background service worker and the content script talk with `chrome.runtime` / `chrome.tabs` messages. Every type is listed in `messages.js` (`MSG`), with what it carries and what it answers:
+
+| Message | From → to | Carries | Answer |
+|---|---|---|---|
+| `SYNC_SLOT_REQUEST` | content → background | - | `{ granted, token?, reason? }` |
+| `SCRAPED_DATA` | content → background | `payload` (tasks), `token`, `isManual?` | `{ success, data?, error? }` |
+| `MANUAL_SYNC_TRIGGER` | popup → background | - | `{ success, data?, error? }` |
+| `CHECK_SESSION` | any → background | `domain` | `{ isValid }` |
+| `FORCE_SCRAPE` | background → content | - | `{ tasks, source }` or `{ error }` |
+| `AUTH_STATE_CHANGED` | background → popup | `state` | - |
+
+- The background checks every message with `validate()` first. A malformed one (unknown type, `payload` that isn't a list, ...) gets `{ success: false, error: "Invalid message: ..." }` and is logged; a broken `SCRAPED_DATA` still frees its sync lock.
+- Async answers keep the channel open (`return true`) and always answer, also on errors.
+- A message that can't be delivered (worker restarting, page not refreshed after an update) is logged, and in the popup shown as a readable error, never swallowed.
+
+Tests: `tests/messages.test.js` (the message types, `validate()`, how the background answers malformed and valid messages, `content.js` answering Sync Now when reading the page fails) and `tests/popup.test.js` (a Sync Now message that never reaches the background is shown).
+
+## Service worker lifecycle (US 2.2.1, AB#474)
+
+Chrome stops the background worker when it is idle and starts it again for the next event. So:
+
+- Every listener is registered at the top level of `background.js`, on every start: `runtime.onInstalled`, `runtime.onStartup`, `runtime.onMessage`, `cookies.onChanged`, and `webNavigation.onCompleted` (Moodle pages only, top frame: reads the login cookie again so the popup is right even if the worker was asleep).
+- No state lives in variables between events. The sync status, last sync time, token, Moodle login and sync lock are in `chrome.storage.local`, so a restart loses nothing.
+- `onInstalled` sets the defaults only on a first install. An extension or Chrome update keeps the student's token and last sync, and only fills in missing keys.
+- Every handler catches its own errors, and an unhandled promise rejection is logged, so a failed event never crashes the worker.
+
+Tests: `tests/lifecycle.test.js` (the listeners, install vs. update, and stop/restart cycles with the same storage: a sync in progress, a dead worker's lock, the 15-minute window).
 
 ## Trying it
 

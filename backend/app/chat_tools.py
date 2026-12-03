@@ -52,15 +52,27 @@ FUNCTION_DECLARATIONS: list[dict[str, Any]] = [
         "parameters": {
             "type": "object",
             "properties": {
-                "from_date": {"type": "string", "description": "First due date to include, YYYY-MM-DD. Omit for no lower limit."},
-                "to_date": {"type": "string", "description": "Last due date to include, YYYY-MM-DD. Omit for no upper limit."},
-                "course": {"type": "string", "description": "Only tasks whose course name contains this text (case-insensitive)."},
+                "from_date": {
+                    "type": "string",
+                    "description": "First due date to include, YYYY-MM-DD. Omit for no lower limit.",
+                },
+                "to_date": {
+                    "type": "string",
+                    "description": "Last due date to include, YYYY-MM-DD. Omit for no upper limit.",
+                },
+                "course": {
+                    "type": "string",
+                    "description": "Only tasks whose course name contains this text (case-insensitive).",
+                },
                 "status": {
                     "type": "string",
                     "enum": ["open", "done", "all"],
                     "description": "open (default): not done yet. done: marked done. all: both.",
                 },
-                "limit": {"type": "integer", "description": f"Most tasks to return, 1-{MAX_TASKS}. Default {DEFAULT_LIMIT}."},
+                "limit": {
+                    "type": "integer",
+                    "description": f"Most tasks to return, 1-{MAX_TASKS}. Default {DEFAULT_LIMIT}.",
+                },
             },
         },
     },
@@ -217,4 +229,8 @@ class TaskTools:
         now = self._now()
         upcoming = [t for t in self._all() if t.status == "open" and t.due_date and _local(t.due_date) >= now]
         upcoming.sort(key=lambda t: _local(t.due_date))
-        return {"notice": DATA_NOTICE, "count": len(upcoming), "tasks": [_task_for_model(t, now, self.anonymizer) for t in upcoming[:count]]}
+        return {
+            "notice": DATA_NOTICE,
+            "count": len(upcoming),
+            "tasks": [_task_for_model(t, now, self.anonymizer) for t in upcoming[:count]],
+        }

@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     sync_rate_limit_per_minute: int = 10  # per student
     rate_limit_ip_per_minute: int = 60  # per IP address, all students behind it together
+    # The chat's quick-question buttons (US 5.3.5): no AI behind them, so only a generous ceiling.
+    quick_question_rate_limit_per_minute: int = 30  # per student
 
     @property
     def dev_mode(self) -> bool:

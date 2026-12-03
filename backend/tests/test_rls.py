@@ -38,7 +38,9 @@ _rls = RlsTestSettings()
 _app = Settings()
 
 pytestmark = pytest.mark.skipif(
-    _app.dev_mode or not all([_rls.rls_test_email_a, _rls.rls_test_password_a, _rls.rls_test_email_b, _rls.rls_test_password_b]),
+    _app.dev_mode or not all([
+        _rls.rls_test_email_a, _rls.rls_test_password_a, _rls.rls_test_email_b, _rls.rls_test_password_b
+    ]),
     reason="RLS integration tests need SUPABASE_URL and RLS_TEST_EMAIL/PASSWORD_A/B (see docstring)",
 )
 
@@ -74,7 +76,9 @@ def students():
     for c in (a, b):
         _cleanup(c)
 
-    a.table("courses").insert({"user_id": a.user_id, "moodle_course_id": COURSE_ID, "name": "RLS test course"}).execute()
+    a.table("courses").insert(
+        {"user_id": a.user_id, "moodle_course_id": COURSE_ID, "name": "RLS test course"}
+    ).execute()
     a.table("tasks").insert(
         {"user_id": a.user_id, "moodle_id": TASK_ID, "title": "A's secret task", "moodle_course_id": COURSE_ID}
     ).execute()
@@ -108,7 +112,9 @@ def test_owner_can_read_own_rows(students):
     assert len(a.table("courses").select("*").eq("moodle_course_id", COURSE_ID).execute().data) == 1
 
 
-@pytest.mark.parametrize("table, column, value", [("tasks", "moodle_id", TASK_ID), ("courses", "moodle_course_id", COURSE_ID)])
+@pytest.mark.parametrize(
+    "table, column, value", [("tasks", "moodle_id", TASK_ID), ("courses", "moodle_course_id", COURSE_ID)]
+)
 def test_other_student_reads_nothing(students, table, column, value):
     a, b = students
     assert b.table(table).select("*").eq(column, value).execute().data == []
@@ -162,7 +168,9 @@ def test_other_student_cannot_insert_rows_for_someone_else(students):
     )
     assert code == "42501"  # new row violates row-level security policy
     code = _rejected(
-        lambda: b.table("courses").insert({"user_id": a.user_id, "moodle_course_id": OTHER_COURSE_ID, "name": "x"}).execute()
+        lambda: b.table("courses").insert(
+            {"user_id": a.user_id, "moodle_course_id": OTHER_COURSE_ID, "name": "x"}
+        ).execute()
     )
     assert code == "42501"
     assert a.table("tasks").select("*").eq("moodle_id", "rls-test-planted").execute().data == []
@@ -207,7 +215,9 @@ def test_api_as_other_student(students):
         tasks = api.get("/api/tasks", params={"include_filtered": True}, headers=headers).json()
         assert all(t["moodle_id"] != TASK_ID for t in tasks)
 
-        r = api.post("/api/tasks/sync", json={"tasks": [{"moodle_id": TASK_ID, "title": "B's own copy"}]}, headers=headers)
+        r = api.post(
+            "/api/tasks/sync", json={"tasks": [{"moodle_id": TASK_ID, "title": "B's own copy"}]}, headers=headers
+        )
         assert r.status_code == 200
         assert r.json()["created"] == 1  # a new row for B, not an update of A's
     finally:

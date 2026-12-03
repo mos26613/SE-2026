@@ -73,6 +73,7 @@ def system_prompt(now: datetime | None = None) -> str:
     now = (now or datetime.now(LOCAL_TIMEZONE)).astimezone(LOCAL_TIMEZONE)
     return f"{SYSTEM_PROMPT}\nToday is {now:%A, %d %B %Y}, and the time is {now:%H:%M} (Israel time)."
 
+
 MAX_TOOL_ROUNDS = 3  # function-call rounds per question; then Gemini must answer with what it has
 # How long to wait before the gateway's one retry when Google is busy (tests set it to 0).
 RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
