@@ -139,17 +139,6 @@ What is removed so far:
 
 **The mandatory middleware (US 5.2.3, AB#41)** can wrap any AI call the same way `ai_filter.py` does: create an `Anonymizer`, call `anonymize()` on everything sent, `restore()` on what comes back, and refuse the call on `AnonymizationError`.
 
-### Student content: only confirmed, flattened pages (US 5.2.4, AB#567)
-
-What the student uploads (exam pages, graded work) goes through a stricter lock than the scraped Moodle text: `app/content_guard.py`. Before anything is sent through the AI Gateway:
-
-- The request must carry `confirmed: true` (the JSON value, not `"true"` or `1`): the student reviewed exactly what will be sent.
-- Every page must be a flattened PNG or JPEG, checked by its bytes. PDFs are refused because they have a text layer under the picture; any other format is refused too.
-- Images with metadata are refused: PNG `tEXt` / `zTXt` / `iTXt` / `eXIf` / `tIME` chunks, JPEG EXIF / XMP / IPTC segments and comments.
-- The content, the file name (never sent to the server) and the marks are never stored or logged. Error messages describe the problem, never the content.
-
-**Limitation of the scraped Moodle text flow:** the task filter (`ai_filter.py`) keeps the automatic ID-number redaction above, but it does **not** hide names or emails. Moodle titles and descriptions rarely contain them, but if one does, it reaches Gemini as is.
-
 ## Connecting to Supabase
 
 1. In the Supabase dashboard open **Settings → API** and copy the **Project URL** and the **anon public** key into the root `.env` (`SUPABASE_URL`, `SUPABASE_KEY`). Never the `service_role` key.
