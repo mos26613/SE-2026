@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import ai_filter
+from . import ai_filter, log_privacy
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored
 from .config import Settings, get_settings
@@ -33,11 +33,15 @@ from .routers import chat as chat_router
 from .summary import TaskSummary, summarize
 
 logging.basicConfig(level=logging.INFO)
+# Emails, Authorization headers, tokens and ID numbers are masked in every log line (US 1.3.4).
+log_privacy.install()
 log = logging.getLogger("task-api")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Again on startup: uvicorn sets up its own log handlers after this module is imported.
+    log_privacy.install()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
     yield
