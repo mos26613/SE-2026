@@ -30,6 +30,7 @@ from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
+from .routers import google as google_router
 from .routers import chat as chat_router
 from .summary import TaskSummary, summarize
 
@@ -73,6 +74,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(chat_router.router)
 app.include_router(appeals_router.router)
+app.include_router(google_router.router)
 
 # One shared in-memory store for dev mode.
 _memory_store = MemoryStore()

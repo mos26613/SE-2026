@@ -10,6 +10,8 @@ import ResetPasswordPage from './pages/ResetPasswordPage'
 // Loaded when first opened, so the dashboard's own bundle stays small.
 const AppealPage = lazy(() => import('./pages/AppealPage'))
 const CalendarPage = lazy(() => import('./pages/CalendarPage'))
+const GoogleCalendarPage = lazy(() => import('./pages/GoogleCalendarPage'))
+const GoogleCallbackPage = lazy(() => import('./pages/GoogleCallbackPage'))
 
 function useSession() {
   const [session, setSession] = useState(undefined) // undefined = still checking
@@ -59,6 +61,28 @@ export default function App() {
           ) : (
             <Navigate to="/login" replace />
           )
+        }
+      />
+      {/* Google account (US 4.4.1, AB#31) */}
+      <Route
+        path="/google"
+        element={
+          session ? (
+            <Suspense fallback={null}>
+              <GoogleCalendarPage token={session.access_token} />
+            </Suspense>
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
+      {/* Open without a session too: the page itself asks the student to sign in (Google's code is single-use). */}
+      <Route
+        path="/google/callback"
+        element={
+          <Suspense fallback={null}>
+            <GoogleCallbackPage token={session?.access_token ?? null} />
+          </Suspense>
         }
       />
       <Route path="*" element={<Navigate to="/" replace />} />

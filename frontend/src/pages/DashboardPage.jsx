@@ -13,7 +13,7 @@ import { groupIntoSections } from '../tasks/sections'
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, links, export upcoming deadlines (US 3.4.2, AB#434), sign out)
+ *   header (title, links incl. Google Calendar (US 4.4.1, AB#31), export upcoming deadlines (US 3.4.2, AB#434), sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js)
@@ -61,6 +61,7 @@ export default function DashboardPage({ token }) {
         <h1>My tasks</h1>
         <nav className="header-links">
           <Link to="/calendar">Calendar</Link>
+          <Link to="/google">Google Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
           <Link to="/redact">Hide personal information</Link>
           <ExportMenu token={token} onUnauthorized={signOut} />
