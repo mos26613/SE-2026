@@ -1,0 +1,91 @@
+# Connection pooling and resilience
+
+User Story 1.2.4 (NFR, AB#221), tasks AB#222 to AB#225. Supabase project `dsclfcysdrjchhyynggt`.
+
+Goal: the database handles **500 concurrent students** at peak times (the night before a deadline) without dropping queries.
+
+## How the backend reaches the database
+
+```
+500 students ─▶ FastAPI (any number of workers)
+                 │ HTTPS, one request per query (supabase-py / postgrest-py)
+                 ▼
+            Supabase API gateway ─▶ PostgREST ─▶ its own fixed connection pool ─▶ Postgres
+```
+
+- The backend **never opens a Postgres connection itself**. Every query goes over HTTPS to PostgREST, which keeps a small, fixed pool of database connections and queues requests when all of them are busy. 500 students therefore do not mean 500 database connections: they mean 500 HTTP requests sharing PostgREST's pool.
+- While the pool is busy, a request waits. If it waits too long, PostgREST answers `PGRST003` ("timed out acquiring connection"); `RetryingStore` (`backend/app/db_retry.py`, US 3.2.3) retries it with backoff, and the request fails with a clear 502 only after the retries.
+- **The backend does not go through the pooler.** It never connects to Postgres on 5432 or 6543; `supabase-py` talks HTTPS to PostgREST. `DATABASE_URL` in `.env.example` is only for external tools (`psql`, `docs/performance/connections.sql`, analytics tools), and those **must use the pooler** in transaction mode, never port 5432 directly.
+
+## Pooler configuration (task AB#222)
+
+Supabase's pooler is **Supavisor** (it replaced PgBouncer; it speaks the same protocol and has the same modes). It is **on by default**: there is nothing to switch on. Dashboard: **Project Settings → Database → Connection pooling**.
+
+**Verified on 3 Dec 2026 (Elkana, Supabase dashboard):** the Transaction pooler is active on port **6543** (Shared pooler, `aws-0-ap-southeast-1.pooler.supabase.com`). This meets the acceptance criterion "pooler configured in Transaction Mode".
+
+| Setting | Value | Why |
+|---|---|---|
+| Pool mode | **Transaction** (port 6543) | A server connection is held only for one transaction, then returned. Thousands of short client connections share a few dozen server connections. Session mode (port 5432 on the pooler) holds one server connection per client for its whole session |
+| Pool size | default for the compute size (Micro: 15) | Leaves room for PostgREST, Auth, Realtime and the dashboard within Postgres's `max_connections` (Micro: 60). Raise only together with the compute size |
+| Max client connections | default (Micro: 200) | Clients beyond the pool size wait in the pooler's queue instead of failing |
+| Connection string | port **6543** | `postgresql://postgres.<project-ref>:<password>@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres` |
+
+Use the transaction-mode string as `DATABASE_URL` only for external tools that connect directly (see `.env.example`). Prepared statements are not kept between transactions in this mode: disable them in the client (e.g. `prepare_threshold=None` for psycopg 3, `statement_cache_size=0` for asyncpg).
+
+## Sizing for 500 concurrent students (task AB#223)
+
+- A dashboard load is 2 short queries (tasks, summary), well under 100 ms each (`docs/performance/indexing.md`). A sync is 1 read + up to 2 upserts, and runs at most every 15 minutes per student (the extension's scheduler) and at most 10 per minute (rate limit, US 3.1.4).
+- 500 students acting at the same second, at ~50 ms per query, need about 500 × 2 × 0.05 s = 50 connection-seconds per second: a pool of 15 serves that with waits of a few hundred milliseconds, below the 10-second `DB_TIMEOUT_SECONDS`. Real traffic is spread over minutes, so the pool is far from full.
+- The per-student and per-IP rate limits (US 3.1.4) cap the worst case one client can cause.
+
+## Resilience (task AB#224)
+
+| Failure | What happens |
+|---|---|
+| Pool busy for a moment (`PGRST003`, 503) | Retried with exponential backoff (`db_retry.py`) |
+| Connect or read timeout | Retried, then 502 "Could not read/save tasks"; never a hanging request (timeouts: `DB_CONNECT_TIMEOUT_SECONDS`, `DB_TIMEOUT_SECONDS`) |
+| Database down | `GET /health/db` answers 503; the startup check logs it; the sync and the list answer 502 |
+| One student floods the API | 429 from the rate limiter before it reaches the database |
+
+## Verification (task AB#225)
+
+1. **Pool mode:** in the dashboard, Connection pooling shows *Transaction* and port 6543.
+2. **Connections at peak:** run the load test below, and meanwhile run `docs/performance/connections.sql` in the SQL editor. The number of active connections must stay below the pool size plus Supabase's own services, and never reach `max_connections`.
+3. **No dropped queries:** the load test must finish with 0 % failures (no 502 / 5xx).
+
+**Before running, read this:**
+
+- **Run the backend with `GEMINI_API_KEY` empty.** Every sync calls Gemini when a key is set, and 500 simulated students would use up the free daily quota in minutes. The sync part of the test is off by default; turn it on with `LOAD_TEST_SYNC=1` only against a backend without a key. The script refuses to start the sync part if `GEMINI_API_KEY` is set in its own environment.
+- **Sign-in happens once.** Supabase limits Auth requests per IP, so 500 separate sign-ins would end in 429 before the database is tested. The script signs in once at the start (or takes a token from `LOAD_TEST_TOKEN`) and every simulated student reuses it.
+- Turn off the API's rate limit for the run (`RATE_LIMIT_ENABLED=false`).
+
+```
+pip install locust
+# SUPABASE_URL, SUPABASE_KEY (anon), LOAD_TEST_EMAIL, LOAD_TEST_PASSWORD in the environment
+locust -f backend/loadtests/peak_load.py --host http://localhost:8000 --headless -u 500 -r 50 -t 3m --csv peak
+```
+
+Attach the summary to the Story (requests per second, p95 latency, failure %), from `peak_stats.csv` or the table locust prints at the end.
+
+## Results: 3 Dec 2026 (task AB#224)
+
+Setup: backend in Docker on a laptop (one uvicorn process, `GEMINI_API_KEY` empty, rate limit off) against the real Supabase project; locust with 500 students for 3 minutes, reads only (dashboard: tasks + summary), one shared test account. Script: `run-loadtest.ps1` around `backend/loadtests/peak_load.py`.
+
+| Endpoint | Requests | Failures | Median | p95 | Max | Req/s |
+|---|---|---|---|---|---|---|
+| `GET /api/tasks` | 5,380 | 45 (0.84%) | 5.9 s | 9.9 s | 15.9 s | 29.9 |
+| `GET /api/tasks/summary` | 5,200 | 26 (0.50%) | 5.8 s | 9.7 s | 15.9 s | 28.9 |
+| **Total** | **10,580** | **71 (0.67%)** | **5.9 s** | **9.8 s** | **15.9 s** | **58.8** |
+
+Failures: 52 × 502 (the database could not be reached after 3 attempts), 19 × connection reset by the API server.
+
+**What the numbers show**
+
+- **The database pool held.** There was not a single `PGRST003` ("timed out acquiring connection") or 503 from PostgREST: Postgres's connection limit was never the bottleneck.
+- **The 502s are TLS handshakes, not queries.** All 104 database errors were `ConnectError: [SSL: UNEXPECTED_EOF_WHILE_READING]` while *opening* an HTTPS connection to Supabase. The retries (US 3.2.3) recovered half of them. The cause: `SupabaseStore` builds a new client, and so a new TLS connection, for every request, so 500 students mean hundreds of new handshakes per second, and some are cut off.
+- **The slow responses (median ~6 s) and the 19 resets are the API server**, not the database: one uvicorn process with FastAPI's default thread pool queues the requests.
+
+**Verdict:** the pooler configuration meets its criterion, but "500 concurrent students without dropping queries" is **not met yet** (0.67% failed). Follow-ups:
+1. Reuse HTTPS connections to Supabase (one shared connection pool per process, with the student's token set per request, not on the shared client).
+2. Run the API with several workers (`uvicorn --workers 4` or gunicorn) and a larger thread pool.
+3. Run the same test again after both.

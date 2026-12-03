@@ -148,6 +148,10 @@ What is removed so far:
 
 **Decision:** a missing `SUPABASE_URL` is logged as info, not as a critical error, because it means dev mode on purpose (that is how the tests and a fresh clone run). Everything else that stops the connection (a URL without a key, a refused key, no network) is logged as an error.
 
+### Connection pooling (US 1.2.4)
+
+The API reaches Postgres only through Supabase's REST API (PostgREST and its connection pool), never with a direct connection, so 500 concurrent students share a small fixed pool. Anything that does connect directly must use the pooler in transaction mode (port 6543). Configuration, sizing, failure handling and the 500-user load test (`loadtests/peak_load.py`): `docs/database/connection-pooling.md`.
+
 ### Timeouts and retries (US 3.2.3)
 
 - **Timeouts:** every request to Supabase gives up after 5 seconds without a connection or 10 seconds without an answer (`DB_CONNECT_TIMEOUT_SECONDS`, `DB_TIMEOUT_SECONDS`). Without them a request could hang for 120 seconds, the postgrest-py default.
