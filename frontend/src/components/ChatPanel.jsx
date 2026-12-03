@@ -16,9 +16,14 @@ const AssistantText = lazy(() => import('./AssistantText'))
  * User Story 5.3.5 (AB#572): quick-question buttons above the input. The backend answers them from
  * the student's own tasks without AI (GET /api/chat/quick), so they are instant and use no AI quota.
  * The question and its answer join the conversation like any other, so a follow-up can refer to them.
+ *
+ * User Story 5.1.2 (AB#36): typed questions count toward a daily AI quota. When few are left
+ * (LOW_QUOTA or fewer), the panel says how many; over the quota the server's message is shown and
+ * the question goes back into the input box, like any failed question.
  */
 export const STORAGE_KEY = 'taskhub.chat'
 export const MAX_SENT = 20 // must match MAX_HISTORY in backend/app/chat.py
+export const LOW_QUOTA = 5 // show "N AI requests left today" from this many
 
 // Must match QuickQuestion in backend/app/quick_questions.py.
 export const QUICK_QUESTIONS = [
@@ -67,6 +72,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [requestsLeft, setRequestsLeft] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -93,7 +99,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
     setError('')
     setSending(true)
     try {
-      const reply = await sendChat(token, recentMessages(conversation))
+      const reply = await sendChat(token, recentMessages(conversation), { onRequestsLeft: setRequestsLeft })
       setMessages([...conversation, { role: 'assistant', content: reply }])
     } catch (err) {
       if (err.status === 401 && onUnauthorized) {
@@ -195,6 +201,13 @@ export default function ChatPanel({ token, onUnauthorized }) {
       </ol>
 
       {error && <p className="chat-error" role="alert">{error}</p>}
+      {requestsLeft !== null && requestsLeft <= LOW_QUOTA && !error && (
+        <p className="chat-quota" aria-live="polite">
+          {requestsLeft === 0
+            ? 'No AI requests left today. The quick questions still work.'
+            : `${requestsLeft} AI request${requestsLeft === 1 ? '' : 's'} left today.`}
+        </p>
+      )}
 
       <div className="chat-quick" role="group" aria-label="Quick questions">
         {QUICK_QUESTIONS.map(({ key, label }) => (

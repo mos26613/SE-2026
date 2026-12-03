@@ -62,3 +62,35 @@ as written. Up to 10 tasks are listed, then "…and N more".
 
 Manual check: sync a few tasks (one overdue, one this week, one later this month), then press each
 button and compare "Overdue" and "This week" with the widgets above the task list.
+
+
+## Daily AI quota (US 5.1.2, AB#36)
+
+Typed chat questions, the appeal analysis and the appeal letter each count as one AI request
+(`backend/app/ai_quota.py`). The quota is checked before Gemini is called.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `AI_DAILY_REQUEST_LIMIT` | 30 | AI requests per student per day, for the chat and the appeal pages together |
+| `AI_DAILY_TOKEN_LIMIT` | 200,000 | A backstop on the tokens of the day (long chat histories cost more per request) |
+| `AI_RATE_LIMIT_PER_MINUTE` | 6 | Per student, on each AI endpoint (`rate_limit.RULES`) |
+| `AI_QUOTA_ENABLED` | true | Switches the daily quota off (the per-minute limit follows `RATE_LIMIT_ENABLED`) |
+
+- The day resets at midnight Israel time.
+- Not counted: the quick questions (no AI), an injection attempt refused before Gemini, and a
+  request whose AI call failed. A call that returned but gave no usable answer is saved with
+  `succeeded = false`: its tokens count toward the token cap, not as a request.
+- Tracking: every Gemini call goes through `ai_gateway.generate`, which adds the response's
+  `usage_metadata` to the request's meter. One row per request goes to the `ai_usage` table
+  (`supabase/migrations/20261203210000_ai_usage.sql`), with the chat's function-call rounds added
+  together. Only numbers are saved, never the texts.
+- The sync's task filter is not tracked yet: it runs in worker threads that don't carry the
+  request's meter.
+- Over the quota: 429 "You've used your 30 AI requests for today. They reset at midnight. The
+  quick questions in the chat still work." The question goes back into the input box. From 5
+  left, the chat says "N AI requests left today" (from the `X-AI-Requests-Remaining` header).
+- If the `ai_usage` table can't be read, the request is let through and the error is logged.
+
+Manual check: set `AI_DAILY_REQUEST_LIMIT=3` and ask three questions. After each answer the chat
+says how many are left (2, 1, then "No AI requests left today"). A fourth question shows the quota
+message, and the quick questions still answer.

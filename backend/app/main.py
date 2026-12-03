@@ -79,6 +79,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=[
         "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
+        "X-AI-Requests-Remaining",  # the daily AI quota (US 5.1.2)
     ],
     # The browser asks first (a preflight) before every API call that sends the login token. It may keep
     # the answer this long, so a dashboard opened again within 2 hours skips that round trip (US 4.1.2).
