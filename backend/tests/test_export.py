@@ -70,11 +70,11 @@ def test_ics_has_one_event_per_task_with_a_stable_uid():
 def test_ics_escapes_special_characters_and_folds_long_hebrew_lines():
     long_title = "תרגיל בית, חלק א; " * 10
     text = "".join(export.ics_lines([task("1", 2, title=long_title)], now=NOW))
-    assert "\\," in text and "\;" in text
+    assert "\\," in text and "\\;" in text
     for line in text.split("\r\n"):
         assert len(line.encode("utf-8")) <= 75  # RFC 5545 line length
     unfolded = text.replace("\r\n ", "")
-    assert long_title.replace(",", "\\,").replace(";", "\;") in unfolded
+    assert long_title.replace(",", "\\,").replace(";", "\\;") in unfolded
 
 
 # --- CSV ----------------------------------------------------------------------------------
