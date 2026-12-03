@@ -94,6 +94,12 @@ button:disabled { opacity: 0.6; cursor: default; }
 @keyframes chat-dot { 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .chat-message.typing .dot { animation: none; } }
 .chat-error { color: var(--danger); margin: 0; padding: 0 0.9rem 0.4rem; }
+/* Quick questions without AI (US 5.3.5, AB#572) */
+.chat-quick { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.5rem 0.6rem 0; border-top: 1px solid var(--border); }
+.chat-quick-button { font: inherit; font-size: 0.85rem; padding: 0.25rem 0.65rem; border-radius: 999px; border: 1px solid var(--accent); background: var(--bg); color: var(--accent); cursor: pointer; }
+.chat-quick-button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.chat-quick-button:disabled { opacity: 0.5; cursor: default; }
+.chat-quick + .chat-form { border-top: none; }
 .chat-form { display: flex; gap: 0.5rem; padding: 0.6rem; border-top: 1px solid var(--border); }
 .chat-form textarea { flex: 1; resize: none; font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .dashboard { padding-bottom: 5rem; }
@@ -121,6 +127,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .page-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 .hint { color: var(--muted); margin: 0.5rem 0; }
 .page-surface { position: relative; touch-action: none; user-select: none; cursor: crosshair; border: 1px solid var(--border); background: #fff; line-height: 0; }
+.page-surface.locked { cursor: wait; }
 .page-surface img { display: block; width: 100%; height: auto; pointer-events: none; }
 /* Opaque black, never a blur: what is marked must not be readable. */
 .redaction-box { position: absolute; background: #000; opacity: 1; }

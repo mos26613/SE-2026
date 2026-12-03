@@ -11,18 +11,21 @@ const { JSDOM } = require("jsdom");
 
 const HTML = fs.readFileSync(path.join(__dirname, "..", "popup.html"), "utf8");
 const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "popup.js"), "utf8");
+const MESSAGES = fs.readFileSync(path.join(__dirname, "..", "messages.js"), "utf8");
 
 // Opens the popup with `stored` as the contents of chrome.storage.local.
-// `syncResponse` is what the background worker answers to Sync Now.
-async function openPopup(stored = {}, syncResponse = { success: true }) {
-  // popup.html loads popup.js with a <script> tag; we run it ourselves below instead.
-  const dom = new JSDOM(HTML.replace(/<script[^>]*src="popup\.js"[^>]*><\/script>/, ""), {
+// `syncResponse` is what the background worker answers to Sync Now. `lastError`, when set,
+// plays a message that never reached the background worker (Chrome sets runtime.lastError).
+async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null } = {}) {
+  // popup.html loads messages.js and popup.js with <script> tags; we run them ourselves below instead.
+  const dom = new JSDOM(HTML.replace(/<script[^>]*src="(messages|popup)\.js"[^>]*><\/script>/g, ""), {
     runScripts: "outside-only",
   });
   const { window } = dom;
   const storage = { ...stored };
   const listeners = [];
   const opened = [];
+  const sent = [];
   window.chrome = {
     storage: {
       local: {
@@ -31,17 +34,25 @@ async function openPopup(stored = {}, syncResponse = { success: true }) {
       },
     },
     runtime: {
-      sendMessage: (message, callback) => setTimeout(() => callback(syncResponse), 0),
+      lastError: null,
+      sendMessage: (message, callback) =>
+        setTimeout(() => {
+          sent.push(message);
+          window.chrome.runtime.lastError = lastError;
+          callback(lastError ? undefined : syncResponse);
+          window.chrome.runtime.lastError = null;
+        }, 0),
       onMessage: { addListener: (fn) => listeners.push(fn) },
     },
     tabs: { create: ({ url }) => opened.push(url) },
   };
+  window.eval(MESSAGES);
   window.eval(SCRIPT);
   // jsdom fires DOMContentLoaded itself, just after this point, like Chrome does when the popup opens.
   // Fire it ourselves only if that already happened, so popup.js starts exactly once.
   if (window.document.readyState !== "loading") window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   await settle();
-  return { window, doc: window.document, storage, listeners, opened };
+  return { window, doc: window.document, storage, listeners, opened, sent };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -133,6 +144,29 @@ test("a failed Sync Now shows the error message", async () => {
   assert.equal(alert.style.display, "block");
   assert.equal(alert.textContent, "השרת לא זמין");
   assert.equal(badge(p.doc).text, "שגיאת סנכרון");
+});
+
+// US 2.1.4 (AB#473): a message that never reached the background is surfaced, not swallowed.
+test("Sync Now when the background worker can't be reached shows why and re-enables the button", async () => {
+  const lastError = { message: "Could not establish connection. Receiving end does not exist." };
+  const p = await openPopup({ syncStatus: "CONNECTED" }, undefined, { lastError });
+  const errors = [];
+  p.window.console.error = (...args) => errors.push(args.join(" "));
+  const button = p.doc.getElementById("syncBtn");
+  button.click();
+  await settle();
+  const alert = p.doc.getElementById("errorAlert");
+  assert.equal(alert.style.display, "block");
+  assert.match(alert.textContent, /restarting/);
+  assert.equal(button.disabled, false);
+  assert.equal(errors.length, 1);
+});
+
+test("Sync Now sends the typed MANUAL_SYNC_TRIGGER message", async () => {
+  const p = await openPopup({});
+  p.doc.getElementById("syncBtn").click();
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent)), [{ type: "MANUAL_SYNC_TRIGGER" }]);
 });
 
 test("the badge updates while the popup is open when the Moodle login changes", async () => {

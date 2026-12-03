@@ -60,6 +60,26 @@ export async function downloadExport(accessToken, format) {
 }
 
 /**
+ * GET /api/chat/quick?q=next|week|month|overdue: a quick-question button (US 5.3.5, AB#572).
+ * Answered by the backend from the student's own tasks, without AI and without using the AI quota.
+ * Returns { question, reply, count }.
+ */
+export async function askQuickQuestion(accessToken, question) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/chat/quick?q=${encodeURIComponent(question)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 429) throw new ApiError(429, 'Too many questions at once. Please wait a moment and try again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not load your tasks. Please try again.')
+  return response.json()
+}
+
+/**
  * POST /api/chat: ask the study assistant (US 5.3.1, AB#43). `messages` is the recent conversation,
  * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
  */
