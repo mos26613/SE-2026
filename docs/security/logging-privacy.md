@@ -45,8 +45,21 @@ All `log.*` calls in `backend/app` were checked against rule 1:
 | `routers/auth.py`, DEV MODE reset token | email and token, only when Supabase is not configured | unchanged (dev only); the email is masked by the filter |
 | `log.exception(...)` in `main.py`, `routers/auth.py` | fixed messages + traceback | unchanged; tracebacks are masked by the filter |
 
+### Sync logs (US 3.2.4, AB#402, task 3.2.4.4)
+
+The lines added for the sync were checked against the same rules:
+
+| Where | What it writes | Why it is safe |
+|---|---|---|
+| `main.py`, `Sync finished` (INFO, every successful sync) | user id, counts (received, unique, new, updated, unchanged, filtered out, rows written), whether the AI step ran, duration in ms | Counts and a UUID only: no title, description, link or course name (rules 1 and 5) |
+| `main.py`, `Reading saved tasks failed` / `Saving tasks failed` (ERROR + traceback) | operation, user id, number of rows, error type and code, `db_retry.describe()` of the error, duration | No rows or request data. The error's own message and the traceback pass through the filter |
+| `logging_config.py`, `LOG_FORMAT=json` | the same lines, with the `extra=` fields as JSON keys | The filter does not see `extra=` fields, so the JSON formatter masks each one with `log_privacy.sanitize()`, and the traceback too |
+
+The timestamp comes from the log format (`logging_config.py`, UTC, to the millisecond), so the lines do not carry their own. `tests/test_sync_logging.py` runs a sync with an email in a title, private text in a description and a JWT in the `Authorization` header, in both formats, and checks that none of them reach the log.
+
 ## Checking
 
+- `backend/tests/test_sync_logging.py` checks the sync lines (US 3.2.4): their fields, and that no task content, email or token reaches them in text or JSON.
 - `backend/tests/test_log_privacy.py` checks the masking, including arguments and tracebacks, that uvicorn's own access and startup lines still format (the filter keeps `record.args` as a tuple), and that a bad letter from Gemini is logged without its text.
 - In code review, any new `log.*` call that prints user input, a request body or headers should be questioned.
 

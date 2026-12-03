@@ -14,6 +14,7 @@ Run locally:   python -m uvicorn app.main:app --reload
 Then open:     http://localhost:8000/docs
 """
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
@@ -21,13 +22,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import ai_filter, export, log_privacy, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
+from . import ai_filter, export, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
-from .db_retry import RetryingStore, RetryPolicy
+from .db_retry import RetryingStore, RetryPolicy, describe
+from .logging_config import configure_logging
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
@@ -35,16 +37,22 @@ from .routers import appeals as appeals_router
 from .routers import chat as chat_router
 from .summary import DashboardData, TaskSummary, summarize
 
-logging.basicConfig(level=logging.INFO)
-# Emails, Authorization headers, tokens and ID numbers are masked in every log line (US 1.3.4).
-log_privacy.install()
+
+def _configure_logging() -> None:
+    # Level and format from LOG_LEVEL / LOG_FORMAT, a UTC timestamp on every line (US 3.2.4), and
+    # emails, Authorization headers, tokens and ID numbers masked in every line (US 1.3.4).
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
+
+
+_configure_logging()
 log = logging.getLogger("task-api")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Again on startup: uvicorn sets up its own log handlers after this module is imported.
-    log_privacy.install()
+    _configure_logging()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
     yield
@@ -186,14 +194,15 @@ def sync_tasks(
             f"Too many tasks in one sync (max {settings.max_tasks_per_sync})",
         )
 
+    started = time.perf_counter()
     # The same assignment twice in one batch: keep the last copy.
     unique = list({t.moodle_id: t for t in body.tasks}.values())
 
     # What we already have for these tasks: one query for the whole batch.
     try:
         stored = store.existing_tasks(user.id, [t.moodle_id for t in unique])
-    except Exception:
-        log.exception("Reading saved tasks failed")
+    except Exception as e:
+        _log_db_failure("Reading saved tasks failed", "existing_tasks", user, len(unique), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read saved tasks from the database")
 
     # Gemini runs in concurrent batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
@@ -224,11 +233,11 @@ def sync_tasks(
 
     try:
         store.upsert(user.id, to_save)
-    except Exception:
-        log.exception("Saving tasks failed")
+    except Exception as e:
+        _log_db_failure("Saving tasks failed", "upsert", user, len(to_save), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
 
-    return SyncResponse(
+    response = SyncResponse(
         message=_sync_message(len(body.tasks)),
         received=len(body.tasks),
         created=len(diff.new),
@@ -236,6 +245,57 @@ def sync_tasks(
         unchanged=len(diff.unchanged),
         filtered_out=sum(1 for r in ai_results.values() if not r.is_relevant),
         ai_applied=bool(ai_results),
+    )
+    _log_sync_finished(user, response, len(unique), len(to_save), started)
+    return response
+
+
+# --- Sync logs (US 3.2.4) ------------------------------------------------------------------------
+# Counts, the student's user id (a UUID, never the email) and how long it took: never a title, a
+# description, a link or a token (docs/security/logging-privacy.md). The timestamp is on every line
+# (logging_config.py). The fields are also passed with `extra=`, so LOG_FORMAT=json has them as keys.
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+def _log_sync_finished(user: CurrentUser, response: SyncResponse, unique: int, written: int, started: float) -> None:
+    counts = {
+        "user_id": user.id,
+        "received": response.received,
+        "unique": unique,
+        "new": response.created,  # not "created": that name is taken on a LogRecord (its timestamp)
+        "updated": response.updated,
+        "unchanged": response.unchanged,
+        "filtered_out": response.filtered_out,
+        "ai_applied": response.ai_applied,
+        "rows_written": written,
+        "duration_ms": _elapsed_ms(started),
+    }
+    # "Sync finished: user_id=... received=12 unique=12 new=2 updated=1 ... duration_ms=840"
+    log.info(
+        "Sync finished: " + " ".join(f"{key}=%s" for key in counts),
+        *counts.values(),
+        extra={"event": "sync_finished", **counts},
+    )
+
+
+def _log_db_failure(what: str, operation: str, user: CurrentUser, rows: int, error: Exception, started: float) -> None:
+    """The full traceback, with what was being done when the database failed."""
+    fields = {
+        "event": "sync_db_error",
+        "operation": operation,
+        "user_id": user.id,
+        "rows": rows,
+        "error_type": type(error).__name__,
+        "error_code": str(getattr(error, "code", "") or ""),
+        "duration_ms": _elapsed_ms(started),
+    }
+    log.exception(
+        "%s: operation=%s user=%s rows=%d error=%s duration_ms=%d",
+        what, operation, user.id, rows, describe(error), fields["duration_ms"],
+        extra=fields,
     )
 
 

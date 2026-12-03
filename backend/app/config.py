@@ -5,8 +5,9 @@ Docker Compose passes the root .env to the container; when you run the backend d
 from the backend/ folder, the root .env is read too (backend/.env also works).
 """
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -76,6 +77,19 @@ class Settings(BaseSettings):
     login_rate_limit_ip_per_minute: int = 5
     # The chat's quick-question buttons (US 5.3.5): no AI behind them, so only a generous ceiling.
     quick_question_rate_limit_per_minute: int = 30  # per student
+
+    # Server logs (US 3.2.4, see logging_config.py). text is easy to read in `docker compose logs`;
+    # json writes one object per line, for a log service. Either way every line has a UTC timestamp.
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_format: Literal["text", "json"] = "text"
+
+    @field_validator("log_level", "log_format", mode="before")
+    @classmethod
+    def _normalize_case(cls, value, info):
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        return value.upper() if info.field_name == "log_level" else value.lower()
 
     @property
     def dev_mode(self) -> bool:
