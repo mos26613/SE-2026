@@ -20,6 +20,9 @@ An empty description means "unknown", not "the lecturer deleted it":
 
 Details that are not part of the badge (the Moodle link, the course) are kept up to date
 quietly too: a change is saved, but the task is not flagged. A missing value is ignored.
+
+The student's notes (US 3.3.3) are never compared and never written by the sync. When the
+deadline of a task with notes moves, deadline_change_fields() adds the "deadline changed" notice.
 """
 import re
 from dataclasses import dataclass, field
@@ -93,6 +96,31 @@ def refreshed_fields(stored: dict, incoming: dict) -> list[str]:
         if value != stored.get(name):
             refreshed.append(name)
     return refreshed
+
+
+def deadline_change_fields(stored: dict, incoming: dict) -> dict:
+    """The deadline-change notice of US 3.3.3, for a task whose deadline may have moved on Moodle.
+
+    The sync always saves Moodle's deadline: the official deadline wins. The student's notes are
+    never touched. What this adds is the notice "the deadline changed from X to Y", shown until the
+    student acknowledges it, and only on tasks with notes (the student planned around the old date).
+    Tasks without notes get the usual "Recently Modified" badge only.
+
+    Returns the extra columns to save with the row (empty: nothing to add):
+    - the deadline moved on a task with notes -> the notice, with the old deadline;
+    - it moves again before the student acknowledged -> nothing: X stays the deadline they last saw;
+    - it moves back to that deadline before they acknowledged -> the notice is withdrawn.
+    """
+    new = _normalize_date(incoming.get("due_date"))
+    if _normalize_date(stored.get("due_date")) == new:
+        return {}
+    if stored.get("deadline_change_pending"):
+        if _normalize_date(stored.get("previous_due_date")) == new:
+            return {"deadline_change_pending": False, "previous_due_date": None}
+        return {}
+    if _normalize_text(stored.get("notes")) is None:
+        return {}
+    return {"deadline_change_pending": True, "previous_due_date": stored.get("due_date")}
 
 
 @dataclass

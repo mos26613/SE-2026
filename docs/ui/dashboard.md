@@ -39,7 +39,8 @@ App (routes, session)
 ├── /login → LoginPage            placeholder until US 1.1.2 (AB#188)
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
-             └── TaskCard × n      title, course, deadline, status, AI summary
+             └── TaskCard × n      title, course, deadline, status, AI summary,
+                                   the student's notes and the "deadline changed" notice (US 3.3.3)
 ```
 
 ## Summary widgets (US 4.1.3, AB#21)
@@ -94,6 +95,34 @@ Every open task with a deadline shows the time left next to its date, updated li
 - **One shared clock:** all timers subscribe to one interval (`frontend/src/tasks/countdown.js`). It ticks every second while any timer is in its last hour, otherwise every 30 seconds, and stops when no timer is on the screen.
 - **Sections and badges follow the same clock.** The dashboard reads the time from the shared clock (`useNow()`, every 30 s), so a task that passes its deadline while the page is open moves to Overdue and gets the red badge without a reload. Each subscriber is woken at its own pace: the dashboard every 30 s, a timer in its last hour every second.
 - The component is `CountdownTimer` (`frontend/src/components/CountdownTimer.jsx`), reusable anywhere with `<CountdownTimer dueDate={...} />`. Tests: `src/test/countdown.test.jsx` (edge cases: past due, under one hour, other time zones, a DST change).
+
+## Notes and moved deadlines (US 3.3.3, AB#418)
+
+Moodle owns the title, the description and the deadline: every sync overwrites them, so the card always shows the official deadline. The student's own text goes in **notes**, which the sync never touches.
+
+```
+│ ┌──────────────────────────────────────────────┐ │
+│ │ Homework 3                              Open │ │
+│ │ Algorithms                                   │ │
+│ │ Sat, 12 Dec 2026, 23:59 · 11d 11h left       │ │
+│ │ ┌ The deadline changed on Moodle: from ────┐ │ │  only when Moodle moved the deadline
+│ │ │ Sun, 20 Dec 2026, 23:59 to Sat, 12 Dec … │ │ │  of a task that has notes
+│ │ │ Check your notes.              [Got it]  │ │ │
+│ │ └──────────────────────────────────────────┘ │ │
+│ │ My notes                                     │ │
+│ │ Plan: start on the 18th                      │ │
+│ │ Edit notes                                   │ │  "Add a note" when there are none
+│ └──────────────────────────────────────────────┘ │
+```
+
+| Action | Request | After |
+|---|---|---|
+| Add a note / Edit notes → Save | `PATCH /api/tasks/{moodle_id}` `{"notes": "..."}` (up to 2,000 characters; empty clears) | The card shows the saved task |
+| Got it | `PATCH /api/tasks/{moodle_id}` `{"acknowledge_deadline_change": true}` | The notice disappears, and stays hidden on the next sync |
+
+- **When the notice appears:** the sync sees a new deadline on a task with notes. Tasks without notes only get the "Recently Modified" flag. If the deadline moves again before "Got it", the notice still starts from the deadline the student last saw; if it moves back to that deadline, the notice is withdrawn.
+- **Errors:** while saving, the buttons are disabled ("Saving…"). A failure shows a message on the card (`role="alert"`) and keeps what was typed. A 401 signs out and goes to `/login`, like the rest of the dashboard.
+- Tests: `src/test/taskNotes.test.jsx` (frontend), `backend/tests/test_task_notes.py` (several syncs in a row).
 
 ## Decisions
 
