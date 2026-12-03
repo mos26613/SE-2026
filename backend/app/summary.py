@@ -31,6 +31,13 @@ class TaskSummary(BaseModel):
     as_of: datetime = Field(..., description="The moment the counts were computed")
 
 
+class DashboardData(BaseModel):
+    """Everything the dashboard shows on load, from one database query (US 4.1.2, AB#20)."""
+
+    tasks: list[TaskOut] = Field(..., description="The relevant tasks, soonest deadline first (as GET /api/tasks)")
+    summary: TaskSummary = Field(..., description="The widget counts of those tasks (as GET /api/tasks/summary)")
+
+
 def summarize(tasks: list[TaskOut], now: datetime | None = None) -> TaskSummary:
     """Count `tasks` for the three widgets. `now` is injectable so tests don't depend on the clock."""
     now = (now or datetime.now(LOCAL_TIMEZONE)).astimezone(LOCAL_TIMEZONE)

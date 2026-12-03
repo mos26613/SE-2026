@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchSummary, fetchTasks, updateTask } from '../api'
+import { fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import ExportMenu from '../components/ExportMenu'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 import { useNow } from '../tasks/countdown'
+import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { groupIntoSections } from '../tasks/sections'
+
+const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
+
+function formatSavedAt(savedAt) {
+  return TIME.format(new Date(savedAt))
+}
 
 /**
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
@@ -19,30 +26,45 @@ import { groupIntoSections } from '../tasks/sections'
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
  *     student's notes and the "deadline changed" notice (US 3.3.3, AB#418)
  *   study assistant chat, bottom corner (US 5.3.1, AB#43)
+ *
+ * Loading (US 4.1.2, AB#20, docs/performance/dashboard_load.md): one request, GET /api/dashboard,
+ * for the list and the counts. The last list this tab saw is shown at once while it loads.
  */
+// The first state: the tasks this tab saw last time, if any, so they appear at once (US 4.1.2).
+function initialState(token) {
+  const cached = readDashboardCache(token)
+  if (!cached) return { status: 'loading', tasks: [], summary: null, savedAt: null, refreshing: false, error: '' }
+  return { status: 'ready', tasks: cached.tasks, summary: cached.summary, savedAt: cached.savedAt, refreshing: true, error: '' }
+}
+
 export default function DashboardPage({ token }) {
   const navigate = useNavigate()
-  const [state, setState] = useState({ status: 'loading', tasks: [], summary: null, error: '' })
+  const [state, setState] = useState(() => initialState(token))
 
   const signOut = useCallback(async () => {
     clearChatHistory() // the conversation belongs to this login session (US 5.3.1)
+    clearDashboardCache() // and so do the saved tasks (US 4.1.2)
     await supabase.auth.signOut()
     navigate('/login', { replace: true })
   }, [navigate])
 
+  // One request for the list and the widget counts (US 4.1.2). While tasks are on screen (saved from
+  // last time, or Retry after a failed refresh) they stay there and the fresh list replaces them.
   const load = useCallback(async () => {
-    setState((s) => ({ ...s, status: 'loading', error: '' }))
+    setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      // The list is required. The summary is extra: if it fails the widgets show a dash and
-      // the list still works (a 401 on the summary also fails the list, which signs out below).
-      const [tasks, summary] = await Promise.all([fetchTasks(token), fetchSummary(token).catch(() => null)])
-      setState({ status: 'ready', tasks, summary, error: '' })
+      const { tasks, summary } = await fetchDashboard(token)
+      setState({ status: 'ready', tasks, summary, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
         return
       }
-      setState({ status: 'error', tasks: [], summary: null, error: err.message })
+      setState((s) =>
+        s.status === 'ready'
+          ? { ...s, refreshing: false, error: err.message } // keep showing the saved tasks
+          : { status: 'error', tasks: [], summary: null, savedAt: null, refreshing: false, error: err.message },
+      )
     }
   }, [token, signOut])
 
@@ -65,6 +87,21 @@ export default function DashboardPage({ token }) {
       throw err
     }
   }, [token, signOut])
+
+  // Whatever is on screen is saved for the next visit, with the time it came from the server
+  // (a saved note included).
+  useEffect(() => {
+    if (state.status === 'ready' && state.savedAt !== null) {
+      writeDashboardCache(token, { tasks: state.tasks, summary: state.summary, savedAt: state.savedAt })
+    }
+  }, [token, state.status, state.tasks, state.summary, state.savedAt])
+
+  // US 4.1.2 (AB#20): the moment the student first sees their tasks, for measuring the load time
+  // (docs/performance/dashboard_load.md). Read it with performance.getEntriesByName('dashboard-ready').
+  const ready = state.status === 'ready'
+  useEffect(() => {
+    if (ready && performance.getEntriesByName('dashboard-ready').length === 0) performance.mark('dashboard-ready')
+  }, [ready])
 
   // The shared clock of the countdowns (US 4.2.3): sections, badges and timers move together, and a
   // task that passes its deadline while the page is open moves to Overdue without a reload.
@@ -95,6 +132,19 @@ export default function DashboardPage({ token }) {
         {state.status === 'error' && (
           <div className="status error" role="alert">
             <p>{state.error}</p>
+            <button type="button" onClick={load}>Retry</button>
+          </div>
+        )}
+
+        {state.status === 'ready' && state.refreshing && (
+          <p className="status refreshing" role="status" aria-live="polite">Updating your tasks…</p>
+        )}
+
+        {state.status === 'ready' && state.error && (
+          <div className="status error" role="alert">
+            <p>
+              {state.error} Showing your tasks from {formatSavedAt(state.savedAt)}.
+            </p>
             <button type="button" onClick={load}>Retry</button>
           </div>
         )}

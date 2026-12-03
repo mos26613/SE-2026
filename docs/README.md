@@ -10,5 +10,6 @@
 | [ui/appeal.md](ui/appeal.md) | Appeal page: grader comments and my answer, review and confirm before sending (US 5.4.1) |
 | [ui/chat.md](ui/chat.md) | Study assistant chat: what it answers, refusals, prompt injection, own data only (US 5.3.4) |
 | [performance/indexing.md](performance/indexing.md) | Database indexes and query-plan benchmark |
+| [performance/dashboard_load.md](performance/dashboard_load.md) | Dashboard load time under 3 s: measurements before and after, the size budget (US 4.1.2) |
 
 Keep these documents up to date as the project evolves. A change that affects requirements or architecture should update the relevant document in the same pull request.

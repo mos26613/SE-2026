@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
 from . import ai_filter, export, log_privacy, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
@@ -32,7 +33,7 @@ from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
 from .routers import chat as chat_router
-from .summary import TaskSummary, summarize
+from .summary import DashboardData, TaskSummary, summarize
 
 logging.basicConfig(level=logging.INFO)
 # Emails, Authorization headers, tokens and ID numbers are masked in every log line (US 1.3.4).
@@ -71,7 +72,15 @@ app.add_middleware(
     expose_headers=[
         "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
     ],
+    # The browser asks first (a preflight) before every API call that sends the login token. It may keep
+    # the answer this long, so a dashboard opened again within 2 hours skips that round trip (US 4.1.2).
+    # 7200 s is Chrome's own upper limit.
+    max_age=7200,
 )
+
+# Compress the bigger answers (US 4.1.2): 200 tasks are about 90 KB of JSON, a few KB gzipped, which
+# matters on a slow phone connection. Only when the client accepts gzip; small answers stay as they are.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.include_router(auth_router.router)
 app.include_router(chat_router.router)
@@ -297,6 +306,24 @@ def export_tasks(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
     )
+
+
+@app.get("/api/dashboard", response_model=DashboardData, tags=["tasks"])
+def dashboard(
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Called by the dashboard when it opens (US 4.1.2): the task list and the widget counts together.
+
+    One request and one database query, instead of GET /api/tasks plus GET /api/tasks/summary, which
+    read the same tasks twice. The two endpoints stay for the other clients.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for the dashboard failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    return DashboardData(tasks=tasks, summary=summarize(tasks))
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])
