@@ -187,3 +187,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Bulk export (US 3.4.2) */
 .export-menu { display: inline-flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
 .export-error { color: #c62828; font-size: 0.85rem; }
+
+/* Live countdown (US 4.2.3) */
+.countdown { font-variant-numeric: tabular-nums; font-weight: 600; }
+.countdown-overdue { color: #c62828; }

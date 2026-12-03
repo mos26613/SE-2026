@@ -86,6 +86,15 @@ Each card gets a coloured left border and a badge with text (colour is never the
 - Tasks marked done are never highlighted.
 - The rules are in `frontend/src/tasks/urgency.js`, tested in `src/test/urgency.test.jsx` (including the exact 24-hour and 72-hour boundaries). The dashboard reads the clock once per render, so the sections and the badges always agree.
 
+## Live countdown (US 4.2.3, AB#25)
+
+Every open task with a deadline shows the time left next to its date, updated live: `3d 4h left`, `5h 12m left`, `45m 09s left` (seconds only in the last hour), `Due now`, `Overdue by 2h 5m` (in red).
+
+- **Correct across time zones and DST:** the time left is the difference between two exact moments (the deadline with its offset, and `Date.now()`), so it is the same in any browser time zone and is not shifted when the clocks change before the deadline.
+- **One shared clock:** all timers subscribe to one interval (`frontend/src/tasks/countdown.js`). It ticks every second while any timer is in its last hour, otherwise every 30 seconds, and stops when no timer is on the screen.
+- **Sections and badges follow the same clock.** The dashboard reads the time from the shared clock (`useNow()`, every 30 s), so a task that passes its deadline while the page is open moves to Overdue and gets the red badge without a reload. Each subscriber is woken at its own pace: the dashboard every 30 s, a timer in its last hour every second.
+- The component is `CountdownTimer` (`frontend/src/components/CountdownTimer.jsx`), reusable anywhere with `<CountdownTimer dueDate={...} />`. Tests: `src/test/countdown.test.jsx` (edge cases: past due, under one hour, other time zones, a DST change).
+
 ## Decisions
 
 - **The backend is the only data source.** The dashboard sends the Supabase session token to `GET /api/tasks`; it never queries tables directly. The same rules (validation, AI filter, RLS) apply to every client.

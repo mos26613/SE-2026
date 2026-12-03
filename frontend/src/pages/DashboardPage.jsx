@@ -6,6 +6,7 @@ import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import ExportMenu from '../components/ExportMenu'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
+import { useNow } from '../tasks/countdown'
 import { groupIntoSections } from '../tasks/sections'
 
 /**
@@ -48,8 +49,10 @@ export default function DashboardPage({ token }) {
     load()
   }, [load])
 
-  // One clock for the whole render, so the sections and the badges always agree.
-  const now = new Date()
+  // The shared clock of the countdowns (US 4.2.3): sections, badges and timers move together, and a
+  // task that passes its deadline while the page is open moves to Overdue without a reload.
+  // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
+  const now = new Date(useNow())
   const courseCount = new Set(state.tasks.map((t) => t.course_name ?? '')).size
 
   return (
