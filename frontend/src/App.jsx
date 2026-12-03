@@ -9,6 +9,7 @@ import ResetPasswordPage from './pages/ResetPasswordPage'
 
 // Loaded when first opened, so the dashboard's own bundle stays small.
 const AppealPage = lazy(() => import('./pages/AppealPage'))
+const CalendarPage = lazy(() => import('./pages/CalendarPage'))
 
 function useSession() {
   const [session, setSession] = useState(undefined) // undefined = still checking
@@ -41,6 +42,19 @@ export default function App() {
           session ? (
             <Suspense fallback={null}>
               <AppealPage token={session.access_token} />
+            </Suspense>
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
+      {/* Semester calendar (US 4.3.3, AB#29) */}
+      <Route
+        path="/calendar"
+        element={
+          session ? (
+            <Suspense fallback={null}>
+              <CalendarPage token={session.access_token} />
             </Suspense>
           ) : (
             <Navigate to="/login" replace />

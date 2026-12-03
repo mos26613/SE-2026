@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import ai_filter, log_privacy
+from . import ai_filter, log_privacy, sync_worker
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored
 from .config import Settings, get_settings
@@ -154,6 +154,11 @@ def health_db(settings: Settings = Depends(get_settings)):
     return {"status": result.status}
 
 
+def _sync_message(count: int) -> str:
+    """The success message the extension shows after a sync (US 3.1.1)."""
+    return f"Synced {count} task" + ("" if count == 1 else "s")
+
+
 @app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"], dependencies=[Depends(limit_per_student)])
 def sync_tasks(
     body: SyncRequest,
@@ -178,7 +183,8 @@ def sync_tasks(
         log.exception("Reading saved tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read saved tasks from the database")
 
-    ai_results = ai_filter.classify_tasks(unique, settings)
+    # Gemini runs in concurrent batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
+    ai_results = sync_worker.classify_in_batches(unique, settings)
     rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
 
     # Which tasks are new, which changed on Moodle, and which came back identical (US 3.3.1).
@@ -208,6 +214,7 @@ def sync_tasks(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
 
     return SyncResponse(
+        message=_sync_message(len(body.tasks)),
         received=len(body.tasks),
         created=len(diff.new),
         updated=len(diff.modified),
