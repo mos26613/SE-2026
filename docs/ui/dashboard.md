@@ -92,6 +92,7 @@ Every open task with a deadline shows the time left next to its date, updated li
 
 - **Correct across time zones and DST:** the time left is the difference between two exact moments (the deadline with its offset, and `Date.now()`), so it is the same in any browser time zone and is not shifted when the clocks change before the deadline.
 - **One shared clock:** all timers subscribe to one interval (`frontend/src/tasks/countdown.js`). It ticks every second while any timer is in its last hour, otherwise every 30 seconds, and stops when no timer is on the screen.
+- **Sections and badges follow the same clock.** The dashboard reads the time from the shared clock (`useNow()`, every 30 s), so a task that passes its deadline while the page is open moves to Overdue and gets the red badge without a reload. Each subscriber is woken at its own pace: the dashboard every 30 s, a timer in its last hour every second.
 - The component is `CountdownTimer` (`frontend/src/components/CountdownTimer.jsx`), reusable anywhere with `<CountdownTimer dueDate={...} />`. Tests: `src/test/countdown.test.jsx` (edge cases: past due, under one hour, other time zones, a DST change).
 
 ## Decisions

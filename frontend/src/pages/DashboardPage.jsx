@@ -3,15 +3,17 @@ import { Link, useNavigate } from 'react-router-dom'
 import { fetchSummary, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
+import ExportMenu from '../components/ExportMenu'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
+import { useNow } from '../tasks/countdown'
 import { groupIntoSections } from '../tasks/sections'
 
 /**
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, sign out)
+ *   header (title, links, export upcoming deadlines (US 3.4.2, AB#434), sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js)
@@ -47,8 +49,10 @@ export default function DashboardPage({ token }) {
     load()
   }, [load])
 
-  // One clock for the whole render, so the sections and the badges always agree.
-  const now = new Date()
+  // The shared clock of the countdowns (US 4.2.3): sections, badges and timers move together, and a
+  // task that passes its deadline while the page is open moves to Overdue without a reload.
+  // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
+  const now = new Date(useNow())
   const courseCount = new Set(state.tasks.map((t) => t.course_name ?? '')).size
 
   return (
@@ -59,6 +63,7 @@ export default function DashboardPage({ token }) {
           <Link to="/calendar">Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
           <Link to="/redact">Hide personal information</Link>
+          <ExportMenu token={token} onUnauthorized={signOut} />
           <button type="button" className="link-button" onClick={signOut}>Sign out</button>
         </nav>
       </header>

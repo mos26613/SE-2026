@@ -20,12 +20,12 @@ Staying in scope and resisting misuse (US 5.3.4, AB#46):
 - task 161: the functions only reach the logged-in student's tasks (see chat_tools.py).
 """
 import logging
-import time
 from datetime import datetime
 from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from . import ai_gateway
 from .config import Settings
 from .chat_guard import looks_like_injection, refusal_for
 from .chat_tools import FUNCTION_DECLARATIONS, TaskTools
@@ -74,8 +74,8 @@ def system_prompt(now: datetime | None = None) -> str:
     return f"{SYSTEM_PROMPT}\nToday is {now:%A, %d %B %Y}, and the time is {now:%H:%M} (Israel time)."
 
 MAX_TOOL_ROUNDS = 3  # function-call rounds per question; then Gemini must answer with what it has
-RETRY_DELAY_SECONDS = 2.0
-_TRANSIENT_MARKERS = ("500", "503", "504", "DEADLINE_EXCEEDED", "UNAVAILABLE", "INTERNAL")
+# How long to wait before the gateway's one retry when Google is busy (tests set it to 0).
+RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
 
 
 class ChatMessage(BaseModel):
@@ -135,10 +135,6 @@ def _was_cut_short(response) -> bool:
     return reason is not None and "MAX_TOKENS" in str(reason)
 
 
-def _is_transient(error: Exception) -> bool:
-    return any(marker in str(error) for marker in _TRANSIENT_MARKERS)
-
-
 def answer(
     messages: list[ChatMessage],
     settings: Settings,
@@ -158,13 +154,9 @@ def answer(
         raise AssistantUnavailable("The assistant is not available right now.")
 
     try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(
-            api_key=settings.gemini_api_key,
-            http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)),
-        )
+        # All Gemini calls go through the AI Gateway (US 5.1.1). One client for all the rounds.
+        types = ai_gateway.types()
+        client = ai_gateway.client(settings)
         contents = [
             types.Content(role="user" if m.role == "user" else "model", parts=[types.Part(text=m.content)])
             for m in messages
@@ -186,18 +178,9 @@ def answer(
             return cfg
 
         def call(allow_tools: bool):
-            try:
-                return client.models.generate_content(
-                    model=settings.gemini_model, contents=contents, config=config(allow_tools)
-                )
-            except Exception as e:
-                if not _is_transient(e):
-                    raise
-                log.info("Gemini busy (%s), retrying once in %.0fs", str(e)[:60], RETRY_DELAY_SECONDS)
-                time.sleep(RETRY_DELAY_SECONDS)
-                return client.models.generate_content(
-                    model=settings.gemini_model, contents=contents, config=config(allow_tools)
-                )
+            return ai_gateway.generate(
+                client, settings, contents, config(allow_tools), purpose="chat", retry_delay=RETRY_DELAY_SECONDS
+            )
 
         for round_number in range(MAX_TOOL_ROUNDS + 1):
             response = call(allow_tools=round_number < MAX_TOOL_ROUNDS)

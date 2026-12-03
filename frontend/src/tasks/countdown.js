@@ -55,13 +55,13 @@ export function tickFor(left) {
 
 // --- the shared clock ----------------------------------------------------------------------
 
-const listeners = new Map() // listener -> the interval it needs (ms)
+const listeners = new Map() // listener -> { every: the interval it needs (ms), last: when it last ran }
 let timer = null
 let timerEvery = null
 let now = Date.now()
 
 function restart() {
-  const needed = listeners.size ? Math.min(...listeners.values()) : null
+  const needed = listeners.size ? Math.min(...[...listeners.values()].map((l) => l.every)) : null
   if (needed === timerEvery) return
   if (timer) clearInterval(timer)
   timer = null
@@ -69,15 +69,22 @@ function restart() {
   if (needed) {
     timer = setInterval(() => {
       now = Date.now()
-      listeners.forEach((_, listener) => listener())
+      // Each subscriber is woken at its own pace: a timer in its last hour every second, the
+      // dashboard's sections and badges every 30 s, even while the clock ticks every second.
+      listeners.forEach((entry, listener) => {
+        if (now - entry.last >= entry.every - 50) {
+          entry.last = now
+          listener()
+        }
+      })
     }, needed)
   }
 }
 
 /** Subscribe to the shared clock; returns the unsubscribe function. Exported for the tests. */
 export function subscribeClock(listener, every = 30 * SECOND) {
-  listeners.set(listener, every)
   now = Date.now()
+  listeners.set(listener, { every, last: now })
   restart()
   return () => {
     listeners.delete(listener)
