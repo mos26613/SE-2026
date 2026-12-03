@@ -15,20 +15,22 @@ Goal: the database handles **500 concurrent students** at peak times (the night 
 
 - The backend **never opens a Postgres connection itself**. Every query goes over HTTPS to PostgREST, which keeps a small, fixed pool of database connections and queues requests when all of them are busy. 500 students therefore do not mean 500 database connections: they mean 500 HTTP requests sharing PostgREST's pool.
 - While the pool is busy, a request waits. If it waits too long, PostgREST answers `PGRST003` ("timed out acquiring connection"); `RetryingStore` (`backend/app/db_retry.py`, US 3.2.3) retries it with backoff, and the request fails with a clear 502 only after the retries.
-- Direct Postgres connections (migrations, `psql`, analytics tools, any future worker that uses a Postgres driver) **must go through the pooler** in transaction mode, never straight to port 5432.
+- **The backend does not go through the pooler.** It never connects to Postgres on 5432 or 6543; `supabase-py` talks HTTPS to PostgREST. `DATABASE_URL` in `.env.example` is only for external tools (`psql`, `docs/performance/connections.sql`, analytics tools), and those **must use the pooler** in transaction mode, never port 5432 directly.
 
 ## Pooler configuration (task AB#222)
 
-Supabase runs the pooler (Supavisor, PgBouncer-compatible) in front of Postgres. In the dashboard: **Project Settings → Database → Connection pooling**.
+Supabase's pooler is **Supavisor** (it replaced PgBouncer; it speaks the same protocol and has the same modes). It is **on by default**: there is nothing to switch on. Dashboard: **Project Settings → Database → Connection pooling**.
+
+**Verified on 3 Dec 2026 (Elkana, Supabase dashboard):** the Transaction pooler is active on port **6543** (Shared pooler, `aws-0-ap-southeast-1.pooler.supabase.com`). This meets the acceptance criterion "pooler configured in Transaction Mode".
 
 | Setting | Value | Why |
 |---|---|---|
-| Pool mode | **Transaction** | A server connection is held only for one transaction, then returned. Thousands of short client connections share a few dozen server connections. Session mode would hold one server connection per client for its whole session |
+| Pool mode | **Transaction** (port 6543) | A server connection is held only for one transaction, then returned. Thousands of short client connections share a few dozen server connections. Session mode (port 5432 on the pooler) holds one server connection per client for its whole session |
 | Pool size | default for the compute size (Micro: 15) | Leaves room for PostgREST, Auth, Realtime and the dashboard within Postgres's `max_connections` (Micro: 60). Raise only together with the compute size |
 | Max client connections | default (Micro: 200) | Clients beyond the pool size wait in the pooler's queue instead of failing |
-| Connection string | port **6543** (transaction mode) | `postgresql://postgres.<project>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres` |
+| Connection string | port **6543** | `postgresql://postgres.<project-ref>:<password>@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres` |
 
-Use the transaction-mode string in `.env` as `DATABASE_URL` for any tool that connects directly (see `.env.example`). Prepared statements are not kept between transactions in this mode: disable them in the client (e.g. `prepare_threshold=None` for psycopg 3, `statement_cache_size=0` for asyncpg).
+Use the transaction-mode string as `DATABASE_URL` only for external tools that connect directly (see `.env.example`). Prepared statements are not kept between transactions in this mode: disable them in the client (e.g. `prepare_threshold=None` for psycopg 3, `statement_cache_size=0` for asyncpg).
 
 ## Sizing for 500 concurrent students (task AB#223)
 
@@ -51,8 +53,18 @@ Use the transaction-mode string in `.env` as `DATABASE_URL` for any tool that co
 2. **Connections at peak:** run the load test below, and meanwhile run `docs/performance/connections.sql` in the SQL editor. The number of active connections must stay below the pool size plus Supabase's own services, and never reach `max_connections`.
 3. **No dropped queries:** the load test must finish with 0 % failures (no 502 / 5xx).
 
+**Before running, read this:**
+
+- **Run the backend with `GEMINI_API_KEY` empty.** Every sync calls Gemini when a key is set, and 500 simulated students would use up the free daily quota in minutes. The sync part of the test is off by default; turn it on with `LOAD_TEST_SYNC=1` only against a backend without a key. The script refuses to start the sync part if `GEMINI_API_KEY` is set in its own environment.
+- **Sign-in happens once.** Supabase limits Auth requests per IP, so 500 separate sign-ins would end in 429 before the database is tested. The script signs in once at the start (or takes a token from `LOAD_TEST_TOKEN`) and every simulated student reuses it.
+- Turn off the API's rate limit for the run (`RATE_LIMIT_ENABLED=false`).
+
 ```
 pip install locust
-# same environment variables as backend/loadtests/locustfile.py
-locust -f backend/loadtests/peak_load.py --host http://localhost:8000 --headless -u 500 -r 50 -t 3m
+# SUPABASE_URL, SUPABASE_KEY (anon), LOAD_TEST_EMAIL, LOAD_TEST_PASSWORD in the environment
+locust -f backend/loadtests/peak_load.py --host http://localhost:8000 --headless -u 500 -r 50 -t 3m --csv peak
 ```
+
+Attach the summary to the Story (requests per second, p95 latency, failure %), from `peak_stats.csv` or the table locust prints at the end.
+
+**Status:** the load test has not been run yet against the real project (task AB#224 stays Active until its results are attached).
