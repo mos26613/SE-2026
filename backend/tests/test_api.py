@@ -64,7 +64,7 @@ def test_sync_then_list_full_flow(client, monkeypatch):
 
     r = client.post("/api/tasks/sync", json={"tasks": TASKS})
     assert r.status_code == 200
-    assert r.json() == {"received": 3, "created": 3, "updated": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True}
+    assert r.json() == {"message": "Synced 3 tasks", "received": 3, "created": 3, "updated": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True}
 
     tasks = client.get("/api/tasks").json()
     # The forum post was filtered out, the rest come back soonest deadline first.
@@ -131,6 +131,30 @@ def test_invalid_task_is_rejected(client):
 
     r = client.post("/api/tasks/sync", json={"tasks": [{"moodle_id": "1", "title": "x", "due_date": "next week"}]})
     assert r.status_code == 422
+
+
+def test_malformed_json_body_is_rejected_with_422(client):
+    """US 3.1.1: a body that is not valid JSON, or not the expected structure, gets 422."""
+    r = client.post("/api/tasks/sync", content=b"{not json", headers={"Content-Type": "application/json"})
+    assert r.status_code == 422
+
+    r = client.post("/api/tasks/sync", json={"tasks": "not a list"})
+    assert r.status_code == 422
+
+    r = client.post("/api/tasks/sync", json=[{"moodle_id": "1", "title": "x"}])  # list without the "tasks" key
+    assert r.status_code == 422
+
+
+def test_sync_returns_success_message_and_task_count(client, monkeypatch):
+    """US 3.1.1: 200 with a success message and the number of tasks received."""
+    monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
+    r = client.post("/api/tasks/sync", json={"tasks": TASKS[:2]})
+    assert r.status_code == 200
+    assert r.json()["message"] == "Synced 2 tasks"
+    assert r.json()["received"] == 2
+
+    r = client.post("/api/tasks/sync", json={"tasks": TASKS[:1]})
+    assert r.json()["message"] == "Synced 1 task"
 
 
 def test_too_many_tasks_is_rejected(client):
@@ -379,6 +403,7 @@ def test_sync_empty_batch_and_store_failure(client, monkeypatch):
     empty_resp = client.post("/api/tasks/sync", json={"tasks": []})
     assert empty_resp.status_code == 200
     assert empty_resp.json() == {
+        "message": "Synced 0 tasks",
         "received": 0,
         "created": 0,
         "updated": 0,
