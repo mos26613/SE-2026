@@ -69,7 +69,7 @@ def classify_in_batches(tasks: list[TaskIn], settings: Settings) -> dict[str, AI
     pool = _executor(settings.ai_batch_workers)
     futures = [pool.submit(_classify_batch, group, settings) for group in groups]
     # Gemini's own timeout plus the gateway's one retry, plus room for the queue.
-    deadline = settings.gemini_timeout_seconds * 2 + 5
+    deadline = settings.gemini_timeout_seconds * 2 + 1
     results: dict[str, AIResult] = {}
     failed = 0
     for number, future in enumerate(futures, start=1):

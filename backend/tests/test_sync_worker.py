@@ -80,7 +80,7 @@ def test_a_batch_that_hangs_is_given_up_on(monkeypatch):
 
     def hangs_on_first(batch, s):
         if batch[0].moodle_id == "0":
-            release.wait(5)
+            release.wait(10)
             return {}
         return verdicts(batch)
 
