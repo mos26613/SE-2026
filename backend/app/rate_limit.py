@@ -37,6 +37,7 @@ MAX_TRACKED_KEYS = 10_000  # when exceeded, counters with no recent requests are
 # Add the next endpoint here (e.g. the chat) to protect it the same way.
 RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/tasks/sync"): "sync_rate_limit_per_minute",
+    ("GET", "/api/chat/quick"): "quick_question_rate_limit_per_minute",  # US 5.3.5 (AB#572)
 }
 
 
