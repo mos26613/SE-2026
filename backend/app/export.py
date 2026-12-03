@@ -9,7 +9,10 @@ filtered out by the AI, not done) as one file:
 - CSV: one row per task, UTF-8 with a BOM so Excel shows Hebrew correctly.
 
 Both formats are produced by generators that yield the file piece by piece, and the endpoint
-streams them (StreamingResponse), so a large schedule is never built as one big string in memory.
+streams them (StreamingResponse), so the file is never built as one big string in memory. The task
+list itself is still read in one query (store.list_tasks), as for the dashboard; at our size (at most
+a few hundred tasks per student) that is a few hundred KB. Reading the database page by page would
+be the next step if a student ever had tens of thousands of tasks.
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ import csv
 import io
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from .models import TaskOut
 
@@ -24,6 +28,9 @@ PRODID = "-//MASHAB//Smart Student Task Hub//EN"
 UID_DOMAIN = "task-hub.se-2026"
 CSV_COLUMNS = ["title", "course", "due_date", "category", "priority", "summary", "moodle_url", "moodle_id"]
 EVENT_LENGTH = timedelta(minutes=30)  # calendars need an end; the deadline is the start
+# CSV dates are written in Israel time, so Excel shows the same hour as Moodle (ICS uses UTC, which
+# calendar apps convert to the viewer's time zone by themselves).
+LOCAL_TIMEZONE = ZoneInfo("Asia/Jerusalem")
 
 
 def upcoming(tasks: Iterable[TaskOut], now: datetime | None = None) -> Iterator[TaskOut]:
@@ -114,6 +121,15 @@ def _csv_safe(value: object) -> str:
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
+def _csv_time(value: datetime | None) -> str:
+    """The deadline in Israel time, e.g. 2026-12-05T23:59:00+02:00."""
+    if value is None:
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(LOCAL_TIMEZONE).isoformat()
+
+
 def csv_rows(tasks: Iterable[TaskOut]) -> Iterator[str]:
     """The CSV file, one row at a time (the first piece starts with a UTF-8 BOM for Excel)."""
     buffer = io.StringIO()
@@ -132,7 +148,7 @@ def csv_rows(tasks: Iterable[TaskOut]) -> Iterator[str]:
             [
                 _csv_safe(task.title),
                 _csv_safe(task.course_name),
-                task.due_date.isoformat() if task.due_date else "",
+                _csv_time(task.due_date),
                 _csv_safe(task.ai_category),
                 task.ai_priority if task.ai_priority is not None else "",
                 _csv_safe(task.ai_summary),

@@ -23,6 +23,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/main.py` | The endpoints |
 | `app/models.py` | Request/response shapes. Bad data is rejected automatically (422). Dates without a time zone are treated as Israel time |
 | `app/anonymizer.py` | Removes personal data (Israeli ID numbers so far) before anything is sent to Gemini, and puts it back in Gemini's answer. See "Anonymization" below |
+| `app/sync_worker.py` | Runs the AI step of a sync in batches of 25 on a shared pool of 4 worker threads (US 3.3.4, AB#423): faster for big syncs, and one failed batch loses only its own AI fields. See `docs/performance/sync_workers.md` |
 | `app/ai_filter.py` | The Gemini step. Anonymizes the prompt first. Never blocks saving: if Gemini is missing, busy or fails, tasks are saved without AI fields (one automatic retry on 5xx) |
 | `app/db.py` | Saving and reading. `SupabaseStore` for the real database, `MemoryStore` for dev mode and tests. The only file to change if the table's columns differ |
 | `app/db_retry.py` | Retries database calls that fail for a passing reason (network drop, timeout, Supabase busy), with exponential backoff. See "Timeouts and retries" below |
@@ -49,7 +50,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | POST | `/api/auth/refresh` | Same clients (US 1.1.2, AB#188) | `{"refresh_token"}` from the last `/login` or `/refresh` answer. Returns a new pair in the same shape. A refresh token works once: always keep the new one. 401 when the token is unknown, already used, or revoked (for example by a password reset): sign in again |
 | GET | `/api/tasks` | Dashboard | The student's tasks, soonest deadline first. `?include_filtered=true` also returns items Gemini marked as not relevant |
 | GET | `/api/tasks/summary` | Dashboard widgets | `{overdue, due_today, due_this_week, as_of}` for open, relevant tasks. Windows run from the moment of the request: overdue = the deadline has passed; due today = within the next 24 hours (the dashboard shows this card as "Next 24 hours"); due this week = within the next 7 days (the 24-hour ones included). Tasks without a due date are not counted. Counted from the same tasks as `GET /api/tasks`, so the numbers match the list |
-| GET | `/api/tasks/export` | Dashboard header (US 3.4.2, AB#434) | `?format=ics` (default) or `?format=csv`. All upcoming deadlines (deadline still ahead, not done, not filtered out) as a file download (`Content-Disposition: attachment`). ICS: one event per task at the deadline with a reminder a day before and a stable `UID`, so importing again updates instead of duplicating; opens in Google Calendar, Outlook and Apple Calendar. CSV: UTF-8 with a BOM for Excel, formula-like cells neutralized. Streamed in ~64 KB chunks (`app/export.py`), so a large schedule never builds up in memory |
+| GET | `/api/tasks/export` | Dashboard header (US 3.4.2, AB#434) | `?format=ics` (default) or `?format=csv`. All upcoming deadlines (deadline still ahead, not done, not filtered out) as a file download (`Content-Disposition: attachment`). ICS: one event per task at the deadline with a reminder a day before and a stable `UID`, so importing again updates instead of duplicating; opens in Google Calendar, Outlook and Apple Calendar. CSV: UTF-8 with a BOM for Excel, deadlines in Israel time, formula-like cells neutralized. The file is streamed in ~64 KB chunks (`app/export.py`); the task list itself is read in one query, like the dashboard, which is fine at our size |
 | POST | `/api/chat` | Dashboard chat window (US 5.3.1, AB#43) | `{"messages": [{"role": "user" \| "assistant", "content"}]}`: the recent conversation (1 to 20 messages, each up to 2,000 characters, the student's question last). Returns `{"reply"}` from Gemini, in Markdown (math as LaTeX). For questions about the student's tasks, Gemini calls `get_tasks` / `get_deadlines` (`app/chat_tools.py`, US 5.3.2, AB#44); the backend runs them on the student's own tasks (the same store and RLS as `GET /api/tasks`, filtered-out items excluded) and sends the results back, up to 3 rounds per question. Nothing is stored: the dashboard keeps the conversation for the browser tab's session and sends it each time. Scope and misuse (US 5.3.4, AB#46, see `docs/ui/chat.md`): only the last 10 messages go to Gemini, answers are capped at 2,048 tokens, off-topic questions get a one-sentence refusal, and an obvious prompt-injection attempt gets a fixed refusal without calling Gemini. 503 with a message for the student when there is no Gemini key or Gemini fails (after one retry when it is busy); 422 for invalid input |
 | POST | `/api/appeals/analyze` | Appeal page (US 5.4.1, AB#47) | `{"course", "assignment", "grader_comments", "my_answer", "confirmed": true}` (up to 200 / 300 / 4,000 / 8,000 characters, all required). The texts arrive already marked by the student, with hidden parts as `[הוסתר]`. `confirmed` must be the JSON value `true`: the dashboard sends it only after the student reviewed exactly this text and ticked the confirmation box. Returns `{"analysis"}`: possible grounds for an appeal, weak points and a recommendation, from Gemini. Nothing is stored. 422 for missing, too long or unconfirmed input; 503 with a message for the student when Gemini is unavailable |
 | POST | `/api/appeals/letter` | Appeal page (US 5.4.2, AB#48) | The same body as `/api/appeals/analyze`, plus an optional `"analysis"` (up to 8,000 characters, the text that endpoint returned). Returns `{"letter", "blanks"}`: a formal Hebrew appeal letter. Gemini writes only the opening, the arguments and the request (JSON); the backend adds the fixed header, greeting and closing, and the blanks `[שם המרצה]`, `[תאריך]`, `[שם הסטודנט]`, `[מספר זהות]`, which the dashboard fills in the browser, so these details are never sent. Nothing is stored. 422 / 503 as for `/api/appeals/analyze` |
@@ -161,6 +162,25 @@ The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend
 - `courses`: `user_id`, `moodle_course_id`, `name`, unique on `(user_id, moodle_course_id)`. The backend creates or renames a course when a task arrives with a `moodle_course_id`.
 - `users`: one row per student, created automatically on sign-up by the `on_auth_user_created` trigger (`tasks.user_id` references it).
 - Row-level security on all three, and `grant ... to authenticated` so the Data API can reach them (the project doesn't expose new tables automatically). How RLS is set up and tested: [docs/security/rls.md](../docs/security/rls.md).
+
+## Maintenance backup script (US 3.4.4)
+
+`scripts/export_tasks.py` copies the whole `tasks` table to a CSV file, for backups and quick checks. It is standalone: it does not start or import the API, and needs only Python and `httpx` (in `requirements.txt`). It reads from the **read replica**, so a backup does not load the primary database.
+
+1. In the repo's `.env` (or the shell), set `SUPABASE_READ_REPLICA_URL` (Supabase: Database, Replicas; leave it empty to use `SUPABASE_URL`) and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings, API keys). The service key reads every student's rows: keep it on your machine only.
+2. From `backend/`:
+
+   ```
+   python scripts/export_tasks.py                                   # -> backups/tasks-<UTC time>.csv
+   python scripts/export_tasks.py --out D:/backups                  # another folder
+   python scripts/export_tasks.py --user <user uuid> --since 2026-11-01
+   python scripts/export_tasks.py --help
+   ```
+
+- The file is UTF-8 with a BOM (opens in Excel with Hebrew), one row per task, all columns of the table.
+- Rows are read 1,000 at a time and written as they arrive. The file gets its final name only when the export is complete; a failed run leaves nothing behind.
+- If the database is unreachable or refuses the key, the script prints one line to stderr and exits with code 1 (code 2 for bad arguments or missing settings). It never prints the key.
+- `backups/` is for local use; do not commit backup files (they contain students' data).
 
 ## Not done yet
 

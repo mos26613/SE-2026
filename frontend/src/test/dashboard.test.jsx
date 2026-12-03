@@ -76,10 +76,10 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
-  it('AC1: shows tasks from all synced courses, in the order the API returns', async () => {
+  it('AC1: shows tasks from all synced courses, soonest deadline first', async () => {
     mockFetch({ status: 200, body: TASKS })
     renderDashboard()
-    const list = await screen.findByRole('list', { name: 'Tasks' })
+    const list = await screen.findByRole('region', { name: 'Tasks' })
     const cards = within(list).getAllByRole('article')
     expect(cards.map((c) => within(c).getByRole('heading').textContent)).toEqual(['Midterm exam', 'Homework 3', 'Lab report'])
     for (const course of ['Calculus', 'Algorithms', 'Physics']) {
@@ -93,7 +93,7 @@ describe('Dashboard', () => {
     renderDashboard()
     expect(await screen.findByRole('heading', { name: 'No tasks yet' })).toBeInTheDocument()
     expect(screen.getByText(/Open Moodle in Chrome with the extension/)).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Tasks' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Tasks' })).not.toBeInTheDocument()
   })
 
   it('shows an error with Retry when the server fails, and Retry reloads', async () => {

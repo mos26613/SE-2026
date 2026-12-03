@@ -89,6 +89,14 @@ def test_csv_has_a_header_and_one_row_per_task_and_opens_in_excel():
     assert rows[1][4] == "5"
 
 
+def test_csv_dates_are_in_israel_time():
+    """Excel shows the same hour as Moodle: 21:59 UTC is written as 23:59+02:00."""
+    due = datetime(2026, 12, 5, 21, 59, tzinfo=timezone.utc)
+    text = "".join(export.csv_rows([TaskOut(moodle_id="1", title="Homework", due_date=due)]))
+    row = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))[1]
+    assert row[2] == "2026-12-05T23:59:00+02:00"
+
+
 def test_csv_neutralizes_spreadsheet_formulas():
     text = "".join(export.csv_rows([task("1", 2, title="=HYPERLINK(\"http://evil\")")]))
     assert "'=HYPERLINK" in text

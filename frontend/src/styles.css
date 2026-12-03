@@ -53,6 +53,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .status.error { color: var(--danger); }
 .status.empty h2 { margin-top: 0; }
 
+.task-sections { display: grid; gap: 1.25rem; }
+.section-title { margin: 0 0 0.5rem; font-size: 1rem; color: var(--muted); }
+.section-count { font-weight: 400; }
 .task-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
 .task-card { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; padding: 1rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
 .task-card.done { opacity: 0.65; }
@@ -148,6 +151,30 @@ button:disabled { opacity: 0.6; cursor: default; }
 .letter-blanks label { display: grid; gap: 0.25rem; font-weight: 500; }
 .letter-blanks input { font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .appeal-letter textarea { font: inherit; line-height: 1.6; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); resize: vertical; width: 100%; box-sizing: border-box; }
+
+/* Semester calendar (US 4.3.3) */
+.calendar-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
+.calendar-nav { display: flex; align-items: center; gap: 0.5rem; }
+.calendar-title { margin: 0 0 0 0.5rem; font-size: 1.15rem; }
+.view-toggle button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.calendar-grid th { padding: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+.calendar-day { vertical-align: top; height: 6.5rem; padding: 0.3rem; border: 1px solid var(--border); background: var(--card); }
+.view-week .calendar-day { height: 16rem; }
+.calendar-day.other-month { opacity: 0.45; }
+.calendar-day.today .day-number { background: #1565c0; color: #fff; border-radius: 999px; padding: 0 0.4rem; }
+.calendar-day.busy { background: #fff4e5; box-shadow: inset 0 3px 0 #f9a825; }
+.day-number { font-size: 0.8rem; font-weight: 600; }
+.day-events { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; gap: 0.2rem; }
+.calendar-event { width: 100%; text-align: start; font-size: 0.75rem; padding: 0.15rem 0.3rem; border: 0; border-radius: 4px; background: #e3f2fd; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-event.done { opacity: 0.6; text-decoration: line-through; }
+.event-time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; z-index: 20; }
+.task-dialog { background: var(--card); border-radius: 10px; padding: 1.25rem; width: min(28rem, 92vw); }
+.task-dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 1rem; }
+.task-dialog dt { color: var(--muted); }
+.task-dialog dd { margin: 0; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 1rem; align-items: center; }
 
 /* Bulk export (US 3.4.2) */
 .export-menu { display: inline-flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
