@@ -8,7 +8,7 @@
 export const TIME_ZONE = 'Asia/Jerusalem'
 
 export const SECTIONS = [
-  { key: 'past', label: 'Overdue' }, // highlighted in red (US 4.2.4)
+  { key: 'past', label: 'Past deadline' },
   { key: 'today', label: 'Today' },
   { key: 'tomorrow', label: 'Tomorrow' },
   { key: 'week', label: 'This week' },

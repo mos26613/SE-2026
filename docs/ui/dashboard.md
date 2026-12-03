@@ -61,7 +61,7 @@ The list is sorted by deadline (soonest first, no deadline last) and split into 
 
 | Section | Tasks whose deadline is... |
 |---|---|
-| Overdue | already passed (heading in red, US 4.2.4) |
+| Past deadline | already passed |
 | Today | later today |
 | Tomorrow | on the next calendar day |
 | This week | 2 to 6 calendar days ahead |
@@ -70,21 +70,6 @@ The list is sorted by deadline (soonest first, no deadline last) and split into 
 
 - Days are calendar days in **Israel time**, wherever the browser is (Moodle deadlines are Israel time). A deadline at 00:30 on Friday is "Tomorrow" on Thursday, even for a browser set to UTC.
 - The rules are in `frontend/src/tasks/sections.js` and tested in `src/test/sections.test.js`. The backend already returns tasks soonest first (`GET /api/tasks`); the dashboard sorts again so the sections never depend on the order it received.
-
-## Urgent and overdue tasks (US 4.2.4, AB#26)
-
-Each card gets a coloured left border and a badge with text (colour is never the only sign):
-
-| Level | Time left until the deadline | Badge |
-|---|---|---|
-| Overdue | the deadline passed | red "Overdue", the card's background is red too |
-| Critical | under 24 hours | red "Due in under 24h" |
-| Soon | under 3 days (72 hours) | amber "Due in under 3 days" |
-| Normal | 3 days or more, or no deadline | none |
-
-- The thresholds count hours from now, like the summary widgets; the sections above count calendar days. A task due tomorrow at 09:00 can be in "Tomorrow" and still be "Due in under 24h".
-- Tasks marked done are never highlighted.
-- The rules are in `frontend/src/tasks/urgency.js`, tested in `src/test/urgency.test.jsx` (including the exact 24-hour and 72-hour boundaries). The dashboard reads the clock once per render, so the sections and the badges always agree.
 
 ## Decisions
 
