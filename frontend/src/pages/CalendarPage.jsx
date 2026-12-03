@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { fetchTasks } from '../api'
+import { supabase } from '../supabase'
+import { formatDeadline } from '../format'
+import {
+  addDays,
+  addMonths,
+  dayKey,
+  dayNumber,
+  eventsByDay,
+  monthTitle,
+  monthWeeks,
+  sameMonth,
+  weekDays,
+  weekTitle,
+} from '../calendar/grid'
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const BUSY_DAY = 3 // a day with this many deadlines or more is marked busy
+
+/**
+ * Semester calendar (User Story 4.3.3, AB#29): every deadline on a month or week calendar, so the
+ * student sees busy weeks in advance. Clicking a deadline opens its details.
+ * Layout and decisions: docs/ui/calendar.md.
+ */
+export default function CalendarPage({ token, initialDay }) {
+  const navigate = useNavigate()
+  const [state, setState] = useState({ status: 'loading', tasks: [], error: '' })
+  const [view, setView] = useState('month')
+  const [day, setDay] = useState(() => initialDay ?? dayKey(new Date()))
+  const [selected, setSelected] = useState(null)
+  const today = dayKey(new Date())
+
+  const load = useCallback(async () => {
+    setState({ status: 'loading', tasks: [], error: '' })
+    try {
+      setState({ status: 'ready', tasks: await fetchTasks(token), error: '' })
+    } catch (err) {
+      if (err.status === 401) {
+        await supabase.auth.signOut()
+        navigate('/login', { replace: true })
+        return
+      }
+      setState({ status: 'error', tasks: [], error: err.message })
+    }
+  }, [token, navigate])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  useEffect(() => {
+    if (!selected) return undefined
+    const close = (e) => e.key === 'Escape' && setSelected(null)
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [selected])
+
+  const events = eventsByDay(state.tasks)
+  const step = (direction) => setDay(view === 'month' ? addMonths(day, direction) : addDays(day, 7 * direction))
+  const rows = view === 'month' ? monthWeeks(day) : [weekDays(day)]
+
+  return (
+    <div className="calendar-page">
+      <header className="dashboard-header">
+        <h1>Semester calendar</h1>
+        <nav className="header-links">
+          <Link to="/">Back to my tasks</Link>
+        </nav>
+      </header>
+
+      <div className="calendar-toolbar">
+        <div className="calendar-nav">
+          <button type="button" onClick={() => step(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous week'}>‹</button>
+          <button type="button" onClick={() => setDay(today)}>Today</button>
+          <button type="button" onClick={() => step(1)} aria-label={view === 'month' ? 'Next month' : 'Next week'}>›</button>
+          <h2 className="calendar-title" aria-live="polite">{view === 'month' ? monthTitle(day) : weekTitle(day)}</h2>
+        </div>
+        <div className="view-toggle" role="group" aria-label="Calendar view">
+          <button type="button" aria-pressed={view === 'month'} onClick={() => setView('month')}>Month</button>
+          <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>Week</button>
+        </div>
+      </div>
+
+      {state.status === 'loading' && <p className="status" role="status">Loading your deadlines…</p>}
+      {state.status === 'error' && (
+        <div className="status error" role="alert">
+          <p>{state.error}</p>
+          <button type="button" onClick={load}>Retry</button>
+        </div>
+      )}
+
+      {state.status === 'ready' && (
+        <table className={`calendar-grid view-${view}`} aria-label={view === 'month' ? monthTitle(day) : weekTitle(day)}>
+          <thead>
+            <tr>{WEEKDAYS.map((w) => <th key={w} scope="col">{w}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map((week) => (
+              <tr key={week[0]}>
+                {week.map((key) => {
+                  const dayEvents = events[key] || []
+                  const classes = ['calendar-day']
+                  if (view === 'month' && !sameMonth(key, day)) classes.push('other-month')
+                  if (key === today) classes.push('today')
+                  if (dayEvents.length >= BUSY_DAY) classes.push('busy')
+                  return (
+                    <td key={key} className={classes.join(' ')} data-day={key}>
+                      <span className="day-number">{dayNumber(key)}</span>
+                      {dayEvents.length > 0 && (
+                        <ul className="day-events" aria-label={`${dayEvents.length} ${dayEvents.length === 1 ? 'deadline' : 'deadlines'} on ${key}`}>
+                          {dayEvents.map(({ task, time }) => (
+                            <li key={task.moodle_id}>
+                              <button
+                                type="button"
+                                className={`calendar-event${task.status === 'done' ? ' done' : ''}`}
+                                onClick={() => setSelected(task)}
+                                title={`${time} ${task.title}`}
+                              >
+                                <span className="event-time">{time}</span> <span dir="auto">{task.title}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {selected && (
+        <div className="dialog-backdrop" onClick={() => setSelected(null)}>
+          <div
+            className="task-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="task-dialog-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="task-dialog-title" dir="auto">{selected.title}</h2>
+            <dl>
+              <dt>Course</dt>
+              <dd dir="auto">{selected.course_name || 'No course'}</dd>
+              <dt>Deadline</dt>
+              <dd>{formatDeadline(selected.due_date)}</dd>
+              <dt>Status</dt>
+              <dd>{selected.status === 'done' ? 'Done' : 'Open'}</dd>
+              {selected.ai_summary && (
+                <>
+                  <dt>Summary</dt>
+                  <dd dir="auto">{selected.ai_summary}</dd>
+                </>
+              )}
+            </dl>
+            <div className="dialog-actions">
+              {selected.moodle_url && (
+                <a href={selected.moodle_url} target="_blank" rel="noreferrer">Open in Moodle</a>
+              )}
+              <button type="button" onClick={() => setSelected(null)} autoFocus>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
