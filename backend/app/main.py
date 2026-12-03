@@ -17,8 +17,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
-from . import ai_filter, log_privacy, sync_worker
+from . import ai_filter, export, log_privacy, sync_worker
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored
 from .config import Settings, get_settings
@@ -66,7 +67,7 @@ app.add_middleware(
     allow_origin_regex=r"chrome-extension://.*",
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
+    expose_headers=["Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
 )
 
 app.include_router(auth_router.router)
@@ -236,6 +237,38 @@ def list_tasks(
     except Exception:
         log.exception("Reading tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+
+
+EXPORT_FORMATS = {
+    "ics": ("text/calendar; charset=utf-8", "deadlines.ics"),
+    "csv": ("text/csv; charset=utf-8", "deadlines.csv"),
+}
+
+
+@app.get("/api/tasks/export", tags=["tasks"], response_class=StreamingResponse)
+def export_tasks(
+    format: str = Query("ics", pattern="^(ics|csv)$", description="ics for calendar apps, csv for spreadsheets"),
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Download all upcoming deadlines at once (US 3.4.2): an ICS calendar or a CSV file.
+
+    Only tasks whose deadline is still ahead, that are not done and not filtered out by the AI.
+    The file is streamed piece by piece, so a large schedule does not build up in memory.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for the export failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    upcoming = export.upcoming(tasks)
+    pieces = export.ics_lines(upcoming) if format == "ics" else export.csv_rows(upcoming)
+    media_type, filename = EXPORT_FORMATS[format]
+    return StreamingResponse(
+        export.encode(pieces),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])
