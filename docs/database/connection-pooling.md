@@ -67,4 +67,25 @@ locust -f backend/loadtests/peak_load.py --host http://localhost:8000 --headless
 
 Attach the summary to the Story (requests per second, p95 latency, failure %), from `peak_stats.csv` or the table locust prints at the end.
 
-**Status:** the load test has not been run yet against the real project (task AB#224 stays Active until its results are attached).
+## Results: 3 Dec 2026 (task AB#224)
+
+Setup: backend in Docker on a laptop (one uvicorn process, `GEMINI_API_KEY` empty, rate limit off) against the real Supabase project; locust with 500 students for 3 minutes, reads only (dashboard: tasks + summary), one shared test account. Script: `run-loadtest.ps1` around `backend/loadtests/peak_load.py`.
+
+| Endpoint | Requests | Failures | Median | p95 | Max | Req/s |
+|---|---|---|---|---|---|---|
+| `GET /api/tasks` | 5,380 | 45 (0.84%) | 5.9 s | 9.9 s | 15.9 s | 29.9 |
+| `GET /api/tasks/summary` | 5,200 | 26 (0.50%) | 5.8 s | 9.7 s | 15.9 s | 28.9 |
+| **Total** | **10,580** | **71 (0.67%)** | **5.9 s** | **9.8 s** | **15.9 s** | **58.8** |
+
+Failures: 52 × 502 (the database could not be reached after 3 attempts), 19 × connection reset by the API server.
+
+**What the numbers show**
+
+- **The database pool held.** There was not a single `PGRST003` ("timed out acquiring connection") or 503 from PostgREST: Postgres's connection limit was never the bottleneck.
+- **The 502s are TLS handshakes, not queries.** All 104 database errors were `ConnectError: [SSL: UNEXPECTED_EOF_WHILE_READING]` while *opening* an HTTPS connection to Supabase. The retries (US 3.2.3) recovered half of them. The cause: `SupabaseStore` builds a new client, and so a new TLS connection, for every request, so 500 students mean hundreds of new handshakes per second, and some are cut off.
+- **The slow responses (median ~6 s) and the 19 resets are the API server**, not the database: one uvicorn process with FastAPI's default thread pool queues the requests.
+
+**Verdict:** the pooler configuration meets its criterion, but "500 concurrent students without dropping queries" is **not met yet** (0.67% failed). Follow-ups:
+1. Reuse HTTPS connections to Supabase (one shared connection pool per process, with the student's token set per request, not on the shared client).
+2. Run the API with several workers (`uvicorn --workers 4` or gunicorn) and a larger thread pool.
+3. Run the same test again after both.
