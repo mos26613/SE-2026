@@ -26,13 +26,19 @@ COLUMNS = [
 # What we read back to tell whether an incoming task changed (see change_detection.py).
 # ai_category tells us whether the AI has already looked at the task. The course name comes
 # from the courses table (added in existing_tasks), like in list_tasks.
-COMPARE_COLUMNS = "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category"
+# notes, previous_due_date and deadline_change_pending decide the deadline-change notice (US 3.3.3).
+# They come from supabase/migrations/20261203180000_task_notes.sql: without it every sync fails.
+COMPARE_COLUMNS = (
+    "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
+    "notes,previous_due_date,deadline_change_pending"
+)
 
 
 class TaskStore(Protocol):
     def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]: ...
     def upsert(self, user_id: str, rows: list[dict]) -> None: ...
     def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]: ...
+    def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None: ...
 
 
 def _sort_key(task: TaskOut):
@@ -59,6 +65,13 @@ class MemoryStore:
         if not include_filtered:
             tasks = [t for t in tasks if t.is_relevant]
         return sorted(tasks, key=_sort_key)
+
+    def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
+        row = self._data.get(user_id, {}).get(moodle_id)
+        if row is None:
+            return None
+        row.update(changes)
+        return TaskOut(**row)
 
 
 class SupabaseStore:
@@ -156,3 +169,28 @@ class SupabaseStore:
             course = row.pop(self._courses, None) or {}
             tasks.append(TaskOut(**row, course_name=course.get("name")))
         return tasks
+
+    def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
+        """Change the student's own fields of one task (US 3.3.3). None if they have no such task."""
+        updated = (
+            self._client.table(self._table)
+            .update(changes)
+            .eq("user_id", user_id)
+            .eq("moodle_id", moodle_id)
+            .execute()
+        )
+        if not updated.data:
+            return None
+        # Read it back with the course name, like list_tasks.
+        res = (
+            self._client.table(self._table)
+            .select(f"*, {self._courses}(name)")
+            .eq("user_id", user_id)
+            .eq("moodle_id", moodle_id)
+            .execute()
+        )
+        if not res.data:
+            return None
+        row = res.data[0]
+        course = row.pop(self._courses, None) or {}
+        return TaskOut(**row, course_name=course.get("name"))

@@ -1,0 +1,190 @@
+// User Story 3.3.3 (AB#418): the student's notes on a task, and the "deadline changed" notice.
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../supabase', () => ({
+  supabase: { auth: { signOut: vi.fn().mockResolvedValue({}) } },
+}))
+
+import { MAX_NOTES_CHARS, updateTask } from '../api'
+import TaskCard from '../components/TaskCard'
+import DashboardPage from '../pages/DashboardPage'
+import { supabase } from '../supabase'
+
+const NOW = new Date('2026-12-01T12:00:00+02:00')
+const base = { moodle_id: 'hw3', title: 'Homework 3', course_name: 'Algorithms', due_date: '2026-12-12T23:59:00+02:00', status: 'open' }
+const moved = { ...base, notes: 'Plan: start on the 18th', deadline_change_pending: true, previous_due_date: '2026-12-20T23:59:00+02:00' }
+
+beforeEach(() => vi.clearAllMocks())
+afterEach(() => vi.unstubAllGlobals())
+
+describe('TaskCard notes', () => {
+  it('shows the notes read-only when the card cannot save', () => {
+    render(<TaskCard task={{ ...base, notes: 'Ask Dana' }} now={NOW} />)
+    expect(screen.getByText('Ask Dana')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('adds a note', async () => {
+    const onSave = vi.fn().mockResolvedValue()
+    render(<TaskCard task={base} now={NOW} onSave={onSave} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.type(screen.getByLabelText('My notes'), 'Ask Dana about question 4')
+    expect(screen.getByText(`25/${MAX_NOTES_CHARS}`)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ notes: 'Ask Dana about question 4' })
+    await waitFor(() => expect(screen.queryByLabelText('My notes')).not.toBeInTheDocument())
+  })
+
+  it('edits the saved note, and Cancel changes nothing', async () => {
+    const onSave = vi.fn().mockResolvedValue()
+    render(<TaskCard task={{ ...base, notes: 'Old note' }} now={NOW} onSave={onSave} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit notes' }))
+    const box = screen.getByLabelText('My notes')
+    expect(box).toHaveValue('Old note')
+    expect(box).toHaveAttribute('maxLength', String(MAX_NOTES_CHARS))
+    await userEvent.type(box, ' and more')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByText('Old note')).toBeInTheDocument()
+  })
+
+  it('shows "Saving…" while saving, and the error when saving fails, keeping what was typed', async () => {
+    let fail
+    const onSave = vi.fn(() => new Promise((_, reject) => { fail = reject }))
+    render(<TaskCard task={base} now={NOW} onSave={onSave} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.type(screen.getByLabelText('My notes'), 'Important')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(screen.getByLabelText('My notes')).toBeDisabled()
+    fail(new Error('Could not save. Please try again.'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save. Please try again.')
+    expect(screen.getByLabelText('My notes')).toHaveValue('Important')
+  })
+})
+
+describe('TaskCard deadline notice', () => {
+  it('says from when to when the deadline moved, and Got it acknowledges', async () => {
+    const onSave = vi.fn().mockResolvedValue()
+    render(<TaskCard task={moved} now={NOW} onSave={onSave} />)
+    const notice = screen.getByLabelText('Deadline changed')
+    expect(notice).toHaveTextContent('The deadline changed on Moodle: from Sun, 20 Dec 2026, 23:59 to Sat, 12 Dec 2026, 23:59.')
+    await userEvent.click(within(notice).getByRole('button', { name: 'Got it' }))
+    expect(onSave).toHaveBeenCalledWith({ acknowledge_deadline_change: true })
+  })
+
+  it('shows the error when acknowledging fails', async () => {
+    const onSave = vi.fn().mockRejectedValue(new Error('Could not reach the server. Your note was not saved.'))
+    render(<TaskCard task={moved} now={NOW} onSave={onSave} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Got it' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server')
+  })
+
+  it('shows no notice when the deadline did not move', () => {
+    render(<TaskCard task={{ ...base, notes: 'n' }} now={NOW} onSave={vi.fn()} />)
+    expect(screen.queryByLabelText('Deadline changed')).not.toBeInTheDocument()
+  })
+})
+
+// --- Through the dashboard, with the server mocked -----------------------------------------------
+
+function mockServer({ tasks, patch }) {
+  const answers = [...patch]
+  const fn = vi.fn((url, options = {}) => {
+    if (options.method === 'PATCH') {
+      const a = answers.length > 1 ? answers.shift() : answers[0]
+      if (a instanceof Error) return Promise.reject(a)
+      return Promise.resolve({ ok: a.status < 400, status: a.status, json: async () => a.body })
+    }
+    const body = url.endsWith('/summary') ? { overdue: 0, due_today: 0, due_this_week: 1 } : tasks
+    return Promise.resolve({ ok: true, status: 200, json: async () => body })
+  })
+  vi.stubGlobal('fetch', fn)
+  return fn
+}
+
+function renderDashboard() {
+  return render(
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<DashboardPage token="student-token" />} />
+        <Route path="/login" element={<p>Login page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+async function addNote(text) {
+  const card = await screen.findByRole('article', { name: 'Homework 3' })
+  await userEvent.click(within(card).getByRole('button', { name: 'Add a note' }))
+  await userEvent.type(within(card).getByLabelText('My notes'), text)
+  await userEvent.click(within(card).getByRole('button', { name: 'Save' }))
+  return card
+}
+
+describe('Dashboard notes', () => {
+  it('sends only the note with PATCH and shows the task the server saved', async () => {
+    const fetch = mockServer({ tasks: [base], patch: [{ status: 200, body: { ...base, notes: 'Ask Dana' } }] })
+    renderDashboard()
+    const card = await addNote('Ask Dana')
+    expect(await within(card).findByText('Ask Dana')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer student-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: 'Ask Dana' }),
+    })
+  })
+
+  it('hides the notice after Got it', async () => {
+    mockServer({ tasks: [moved], patch: [{ status: 200, body: { ...moved, deadline_change_pending: false, previous_due_date: null } }] })
+    renderDashboard()
+    await userEvent.click(await screen.findByRole('button', { name: 'Got it' }))
+    await waitFor(() => expect(screen.queryByLabelText('Deadline changed')).not.toBeInTheDocument())
+    expect(screen.getByText('Plan: start on the 18th')).toBeInTheDocument()
+  })
+
+  it('shows a clear error when saving fails, and the note stays in the box', async () => {
+    mockServer({ tasks: [base], patch: [{ status: 502, body: { detail: 'x' } }] })
+    renderDashboard()
+    const card = await addNote('Important')
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Could not save. Please try again.')
+    expect(within(card).getByLabelText('My notes')).toHaveValue('Important')
+  })
+
+  it('signs out and goes to the login page when the session expired (401)', async () => {
+    mockServer({ tasks: [base], patch: [{ status: 401, body: {} }] })
+    renderDashboard()
+    await addNote('Important')
+    expect(await screen.findByText('Login page')).toBeInTheDocument()
+    expect(supabase.auth.signOut).toHaveBeenCalled()
+  })
+})
+
+describe('updateTask', () => {
+  it.each([
+    [404, 'This task no longer exists. Reload the page.'],
+    [422, `A note can be up to ${MAX_NOTES_CHARS} characters.`],
+    [500, 'Could not save. Please try again.'],
+  ])('turns %i into a message for the student', async (status, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status, json: async () => ({}) }))
+    await expect(updateTask('t', 'hw3', { notes: 'x' })).rejects.toMatchObject({ status, message })
+  })
+
+  it('says the note was not saved when the server cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(updateTask('t', 'hw3', { notes: 'x' })).rejects.toMatchObject({
+      status: 0,
+      message: 'Could not reach the server. Your note was not saved.',
+    })
+  })
+
+  it('escapes the task id in the URL', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) })
+    vi.stubGlobal('fetch', fetch)
+    await updateTask('t', 'a/b?c', { notes: 'x' })
+    expect(fetch.mock.calls[0][0]).toBe('http://api.test/api/tasks/a%2Fb%3Fc')
+  })
+})
