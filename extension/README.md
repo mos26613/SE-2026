@@ -6,7 +6,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 
 | File | What it does |
 |---|---|
-| `manifest.json` | Permissions, the Moodle host, which scripts run where |
+| `manifest.json` | Permissions, the Moodle host, which scripts run where. Checked against the Manifest V3 rules by `tests/manifest.test.js` (no MV2 keys, a permission for every `chrome.*` API the code uses, every referenced file exists, no remote or inline scripts) |
 | `moodle.js` | Pure helpers: asks Moodle's calendar service for deadlines and converts them to the backend's task format; text cleanup. Tested in `tests/` |
 | `dom_scraper.js` | The fallback: reads tasks from the page itself (Timeline / Upcoming events blocks, a single activity page). Tested with saved Moodle pages in `tests/fixtures/` |
 | `content.js` | Runs on Moodle pages. Gets the tasks (calendar service first, page scraping as fallback); asks the background scheduler before each page-load sync |
