@@ -14,8 +14,9 @@ describe('sortByDeadline', () => {
   })
 
   it('compares real moments, whatever time zone the date was written in', () => {
+    // 01:00 in Israel (UTC+2) is 23:00 UTC the day before: later than 22:30 UTC, though its date looks later still.
     const tasks = [task('israel', '2026-12-05T01:00:00+02:00'), task('utc', '2026-12-04T22:30:00Z')]
-    expect(sortByDeadline(tasks).map((t) => t.moodle_id)).toEqual(['israel', 'utc'])
+    expect(sortByDeadline(tasks).map((t) => t.moodle_id)).toEqual(['utc', 'israel'])
   })
 
   it('does not change the list it was given', () => {
