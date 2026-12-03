@@ -27,7 +27,9 @@ Other states replace the list (AB#110):
 
 | State | When | Shows |
 |---|---|---|
-| Loading | While `GET /api/tasks` runs | "Loading your tasks…" |
+| Loading | While `GET /api/dashboard` runs, the first time in this tab | "Loading your tasks…" |
+| Updating | Opened again in the same tab (US 4.1.2): the last list is shown at once while the fresh one loads | The saved list + "Updating your tasks…" |
+| Refresh failed | The fresh list failed while a saved list is on screen | The saved list + the error, the time it is from, and **Retry** |
 | Empty | The API returns no tasks | "No tasks yet" + how to sync with the extension |
 | Error | Network error or 5xx | The error + **Retry** |
 | Signed out | No session, or the API answers 401 | Redirect to `/login` |
@@ -45,7 +47,7 @@ App (routes, session)
 
 ## Summary widgets (US 4.1.3, AB#21)
 
-| Widget | Counts | Backend rule (`GET /api/tasks/summary`) |
+| Widget | Counts | Backend rule (`summary` of `GET /api/dashboard`, the same as `GET /api/tasks/summary`) |
 |---|---|---|
 | Overdue | open tasks whose deadline has passed | `due < now` |
 | Next 24 hours (API key `due_today`) | open tasks due within 24 hours | `now <= due < now + 24 h` |

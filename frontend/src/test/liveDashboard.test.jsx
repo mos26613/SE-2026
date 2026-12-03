@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   vi.stubGlobal(
     'fetch',
-    vi.fn((url) => Promise.resolve({ ok: true, status: 200, json: async () => (url.endsWith('/summary') ? SUMMARY : [TASK]) })),
+    vi.fn(() => Promise.resolve({ ok: true, status: 200, json: async () => ({ tasks: [TASK], summary: SUMMARY }) })),
   )
 })
 afterEach(() => {
