@@ -20,7 +20,6 @@ Staying in scope and resisting misuse (US 5.3.4, AB#46):
 - task 161: the functions only reach the logged-in student's tasks (see chat_tools.py).
 """
 import logging
-import time
 from datetime import datetime
 from typing import Callable, Literal, Optional
 
