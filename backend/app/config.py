@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     # The chat's quick-question buttons (US 5.3.5): no AI behind them, so only a generous ceiling.
     quick_question_rate_limit_per_minute: int = 30  # per student
 
+    # The daily AI quota per student (US 5.1.2, see ai_quota.py): the chat and the appeal pages.
+    # Resets at midnight Israel time. Quick questions and the sync's task filter don't count.
+    ai_quota_enabled: bool = True
+    ai_daily_request_limit: int = 30
+    ai_daily_token_limit: int = 200_000  # a backstop: long chat histories cost more per request
+    ai_rate_limit_per_minute: int = 6  # per student, on each AI endpoint
+
     # Server logs (US 3.2.4, see logging_config.py). text is easy to read in `docker compose logs`;
     # json writes one object per line, for a log service. Either way every line has a UTC timestamp.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

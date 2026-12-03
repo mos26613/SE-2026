@@ -43,6 +43,10 @@ MAX_TRACKED_KEYS = 10_000  # when exceeded, counters with no recent requests are
 RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/tasks/sync"): "sync_rate_limit_per_minute",
     ("GET", "/api/chat/quick"): "quick_question_rate_limit_per_minute",  # US 5.3.5 (AB#572)
+    # The AI endpoints (US 5.1.2, AB#36): a per-minute limit on top of the daily quota in ai_quota.py.
+    ("POST", "/api/chat"): "ai_rate_limit_per_minute",
+    ("POST", "/api/appeals/analyze"): "ai_rate_limit_per_minute",
+    ("POST", "/api/appeals/letter"): "ai_rate_limit_per_minute",
 }
 
 # (HTTP method, path) -> name of the Settings field holding the per-IP limit per minute, for endpoints
