@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { fetchSummary, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
+import ExportMenu from '../components/ExportMenu'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 import { groupIntoSections } from '../tasks/sections'
@@ -11,7 +12,7 @@ import { groupIntoSections } from '../tasks/sections'
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, sign out)
+ *   header (title, links, export upcoming deadlines (US 3.4.2, AB#434), sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js)
@@ -59,6 +60,7 @@ export default function DashboardPage({ token }) {
           <Link to="/calendar">Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
           <Link to="/redact">Hide personal information</Link>
+          <ExportMenu token={token} onUnauthorized={signOut} />
           <button type="button" className="link-button" onClick={signOut}>Sign out</button>
         </nav>
       </header>
