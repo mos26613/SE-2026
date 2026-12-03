@@ -76,6 +76,17 @@ The popup, the background service worker and the content script talk with `chrom
 
 Tests: `tests/messages.test.js` (the message types, `validate()`, how the background answers malformed and valid messages, `content.js` answering Sync Now when reading the page fails) and `tests/popup.test.js` (a Sync Now message that never reaches the background is shown).
 
+## Service worker lifecycle (US 2.2.1, AB#474)
+
+Chrome stops the background worker when it is idle and starts it again for the next event. So:
+
+- Every listener is registered at the top level of `background.js`, on every start: `runtime.onInstalled`, `runtime.onStartup`, `runtime.onMessage`, `cookies.onChanged`, and `webNavigation.onCompleted` (Moodle pages only, top frame: reads the login cookie again so the popup is right even if the worker was asleep).
+- No state lives in variables between events. The sync status, last sync time, token, Moodle login and sync lock are in `chrome.storage.local`, so a restart loses nothing.
+- `onInstalled` sets the defaults only on a first install. An extension or Chrome update keeps the student's token and last sync, and only fills in missing keys.
+- Every handler catches its own errors, and an unhandled promise rejection is logged, so a failed event never crashes the worker.
+
+Tests: `tests/lifecycle.test.js` (the listeners, install vs. update, and stop/restart cycles with the same storage: a sync in progress, a dead worker's lock, the 15-minute window).
+
 ## Trying it
 
 1. Start the backend (`backend/README.md`).

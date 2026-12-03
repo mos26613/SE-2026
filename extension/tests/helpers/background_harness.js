@@ -1,6 +1,6 @@
 // Shared test harness: a fake chrome.storage.local and a loader that runs the real
 // background.js with a fake `chrome`, so the background tests need no browser.
-// Used by sync_scheduler.test.js and messages.test.js.
+// Used by sync_scheduler.test.js, messages.test.js and lifecycle.test.js.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -63,6 +63,14 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
         return Promise.resolve();
       },
     },
+    webNavigation: {
+      onCompleted: {
+        addListener: (fn, filter) => {
+          listeners.navigation = fn;
+          listeners.navigationFilter = filter;
+        },
+      },
+    },
     cookies: {
       onChanged: { addListener: (fn) => { listeners.cookie = fn; } },
       getAll: async () => cookieList,
@@ -100,4 +108,7 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   return { send, storage, fetches, broadcasts, listeners, chrome, restore };
 }
 
-module.exports = { fakeStorage, loadBackground, EXTENSION_DIR };
+// Waits until pending storage calls and listeners have run.
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+module.exports = { fakeStorage, loadBackground, flush, EXTENSION_DIR };
