@@ -59,7 +59,7 @@ Related to AB#188
 1. Keep PRs small and focused on **one work item** (one User Story). A big change is split into several PRs, so that a problem in one part does not block the rest and each PR can be reviewed and reverted on its own.
 2. Fill in the [PR template](.github/pull_request_template.md). In the description write `Related to AB#<id>` (not `Closes` or `Fixes`): the work item is closed by hand after the merge, see [Closing work items](#closing-work-items).
 3. **Declare AI assistance in the PR description** (for example: "AI-assisted: written with Claude, reviewed and run by me"). You are responsible for every line: run it and read it before you open the PR.
-4. Run the tests and make sure they pass (and, once CI exists, that it passes too).
+4. Run the tests and make sure they pass (CI must pass).
 5. Merging needs an approval from a **team lead** (see [Who reviews](#who-reviews)).
 6. A new commit pushed after an approval **dismisses it**, and the review is requested again. Update the branch with `main` before asking for the review, and do not push more commits once it is approved. If `main` moves on after an approval and you have to update the branch, that is a new commit too: ask for the review again.
 7. Resolve all review comments before merging.

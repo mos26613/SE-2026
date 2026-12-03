@@ -242,7 +242,8 @@ def test_can_be_switched_off():
 @pytest.fixture
 def real_client(monkeypatch):
     settings = Settings(
-        _env_file=None, supabase_url="", rate_limit_enabled=True, sync_rate_limit_per_minute=2, cors_origins="http://localhost:5173"
+        _env_file=None, supabase_url="", rate_limit_enabled=True,
+        sync_rate_limit_per_minute=2, cors_origins="http://localhost:5173"
     )
     monkeypatch.setattr(rate_limit, "get_settings", lambda: settings)  # the middleware reads settings this way
     rate_limit._limiter.clear()

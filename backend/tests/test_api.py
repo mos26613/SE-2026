@@ -64,7 +64,10 @@ def test_sync_then_list_full_flow(client, monkeypatch):
 
     r = client.post("/api/tasks/sync", json={"tasks": TASKS})
     assert r.status_code == 200
-    assert r.json() == {"message": "Synced 3 tasks", "received": 3, "created": 3, "updated": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True}
+    assert r.json() == {
+        "message": "Synced 3 tasks",
+        "received": 3, "created": 3, "updated": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True,
+    }
 
     tasks = client.get("/api/tasks").json()
     # The forum post was filtered out, the rest come back soonest deadline first.
@@ -165,7 +168,10 @@ def test_too_many_tasks_is_rejected(client):
 
 def test_hebrew_titles_round_trip(client, monkeypatch):
     monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
-    client.post("/api/tasks/sync", json={"tasks": [{"moodle_id": "201", "title": "תרגיל בית 4", "course_name": "מבני נתונים"}]})
+    client.post(
+        "/api/tasks/sync",
+        json={"tasks": [{"moodle_id": "201", "title": "תרגיל בית 4", "course_name": "מבני נתונים"}]},
+    )
     task = client.get("/api/tasks").json()[0]
     assert task["title"] == "תרגיל בית 4"
     assert task["course_name"] == "מבני נתונים"
@@ -233,7 +239,10 @@ def test_supabase_store_keeps_old_ai_fields_when_ai_missing():
     calls = []
     store = _fake_supabase_store(calls)
     store.upsert("u1", [
-        {"moodle_id": "1", "title": "a", "is_relevant": True, "ai_category": "exam", "ai_priority": 5, "ai_summary": "s"},
+        {
+            "moodle_id": "1", "title": "a", "is_relevant": True,
+            "ai_category": "exam", "ai_priority": 5, "ai_summary": "s",
+        },
         {"moodle_id": "2", "title": "b"},
     ])
     task_calls = [c for c in calls if c[0] == "tasks"]

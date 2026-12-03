@@ -19,7 +19,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import ai_filter, export, log_privacy, sync_worker
+from . import ai_filter, export, log_privacy, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored
 from .config import Settings, get_settings
@@ -67,7 +67,9 @@ app.add_middleware(
     allow_origin_regex=r"chrome-extension://.*",
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
+    expose_headers=[
+        "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
+    ],
 )
 
 app.include_router(auth_router.router)

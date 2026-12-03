@@ -84,7 +84,11 @@ def test_instructions_ground_the_analysis_and_respect_hidden_parts(client, fake)
 @pytest.mark.parametrize("confirmed", [False, None, "yes", 1])
 def test_nothing_is_sent_without_confirmation(client, fake, confirmed):
     gemini = fake("unused")
-    body = {**VALID, "confirmed": confirmed} if confirmed is not None else {k: v for k, v in VALID.items() if k != "confirmed"}
+    body = (
+        {**VALID, "confirmed": confirmed}
+        if confirmed is not None
+        else {k: v for k, v in VALID.items() if k != "confirmed"}
+    )
     r = client.post("/api/appeals/analyze", json=body)
     assert r.status_code == 422
     assert gemini.calls == []

@@ -75,7 +75,9 @@ def test_the_same_moment_in_another_time_zone_is_not_a_change():
 
 def test_a_date_without_time_zone_is_read_as_israel_time():
     assert changed_fields({**HW, "due_date": "2026-12-05T23:59:00"}, HW) == []  # winter: Israel is UTC+2
-    assert changed_fields({**HW, "due_date": "2026-12-05T23:59:00"}, {**HW, "due_date": "2026-12-05T23:59:00Z"}) == ["due_date"]
+    assert changed_fields(
+        {**HW, "due_date": "2026-12-05T23:59:00"}, {**HW, "due_date": "2026-12-05T23:59:00Z"}
+    ) == ["due_date"]
 
 
 @pytest.fixture
@@ -137,7 +139,10 @@ def test_batch_comparison_lists_the_unchanged_tasks_that_still_need_saving():
 
 def test_comparing_a_big_batch_is_fast():
     """Dictionary lookups, no database call per task: 10,000 tasks take a fraction of a second."""
-    stored = {str(i): {"moodle_id": str(i), "title": f"T{i}", "description": "d", "due_date": "2026-12-05T21:59:00+00:00"} for i in range(10_000)}
+    stored = {
+        str(i): {"moodle_id": str(i), "title": f"T{i}", "description": "d", "due_date": "2026-12-05T21:59:00+00:00"}
+        for i in range(10_000)
+    }
     incoming = [{**row, "due_date": "2026-12-05T23:59:00+02:00"} for row in stored.values()]
     incoming[5_000] = {**incoming[5_000], "title": "changed"}
     started = time.perf_counter()
@@ -265,7 +270,12 @@ def test_an_unchanged_task_is_saved_once_to_add_the_ai_verdict_it_was_missing(cl
     assert store.upserts == [[]]
 
 
-PAGE = {**HW, "moodle_url": "https://moodle.example/mod/assign/view.php?id=101", "moodle_course_id": 7, "course_name": "Algo"}
+PAGE = {
+    **HW,
+    "moodle_url": "https://moodle.example/mod/assign/view.php?id=101",
+    "moodle_course_id": 7,
+    "course_name": "Algo",
+}
 CALENDAR = {"moodle_id": "101", "title": "Homework 3", "description": "", "due_date": "2026-12-05T23:59:00+02:00"}
 
 
@@ -406,7 +416,8 @@ def test_supabase_store_reads_what_it_needs_to_compare_in_one_query():
 
     found = store.existing_tasks("u1", ["1", "2"])
     assert list(found) == ["1"]
-    assert task_calls(db, "select") == [("tasks", "select", f"{COMPARE_COLUMNS},courses(name)")]  # one query, with the course name
+    # one query, with the course name
+    assert task_calls(db, "select") == [("tasks", "select", f"{COMPARE_COLUMNS},courses(name)")]
     assert len(task_calls(db, "in_")) == 1
     for needed in ("title", "description", "due_date", "moodle_url", "moodle_course_id"):
         assert needed in COMPARE_COLUMNS
@@ -430,7 +441,10 @@ def supabase_client(monkeypatch):
 def test_a_sync_of_200_tasks_uses_one_read_and_a_resync_uses_no_writes(supabase_client):
     """The batch limit is 200 tasks. Reads and writes do not grow with the number of tasks."""
     client, db = supabase_client
-    batch = [{"moodle_id": str(i), "title": f"Task {i}", "description": "d", "due_date": "2026-12-05T23:59:00+02:00"} for i in range(200)]
+    batch = [
+        {"moodle_id": str(i), "title": f"Task {i}", "description": "d", "due_date": "2026-12-05T23:59:00+02:00"}
+        for i in range(200)
+    ]
 
     first = client.post("/api/tasks/sync", json={"tasks": batch}).json()
     assert (first["created"], first["updated"], first["unchanged"]) == (200, 0, 0)
@@ -475,7 +489,9 @@ def test_supabase_store_returns_the_course_name_next_to_the_task():
 def test_a_renamed_course_updates_the_course_and_the_task_without_flagging_it(supabase_client):
     client, db = supabase_client
     uid = "00000000-0000-0000-0000-000000000001"
-    db.rows[(uid, "1")] = {"user_id": uid, "moodle_id": "1", "title": "Task", "moodle_course_id": 7, "courses": {"name": "Algo"}}
+    db.rows[(uid, "1")] = {
+        "user_id": uid, "moodle_id": "1", "title": "Task", "moodle_course_id": 7, "courses": {"name": "Algo"}
+    }
     db.calls.clear()
 
     body = client.post(

@@ -210,7 +210,9 @@ def test_a_student_only_sees_their_own_tasks(client, no_gemini, monkeypatch):
 
 
 def test_quick_questions_have_their_own_generous_rate_limit(monkeypatch):
-    main.app.dependency_overrides[get_settings] = lambda: settings(rate_limit_enabled=True, quick_question_rate_limit_per_minute=2)
+    main.app.dependency_overrides[get_settings] = lambda: settings(
+        rate_limit_enabled=True, quick_question_rate_limit_per_minute=2
+    )
     rate_limit._limiter.clear()
     try:
         client = TestClient(main.app)

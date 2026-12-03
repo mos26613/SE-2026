@@ -95,5 +95,7 @@ def generate(
     except Exception as e:
         log.warning("AI gateway: %s call to %s failed: %s", purpose, settings.gemini_model, str(e)[:200])
         raise
-    log.info("AI gateway: %s call to %s took %.0f ms", purpose, settings.gemini_model, (time.perf_counter() - started) * 1000)
+    log.info(
+        "AI gateway: %s call to %s took %.0f ms", purpose, settings.gemini_model, (time.perf_counter() - started) * 1000
+    )
     return response
