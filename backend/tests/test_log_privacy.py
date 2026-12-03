@@ -95,7 +95,8 @@ def test_uvicorn_access_lines_still_format():
         ("127.0.0.1:5000", "GET", "/health?email=dana@example.com", "1.1", 200), None,
     )
     line = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False).format(_filtered(record))
-    assert line == '127.0.0.1:5000 - "GET /health?email=d***@example.com HTTP/1.1" 200'
+    # uvicorn adds the status phrase ("200 OK").
+    assert line == '127.0.0.1:5000 - "GET /health?email=d***@example.com HTTP/1.1" 200 OK'
 
 
 def test_uvicorn_startup_line_keeps_its_number():
