@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ConfirmSend from '../components/ConfirmSend'
 import PageMarker from '../components/PageMarker'
 import TextMarker from '../components/TextMarker'
 import { ACCEPTED_TYPES, FileNotSupportedError, loadPages, releasePages } from '../redaction/loadPages'
@@ -11,16 +12,17 @@ import { FlattenError, flattenPages, releaseFlattened } from '../redaction/flatt
  *
  * Nothing is detected automatically and nothing leaves the browser here. "Continue" flattens
  * the marked pages into plain PNG images with the marks burned in (5.2.2, AB#557, see
- * redaction/flatten.js), or replaces marked text with [הוסתר], and hands the result to the
- * confirm screen (5.2.3, AB#562).
+ * redaction/flatten.js), or replaces marked text with [הוסתר], and shows the confirm screen
+ * (5.2.3, AB#562, components/ConfirmSend.jsx): exactly those images or that text, and the
+ * responsibility statement. "Back to marking" returns here with every mark kept.
  *
- * What onContinue receives:
- *   { kind: 'file', pages: [{ name: 'page-01.png', type: 'image/png', blob, url, width, height }] }
- *   { kind: 'text', text }
+ * Only after the student confirms does onSend receive the result, with the confirmation flag:
+ *   { kind: 'file', pages: [{ name: 'page-01.png', type: 'image/png', blob, url, width, height }], confirmed: true }
+ *   { kind: 'text', text, confirmed: true }
  * The marks and the file name are never passed on. The receiver owns the page URLs and frees
  * them with releaseFlattened() when it is done.
  */
-export default function RedactionPage({ onContinue }) {
+export default function RedactionPage({ onSend }) {
   const [mode, setMode] = useState('file')
   const [pages, setPages] = useState([])
   const [marks, setMarks] = useState({}) // page index -> [{ id, x, y, w, h }]
@@ -28,12 +30,13 @@ export default function RedactionPage({ onContinue }) {
   const [fileState, setFileState] = useState({ status: 'empty', error: '' })
   const [text, setText] = useState('')
   const [ranges, setRanges] = useState([])
-  const [handedOver, setHandedOver] = useState(null)
+  const [review, setReview] = useState(null) // what Continue prepared, shown on the confirm screen
+  const [confirmedResult, setConfirmedResult] = useState(null) // only when there is no onSend
   const [flattenState, setFlattenState] = useState({ status: 'idle', error: '' })
   const nextId = useRef(1)
   const pagesRef = useRef(pages)
   pagesRef.current = pages
-  // Flattened pages this screen still owns (only when nobody took them through onContinue).
+  // Flattened pages this screen still owns (until onSend takes them).
   const ownedRef = useRef([])
   // While the pages are flattened, nothing that changes the result can be touched: the pages
   // and marks are read when Continue is pressed, so a later change would show on screen but
@@ -62,7 +65,8 @@ export default function RedactionPage({ onContinue }) {
     setPages([])
     setMarks({})
     setCurrent(0)
-    setHandedOver(null)
+    setReview(null)
+    setConfirmedResult(null)
     releaseOwned()
     setFlattenState({ status: 'idle', error: '' })
     setFileState({ status: 'loading', error: '' })
@@ -96,26 +100,43 @@ export default function RedactionPage({ onContinue }) {
 
   const canContinue = !preparing && (mode === 'file' ? pages.length > 0 : text.trim().length > 0)
 
-  function finish(result) {
+  function showReview(result) {
     releaseOwned()
-    if (!onContinue && result.kind === 'file') ownedRef.current = result.pages
-    setHandedOver(result)
-    onContinue?.(result)
+    if (result.kind === 'file') ownedRef.current = result.pages
+    setConfirmedResult(null)
+    setReview(result)
+  }
+
+  // Back to marking: the flattened images are thrown away, the pages and marks stay.
+  function backToMarking() {
+    releaseOwned()
+    setReview(null)
+  }
+
+  function confirmSend({ confirmed }) {
+    const result = { ...review, confirmed }
+    setReview(null)
+    if (onSend) {
+      ownedRef.current = [] // the receiver owns the page URLs now
+      onSend(result)
+    } else {
+      setConfirmedResult(result)
+    }
   }
 
   async function handOver() {
     if (mode === 'text') {
-      finish({ kind: 'text', text: redactText(text, ranges) })
+      showReview({ kind: 'text', text: redactText(text, ranges) })
       return
     }
-    setHandedOver(null)
+    setReview(null)
     setFlattenState({ status: 'working', error: '' })
     try {
       const flattened = await flattenPages(
         pages.map((p, i) => ({ ...p, marks: (marks[i] ?? []).map(({ x, y, w, h }) => ({ x, y, w, h })) }))
       )
       setFlattenState({ status: 'idle', error: '' })
-      finish({ kind: 'file', pages: flattened })
+      showReview({ kind: 'file', pages: flattened })
     } catch (err) {
       const message = err instanceof FlattenError ? err.message : 'The pages could not be prepared. Try again.'
       setFlattenState({ status: 'error', error: message })
@@ -136,15 +157,25 @@ export default function RedactionPage({ onContinue }) {
       </p>
 
       <div role="tablist" className="tabs">
-        <button type="button" role="tab" aria-selected={mode === 'file'} disabled={preparing} onClick={() => { setMode('file'); setHandedOver(null) }}>
+        <button type="button" role="tab" aria-selected={mode === 'file'} disabled={preparing || Boolean(review)} onClick={() => { setMode('file'); setConfirmedResult(null) }}>
           File
         </button>
-        <button type="button" role="tab" aria-selected={mode === 'text'} disabled={preparing} onClick={() => { setMode('text'); setHandedOver(null) }}>
+        <button type="button" role="tab" aria-selected={mode === 'text'} disabled={preparing || Boolean(review)} onClick={() => { setMode('text'); setConfirmedResult(null) }}>
           Paste text
         </button>
       </div>
 
-      {mode === 'file' && (
+      {review && (
+        <ConfirmSend
+          key={review.kind === 'file' ? review.pages.map((p) => p.url).join() : review.text}
+          content={review}
+          sendLabel={review.kind === 'file' ? 'Confirm these pages' : 'Confirm this text'}
+          onCancel={backToMarking}
+          onConfirm={confirmSend}
+        />
+      )}
+
+      {!review && mode === 'file' && (
         <section className="file-marker">
           <label className="file-pick">
             Choose a PDF, scan or image
@@ -175,31 +206,34 @@ export default function RedactionPage({ onContinue }) {
         </section>
       )}
 
-      {mode === 'text' && (
+      {!review && mode === 'text' && (
         <TextMarker text={text} ranges={ranges} onTextChange={changeText} onRangesChange={setRanges} />
       )}
 
-      <div className="marker-footer">
-        <span className="summary">
-          {mode === 'file'
-            ? `${markCount} ${markCount === 1 ? 'area' : 'areas'} marked`
-            : `${ranges.length} ${ranges.length === 1 ? 'part' : 'parts'} hidden`}
-        </span>
-        <button type="button" onClick={handOver} disabled={!canContinue}>
-          {preparing ? 'Preparing pages…' : 'Continue'}
-        </button>
-      </div>
+      {!review && (
+        <div className="marker-footer">
+          <span className="summary">
+            {mode === 'file'
+              ? `${markCount} ${markCount === 1 ? 'area' : 'areas'} marked`
+              : `${ranges.length} ${ranges.length === 1 ? 'part' : 'parts'} hidden`}
+          </span>
+          <button type="button" onClick={handOver} disabled={!canContinue}>
+            {preparing ? 'Preparing pages…' : 'Continue'}
+          </button>
+        </div>
+      )}
 
       {flattenState.status === 'error' && (
         <p className="status error" role="alert">{flattenState.error}</p>
       )}
 
-      {handedOver && !onContinue && (
+      {confirmedResult && (
         <p className="status" role="status">
-          {handedOver.kind === 'file'
-            ? `Your ${handedOver.pages.length === 1 ? 'page is' : `${handedOver.pages.length} pages are`} ready as plain images, with the marked areas burned in. `
-            : 'Your text is ready, with the marked parts hidden. '}
-          The confirm screen comes in the next step (5.2.3); nothing has been sent.
+          {confirmedResult.kind === 'file'
+            ? `You confirmed ${confirmedResult.pages.length === 1 ? 'this page' : `these ${confirmedResult.pages.length} pages`}. `
+            : 'You confirmed this text. '}
+          Nothing has been sent yet: on this page there is nothing to send it to. The features that send
+          your own content to the AI use this same review and confirmation.
         </p>
       )}
     </div>
