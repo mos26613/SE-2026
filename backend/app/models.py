@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 # Moodle shows deadlines in local time. A date sent without a time zone is treated as Israel time.
 LOCAL_TIMEZONE = ZoneInfo("Asia/Jerusalem")
@@ -69,6 +69,47 @@ class TaskOut(BaseModel):
     ai_summary: Optional[str] = None
     status: str = "open"
     is_modified: bool = Field(False, description="The details changed on Moodle after we first saved the task")
+    notes: Optional[str] = Field(None, description="The student's own notes. The sync never changes them (US 3.3.3)")
+    previous_due_date: Optional[datetime] = Field(
+        None, description="While deadline_change_pending: the deadline before Moodle moved it"
+    )
+    deadline_change_pending: bool = Field(
+        False, description="Moodle moved the deadline of a task with notes, and the student has not acknowledged it yet"
+    )
+
+
+# The longest note a student can save (the database checks the same limit).
+MAX_NOTES_CHARS = 2000
+
+
+class TaskUpdate(BaseModel):
+    """PATCH /api/tasks/{moodle_id} (US 3.3.3): what the student may change on a task.
+
+    Only their own notes, and "I saw that the deadline changed". The title, the description and the
+    deadline come from Moodle, and the status is not part of this story: any other field is rejected.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    notes: Optional[str] = Field(None, max_length=MAX_NOTES_CHARS, description="null or empty clears the notes")
+    acknowledge_deadline_change: Optional[Literal[True]] = Field(
+        None, description="true hides the 'deadline changed' notice"
+    )
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> "TaskUpdate":
+        if "notes" not in self.model_fields_set and self.acknowledge_deadline_change is None:
+            raise ValueError("Send notes, acknowledge_deadline_change, or both")
+        return self
+
+    def changes(self) -> dict:
+        """The columns to write."""
+        changes: dict = {}
+        if "notes" in self.model_fields_set:
+            changes["notes"] = (self.notes or "").strip() or None
+        if self.acknowledge_deadline_change:
+            changes.update(deadline_change_pending=False, previous_due_date=None)
+        return changes
 
 
 class SyncResponse(BaseModel):
