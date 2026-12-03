@@ -1,11 +1,13 @@
 import "./session.js"; // Moodle session cookie detection (US 2.4.1); sets globalThis.TaskHubSession
 import "./sync_scheduler.js"; // throttle + in-progress lock (US 2.2.3); sets globalThis.TaskHubScheduler
+import "./messages.js"; // message types and their validation (US 2.1.4); sets globalThis.TaskHubMessages
 
 // Configuration constants - update API_BASE_URL for production deployment
 const API_BASE_URL = "http://localhost:8000/api";
 // The Moodle site whose login cookie we watch (same host as host_permissions in manifest.json).
 const MOODLE_URL = "https://moodle.jct.ac.il/";
 const Session = globalThis.TaskHubSession;
+const { MSG, validate } = globalThis.TaskHubMessages;
 // The only place that decides whether a sync may start: at most one passive sync per
 // 15 minutes, and never two at once (US 2.2.3, see sync_scheduler.js).
 const Scheduler = globalThis.TaskHubScheduler.createScheduler({ storage: chrome.storage.local });
@@ -28,31 +30,44 @@ chrome.runtime.onStartup.addListener(refreshSessionState);
 // Registered at the top level, as Manifest V3 service workers require.
 chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE_URL, applySessionState));
 
-// Listen for messages from content scripts and popup UI (US 2.1.4)
+// Listen for messages from content scripts and popup UI (US 2.1.4). Every message is checked
+// against messages.js first; a malformed one gets { success: false, error } back.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const problem = validate(message);
+  if (problem) {
+    console.error("[TaskHub] Rejected message:", problem);
+    // A broken SCRAPED_DATA still carries the slot's token: free the lock now rather than
+    // blocking every sync until it expires.
+    if (message && message.type === MSG.SCRAPED_DATA && typeof message.token === "string") {
+      Scheduler.finish(message.token).catch(() => {});
+    }
+    sendResponse({ success: false, granted: false, error: `Invalid message: ${problem}` });
+    return false;
+  }
+
   // content.js asks before every passive sync, so page loads don't each ask Moodle (US 2.2.3).
-  if (message.type === "SYNC_SLOT_REQUEST") {
+  if (message.type === MSG.SYNC_SLOT_REQUEST) {
     Scheduler.requestSlot({ manual: false })
       .then(sendResponse)
       .catch((err) => sendResponse({ granted: false, reason: "ERROR", error: err.message }));
     return true;
   }
 
-  if (message.type === "SCRAPED_DATA") {
+  if (message.type === MSG.SCRAPED_DATA) {
     handleScrapedData(message.payload, sender.tab?.url, message.isManual, message.token)
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
 
-  if (message.type === "MANUAL_SYNC_TRIGGER") {
+  if (message.type === MSG.MANUAL_SYNC_TRIGGER) {
     triggerManualSync()
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
 
-  if (message.type === "CHECK_SESSION") {
+  if (message.type === MSG.CHECK_SESSION) {
     checkMoodleSession(message.domain)
       .then((isValid) => sendResponse({ isValid }))
       .catch(() => sendResponse({ isValid: false }));
@@ -86,7 +101,7 @@ async function applySessionState(state) {
 
   // The popup listens for this. With no popup open there is no receiver, which is fine.
   try {
-    const sent = chrome.runtime.sendMessage({ type: "AUTH_STATE_CHANGED", state });
+    const sent = chrome.runtime.sendMessage({ type: MSG.AUTH_STATE_CHANGED, state });
     if (sent && sent.catch) sent.catch(() => {});
   } catch (error) {
     // no receiver
@@ -207,11 +222,16 @@ async function triggerManualSync() {
   return new Promise((resolve, reject) => {
     chrome.tabs.sendMessage(
       activeTab.id,
-      { type: "FORCE_SCRAPE" },
+      { type: MSG.FORCE_SCRAPE },
       async (response) => {
         if (chrome.runtime.lastError) {
           await Scheduler.finish(slot.token);
           return reject(new Error("Could not connect to Moodle page. Refresh the page and try again."));
+        }
+        if (response && typeof response.error === "string") {
+          // content.js caught an error while reading the page: show it instead of "no tasks".
+          await Scheduler.finish(slot.token);
+          return reject(new Error(`Could not read the Moodle page: ${response.error}`));
         }
         if (response && Array.isArray(response.tasks)) {
           try {
