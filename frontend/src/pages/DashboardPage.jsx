@@ -56,6 +56,7 @@ export default function DashboardPage({ token }) {
       <header className="dashboard-header">
         <h1>My tasks</h1>
         <nav className="header-links">
+          <Link to="/calendar">Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
           <Link to="/redact">Hide personal information</Link>
           <button type="button" className="link-button" onClick={signOut}>Sign out</button>
