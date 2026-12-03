@@ -78,7 +78,7 @@ npm test
 
 ## Not done yet (other stories)
 
-- After flattening: the confirm screen (US 5.2.3, AB#562) and the AI Gateway check (US 5.2.4, AB#567). Until then, Continue on `/redact` flattens the pages and says they are ready; nothing is sent.
+- After flattening, the confirm screen (US 5.2.3, AB#562, `components/ConfirmSend.jsx`) shows exactly the images or text and asks for the responsibility statement; the appeal page uses the same screen. The AI Gateway check (US 5.2.4, AB#567) enforces it again on the server.
 
 - Date sections (US 4.2.1, AB#23). The list already comes sorted by deadline from the backend.
 - Real sign-in, sign-up and password reset (US 1.1.2, AB#188).

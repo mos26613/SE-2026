@@ -163,9 +163,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .appeal-field input { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .appeal-field input[aria-invalid="true"] { border-color: var(--danger); }
 .appeal-field .hint { margin: 0; font-size: 0.85rem; }
-.appeal-review dl { display: grid; gap: 0.35rem; margin: 0 0 1rem; }
-.appeal-review dt { font-weight: 600; margin-top: 0.5rem; }
-.appeal-review dd { margin: 0; }
+.appeal-sent { display: grid; gap: 0.35rem; margin: 0 0 1rem; }
+.appeal-sent dt { font-weight: 600; margin-top: 0.5rem; }
+.appeal-sent dd { margin: 0; }
 .sent-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.75rem; }
 .confirm-box { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 500; margin: 0.5rem 0; }
 .confirm-box input { margin-top: 0.25rem; }
@@ -211,3 +211,11 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Live countdown (US 4.2.3) */
 .countdown { font-variant-numeric: tabular-nums; font-weight: 600; }
 .countdown-overdue { color: #c62828; }
+
+/* Confirm before sending (US 5.2.3) */
+.confirm-send { display: grid; gap: 0.75rem; }
+.confirm-send h2 { margin: 0.5rem 0 0; }
+.sent-pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.sent-pages figure { margin: 0; display: grid; gap: 0.35rem; }
+.sent-pages img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.sent-pages figcaption { font-size: 0.8rem; color: var(--muted); }
