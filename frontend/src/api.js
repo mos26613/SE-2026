@@ -111,10 +111,10 @@ export async function sendChat(accessToken, messages) {
   return body.reply
 }
 
-/** Shared by the appeal calls: sends confirmed=true and turns errors into messages for the student. */
 /** What the student must do before their own content can be sent (US 5.2.3, AB#562). */
 export const NOT_CONFIRMED_MESSAGE = 'Review exactly what will be sent and confirm it first.'
 
+/** Shared by the appeal calls: refuses without confirmed: true and turns errors into messages for the student. */
 async function postAppeal(path, accessToken, appeal, fallback) {
   // The confirmation flag comes from the confirm screen (components/ConfirmSend.jsx). Without it
   // nothing leaves the browser; the backend refuses such a request too (422).
