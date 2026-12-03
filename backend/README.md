@@ -24,6 +24,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/models.py` | Request/response shapes. Bad data is rejected automatically (422). Dates without a time zone are treated as Israel time |
 | `app/anonymizer.py` | Removes personal data (Israeli ID numbers so far) before anything is sent to Gemini, and puts it back in Gemini's answer. See "Anonymization" below |
 | `app/ai_gateway.py` | The AI Gateway (US 5.1.1, AB#35): the only module that talks to Gemini. Creates the client from `GEMINI_API_KEY`, retries once when Google is busy, logs each call without its content. Every AI feature calls Gemini through it; `tests/test_ai_gateway.py` fails if another module calls Gemini directly |
+| `app/sync_worker.py` | Runs the AI step of a sync in batches of 25 on a shared pool of 4 worker threads (US 3.3.4, AB#423): faster for big syncs, and one failed batch loses only its own AI fields. See `docs/performance/sync_workers.md` |
 | `app/ai_filter.py` | The Gemini step. Anonymizes the prompt first. Never blocks saving: if Gemini is missing, busy or fails, tasks are saved without AI fields (one automatic retry on 5xx) |
 | `app/db.py` | Saving and reading. `SupabaseStore` for the real database, `MemoryStore` for dev mode and tests. The only file to change if the table's columns differ |
 | `app/db_retry.py` | Retries database calls that fail for a passing reason (network drop, timeout, Supabase busy), with exponential backoff. See "Timeouts and retries" below |
@@ -161,6 +162,25 @@ The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend
 - `courses`: `user_id`, `moodle_course_id`, `name`, unique on `(user_id, moodle_course_id)`. The backend creates or renames a course when a task arrives with a `moodle_course_id`.
 - `users`: one row per student, created automatically on sign-up by the `on_auth_user_created` trigger (`tasks.user_id` references it).
 - Row-level security on all three, and `grant ... to authenticated` so the Data API can reach them (the project doesn't expose new tables automatically). How RLS is set up and tested: [docs/security/rls.md](../docs/security/rls.md).
+
+## Maintenance backup script (US 3.4.4)
+
+`scripts/export_tasks.py` copies the whole `tasks` table to a CSV file, for backups and quick checks. It is standalone: it does not start or import the API, and needs only Python and `httpx` (in `requirements.txt`). It reads from the **read replica**, so a backup does not load the primary database.
+
+1. In the repo's `.env` (or the shell), set `SUPABASE_READ_REPLICA_URL` (Supabase: Database, Replicas; leave it empty to use `SUPABASE_URL`) and `SUPABASE_SERVICE_ROLE_KEY` (Project Settings, API keys). The service key reads every student's rows: keep it on your machine only.
+2. From `backend/`:
+
+   ```
+   python scripts/export_tasks.py                                   # -> backups/tasks-<UTC time>.csv
+   python scripts/export_tasks.py --out D:/backups                  # another folder
+   python scripts/export_tasks.py --user <user uuid> --since 2026-11-01
+   python scripts/export_tasks.py --help
+   ```
+
+- The file is UTF-8 with a BOM (opens in Excel with Hebrew), one row per task, all columns of the table.
+- Rows are read 1,000 at a time and written as they arrive. The file gets its final name only when the export is complete; a failed run leaves nothing behind.
+- If the database is unreachable or refuses the key, the script prints one line to stderr and exits with code 1 (code 2 for bad arguments or missing settings). It never prints the key.
+- `backups/` is for local use; do not commit backup files (they contain students' data).
 
 ## Not done yet
 

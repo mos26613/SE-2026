@@ -5,6 +5,7 @@ import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
+import { groupIntoSections } from '../tasks/sections'
 
 /**
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
@@ -12,7 +13,8 @@ import TaskCard from '../components/TaskCard'
  * Layout (docs/ui/dashboard.md):
  *   header (title, sign out)
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
- *   task list, soonest deadline first (the backend's order; date sections: US 4.2.1, AB#23)
+ *   task list, soonest deadline first, in date sections: Past deadline, Today, Tomorrow,
+ *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js)
  *   study assistant chat, bottom corner (US 5.3.1, AB#43)
  */
 export default function DashboardPage({ token }) {
@@ -52,6 +54,7 @@ export default function DashboardPage({ token }) {
       <header className="dashboard-header">
         <h1>My tasks</h1>
         <nav className="header-links">
+          <Link to="/calendar">Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
           <Link to="/redact">Hide personal information</Link>
           <button type="button" className="link-button" onClick={signOut}>Sign out</button>
@@ -85,13 +88,22 @@ export default function DashboardPage({ token }) {
               {state.tasks.length} {state.tasks.length === 1 ? 'task' : 'tasks'} from {courseCount}{' '}
               {courseCount === 1 ? 'course' : 'courses'}
             </p>
-            <ul className="task-list" aria-label="Tasks">
-              {state.tasks.map((task) => (
-                <li key={task.moodle_id}>
-                  <TaskCard task={task} />
-                </li>
+            <section className="task-sections" aria-label="Tasks">
+              {groupIntoSections(state.tasks).map((section) => (
+                <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
+                  <h2 id={`section-${section.key}`} className="section-title">
+                    {section.label} <span className="section-count">({section.tasks.length})</span>
+                  </h2>
+                  <ul className="task-list" aria-label={section.label}>
+                    {section.tasks.map((task) => (
+                      <li key={task.moodle_id}>
+                        <TaskCard task={task} />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </section>
           </>
         )}
       </main>
