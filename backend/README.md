@@ -28,6 +28,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/ai_filter.py` | The Gemini step. Anonymizes the prompt first. Never blocks saving: if Gemini is missing, busy or fails, tasks are saved without AI fields (one automatic retry on 5xx) |
 | `app/db.py` | Saving and reading. `SupabaseStore` for the real database, `MemoryStore` for dev mode and tests. The only file to change if the table's columns differ |
 | `app/db_retry.py` | Retries database calls that fail for a passing reason (network drop, timeout, Supabase busy), with exponential backoff. See "Timeouts and retries" below |
+| `app/logging_config.py` | The log format (US 3.2.4, AB#402): a UTC timestamp on every line, `LOG_LEVEL` and `LOG_FORMAT` (text or JSON), with the privacy filter of `app/log_privacy.py`. See "Server logs" below |
 | `app/auth.py` | Checks the student's Supabase login token |
 | `app/config.py` | Settings from the root `.env` |
 | `app/db_health.py` | Checks on startup that Supabase answers with our URL and key, and logs the result |
@@ -37,6 +38,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `tests/test_anonymizer.py` | Tests for the anonymization rules |
 | `tests/test_db_health.py` | Connection diagnostics: connected, wrong key, wrong URL, no network, SSL error, timeout, dev mode (Supabase faked, no internet needed) |
 | `tests/test_db_retry.py` | Timeouts and retries: which errors are retried, the backoff, and simulated network failures against `SupabaseStore` and the API (no internet needed) |
+| `tests/test_sync_logging.py` | Sync logs: the summary line, the traceback and details of a database failure, no task content or tokens in them, the JSON format and `LOG_LEVEL` |
 
 ## Endpoints
 
@@ -158,6 +160,21 @@ What is removed so far:
 - **When it gives up:** the endpoint answers as before (502 with a short message such as "Could not read tasks from the database"). Every retry is logged as a warning and the final failure as an error, with the operation, the attempt and the error code, never the data.
 
 The worst case for one database call is about 30 seconds (three tries of 10 seconds plus the waits); a sync makes two calls.
+
+### Server logs (US 3.2.4)
+
+The backend logs to stdout only (`docker compose logs backend`). Every line starts with a UTC timestamp, to the millisecond:
+
+```
+2026-12-03T18:04:11.532Z INFO task-api: Sync finished: user_id=6f1c...e2 received=12 unique=12 new=2 updated=1 unchanged=9 filtered_out=1 ai_applied=True rows_written=3 duration_ms=840
+2026-12-03T18:05:02.107Z ERROR task-api: Saving tasks failed: operation=upsert user=6f1c...e2 rows=3 error=APIError [PGRST000]: ... duration_ms=31250
+Traceback (most recent call last): ...
+```
+
+- **Every successful sync** writes one `Sync finished` line: the student's user id (a UUID, never the email), what arrived, what was new, changed or unchanged, how many rows were written and how long it took.
+- **A database failure during a sync** writes the full traceback, with the operation (`existing_tasks` or `upsert`), the user id, the number of rows, the error type and code, and the time until it failed (retries included). The student still gets the same 502 answer.
+- **Never in the logs:** task titles, descriptions, links, emails or tokens. The rules: [docs/security/logging-privacy.md](../docs/security/logging-privacy.md).
+- **Settings:** `LOG_LEVEL` (default `INFO`; `WARNING` hides the sync summaries) and `LOG_FORMAT` (`text` by default, or `json`: one object per line, with the fields above as separate keys, e.g. `{"time": "...", "level": "INFO", "logger": "task-api", "message": "Sync finished: ...", "event": "sync_finished", "user_id": "...", "new": 2, ...}`).
 
 The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend relies on:
 
