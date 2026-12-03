@@ -40,7 +40,7 @@ The student marks what must not be sent to the AI. Only what they mark is hidden
 | Marks stay on the right spot | Stored as fractions of the page (0 to 1), so they do not move when the page is shown at another size |
 | Removing a mark | Every mark has a × button. In text, × shows the part again |
 | Pasted text | Selected parts become the fixed word `[הוסתר]`, whatever their length. Overlapping parts merge. While there are marks the text is read-only; editing it removes all marks, because they point at positions in the old text |
-| Continue | Flattens the pages (below) and hands `{ kind: 'file', pages: [{ name, type, blob, url, width, height }] }` or `{ kind: 'text', text }` to the next step. The marks and the file name are never passed on |
+| Continue | Flattens the pages (below) and hands `{ kind: 'file', pages: [{ name, type, blob, url, width, height }] }` or `{ kind: 'text', text }` to the next step. The marks and the file name are never passed on. While the pages are prepared ("Preparing pages…"), the marks, the file picker and the File / Paste text tabs are locked, so the images match what is on screen |
 
 ## Flattening (US 5.2.2, AB#557)
 

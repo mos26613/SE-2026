@@ -35,6 +35,10 @@ export default function RedactionPage({ onContinue }) {
   pagesRef.current = pages
   // Flattened pages this screen still owns (only when nobody took them through onContinue).
   const ownedRef = useRef([])
+  // While the pages are flattened, nothing that changes the result can be touched: the pages
+  // and marks are read when Continue is pressed, so a later change would show on screen but
+  // not be in the images that are handed on.
+  const preparing = flattenState.status === 'working'
 
   function releaseOwned() {
     releaseFlattened(ownedRef.current)
@@ -50,6 +54,7 @@ export default function RedactionPage({ onContinue }) {
   )
 
   async function pickFile(event) {
+    if (preparing) return
     const file = event.target.files?.[0]
     event.target.value = '' // picking the same file again still works
     if (!file) return
@@ -75,10 +80,12 @@ export default function RedactionPage({ onContinue }) {
   const markCount = Object.values(marks).reduce((n, list) => n + list.length, 0)
 
   function addMark(rect) {
+    if (preparing) return
     setMarks((all) => ({ ...all, [current]: [...(all[current] ?? []), { id: nextId.current++, ...rect }] }))
   }
 
   function removeMark(id) {
+    if (preparing) return
     setMarks((all) => ({ ...all, [current]: (all[current] ?? []).filter((m) => m.id !== id) }))
   }
 
@@ -87,7 +94,6 @@ export default function RedactionPage({ onContinue }) {
     setRanges([])
   }
 
-  const preparing = flattenState.status === 'working'
   const canContinue = !preparing && (mode === 'file' ? pages.length > 0 : text.trim().length > 0)
 
   function finish(result) {
@@ -130,10 +136,10 @@ export default function RedactionPage({ onContinue }) {
       </p>
 
       <div role="tablist" className="tabs">
-        <button type="button" role="tab" aria-selected={mode === 'file'} onClick={() => { setMode('file'); setHandedOver(null) }}>
+        <button type="button" role="tab" aria-selected={mode === 'file'} disabled={preparing} onClick={() => { setMode('file'); setHandedOver(null) }}>
           File
         </button>
-        <button type="button" role="tab" aria-selected={mode === 'text'} onClick={() => { setMode('text'); setHandedOver(null) }}>
+        <button type="button" role="tab" aria-selected={mode === 'text'} disabled={preparing} onClick={() => { setMode('text'); setHandedOver(null) }}>
           Paste text
         </button>
       </div>
@@ -142,7 +148,7 @@ export default function RedactionPage({ onContinue }) {
         <section className="file-marker">
           <label className="file-pick">
             Choose a PDF, scan or image
-            <input type="file" accept={ACCEPTED_TYPES.join(',')} onChange={pickFile} />
+            <input type="file" accept={ACCEPTED_TYPES.join(',')} onChange={pickFile} disabled={preparing} />
           </label>
 
           {fileState.status === 'loading' && <p className="status" role="status">Opening the file…</p>}
@@ -162,6 +168,7 @@ export default function RedactionPage({ onContinue }) {
                 marks={pageMarks}
                 onAdd={addMark}
                 onRemove={removeMark}
+                disabled={preparing}
               />
             </>
           )}

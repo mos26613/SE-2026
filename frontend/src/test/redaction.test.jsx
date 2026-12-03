@@ -179,6 +179,44 @@ describe('marking a file', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 
+  it('locks the marks, the file and the tabs while the pages are prepared', async () => {
+    // The marks and pages are read when Continue is pressed. A change made while flattening
+    // would show on screen but not be burned into the images that are handed on.
+    loadPages.mockResolvedValue(twoPages)
+    let done
+    flattenPages.mockImplementation(() => new Promise((resolve) => { done = resolve }))
+    const onContinue = vi.fn()
+    renderPage(onContinue)
+    await pick()
+    await screen.findByAltText('Page 1')
+    drag(100, 100, 300, 200)
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    const input = document.querySelector('input[type="file"]')
+    expect(input).toBeDisabled()
+    expect(screen.getByRole('tab', { name: 'File' })).toBeDisabled()
+    expect(screen.getByRole('tab', { name: 'Paste text' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove mark 1' })).toBeDisabled()
+    expect(screen.getByTestId('page-surface')).toHaveAttribute('aria-disabled', 'true')
+
+    // Even events that get through change nothing.
+    drag(400, 400, 600, 600)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove mark 1' }))
+    fireEvent.change(input, { target: { files: [new File(['%PDF'], 'other.pdf', { type: 'application/pdf' })] } })
+    expect(screen.getAllByTestId('redaction-box')).toHaveLength(1)
+    expect(screen.getByText('1 area marked')).toBeInTheDocument()
+    expect(loadPages).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
+
+    done([flatPage(1), flatPage(2)])
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
+    expect(flattenPages.mock.calls[0][0][0].marks).toHaveLength(1)
+    expect(input).toBeEnabled()
+    expect(screen.getByRole('tab', { name: 'Paste text' })).toBeEnabled()
+    drag(400, 400, 600, 600)
+    expect(screen.getAllByTestId('redaction-box')).toHaveLength(2)
+  })
+
   it('explains when the pages cannot be flattened, and hands nothing over', async () => {
     loadPages.mockResolvedValue(twoPages)
     flattenPages.mockImplementation(async () => {

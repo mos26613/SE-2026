@@ -121,6 +121,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .page-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 .hint { color: var(--muted); margin: 0.5rem 0; }
 .page-surface { position: relative; touch-action: none; user-select: none; cursor: crosshair; border: 1px solid var(--border); background: #fff; line-height: 0; }
+.page-surface.locked { cursor: wait; }
 .page-surface img { display: block; width: 100%; height: auto; pointer-events: none; }
 /* Opaque black, never a blur: what is marked must not be readable. */
 .redaction-box { position: absolute; background: #000; opacity: 1; }
