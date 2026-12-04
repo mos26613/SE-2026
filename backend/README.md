@@ -29,6 +29,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/ai_filter.py` | The Gemini step. Anonymizes the prompt first. Never blocks saving: if Gemini is missing, busy or fails, tasks are saved without AI fields (one automatic retry on 5xx) |
 | `app/db.py` | Saving and reading. `SupabaseStore` for the real database, `MemoryStore` for dev mode and tests. The only file to change if the table's columns differ |
 | `app/db_retry.py` | Retries database calls that fail for a passing reason (network drop, timeout, Supabase busy), with exponential backoff. See "Timeouts and retries" below |
+| `app/logging_config.py` | The log format (US 3.2.4, AB#402): a UTC timestamp on every line, `LOG_LEVEL` and `LOG_FORMAT` (text or JSON), with the privacy filter of `app/log_privacy.py`. See "Server logs" below |
 | `app/auth.py` | Checks the student's Supabase login token |
 | `app/config.py` | Settings from the root `.env` |
 | `app/db_health.py` | Checks on startup that Supabase answers with our URL and key, and logs the result |
@@ -38,6 +39,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `tests/test_anonymizer.py` | Tests for the anonymization rules |
 | `tests/test_db_health.py` | Connection diagnostics: connected, wrong key, wrong URL, no network, SSL error, timeout, dev mode (Supabase faked, no internet needed) |
 | `tests/test_db_retry.py` | Timeouts and retries: which errors are retried, the backoff, and simulated network failures against `SupabaseStore` and the API (no internet needed) |
+| `tests/test_sync_logging.py` | Sync logs: the summary line, the traceback and details of a database failure, no task content or tokens in them, the JSON format and `LOG_LEVEL` |
 
 ## Endpoints
 
@@ -52,7 +54,8 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | POST | `/api/auth/refresh` | Same clients (US 1.1.2, AB#188) | `{"refresh_token"}` from the last `/login` or `/refresh` answer. Returns a new pair in the same shape. A refresh token works once: always keep the new one. 401 when the token is unknown, already used, or revoked (for example by a password reset): sign in again |
 | GET | `/api/tasks` | Dashboard | The student's tasks, soonest deadline first. `?include_filtered=true` also returns items Gemini marked as not relevant |
 | PATCH | `/api/tasks/{moodle_id}` | Dashboard task card (US 3.3.3, AB#418) | `{"notes": "..."}` (up to 2,000 characters; empty or `null` clears) and/or `{"acknowledge_deadline_change": true}`. Only these two: any other field (status, title, deadline) is rejected with 422, because the title, the description and the deadline come from Moodle. Returns the saved task; 404 for a task the student does not have. The sync never writes `notes`; when Moodle moves the deadline of a task with notes, it sets `deadline_change_pending` and `previous_due_date` so the dashboard can say from when to when. **Run `supabase/migrations/20261203180000_task_notes.sql` before deploying:** the sync reads the new columns |
-| GET | `/api/tasks/summary` | Dashboard widgets | `{overdue, due_today, due_this_week, as_of}` for open, relevant tasks. Windows run from the moment of the request: overdue = the deadline has passed; due today = within the next 24 hours (the dashboard shows this card as "Next 24 hours"); due this week = within the next 7 days (the 24-hour ones included). Tasks without a due date are not counted. Counted from the same tasks as `GET /api/tasks`, so the numbers match the list |
+| GET | `/api/dashboard` | Dashboard, when it opens (US 4.1.2, AB#20) | `{tasks, summary}`: the list of `GET /api/tasks` and the counts of `GET /api/tasks/summary`, from **one** database query and one request. 502 when the database fails. See [docs/performance/dashboard_load.md](../docs/performance/dashboard_load.md) |
+| GET | `/api/tasks/summary` | Dashboard widgets (before US 4.1.2), other clients | `{overdue, due_today, due_this_week, as_of}` for open, relevant tasks. Windows run from the moment of the request: overdue = the deadline has passed; due today = within the next 24 hours (the dashboard shows this card as "Next 24 hours"); due this week = within the next 7 days (the 24-hour ones included). Tasks without a due date are not counted. Counted from the same tasks as `GET /api/tasks`, so the numbers match the list |
 | GET | `/api/tasks/export` | Dashboard header (US 3.4.2, AB#434) | `?format=ics` (default) or `?format=csv`. All upcoming deadlines (deadline still ahead, not done, not filtered out) as a file download (`Content-Disposition: attachment`). ICS: one event per task at the deadline with a reminder a day before and a stable `UID`, so importing again updates instead of duplicating; opens in Google Calendar, Outlook and Apple Calendar. CSV: UTF-8 with a BOM for Excel, deadlines in Israel time, formula-like cells neutralized. The file is streamed in ~64 KB chunks (`app/export.py`); the task list itself is read in one query, like the dashboard, which is fine at our size |
 | GET | `/api/google/status` | Google Calendar page (US 4.4.1, AB#31) | `{connected, google_email, connected_at, available}`. `available` is false when the server has no Google OAuth settings. `Cache-Control: no-store` on all four `/api/google` answers |
 | GET | `/api/google/connect` | Same page | `{authorization_url}`: Google's consent screen, to send the browser to. Asks only for `openid email` and `calendar.app.created` (the app's own calendar, not the student's other calendars), with PKCE and an encrypted `state` that holds the student's id and expires after 10 minutes. 503 when the server has no Google settings |
@@ -63,7 +66,9 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | POST | `/api/appeals/analyze` | Appeal page (US 5.4.1, AB#47) | `{"course", "assignment", "grader_comments", "my_answer", "confirmed": true}` (up to 200 / 300 / 4,000 / 8,000 characters, all required). The texts arrive already marked by the student, with hidden parts as `[הוסתר]`. `confirmed` must be the JSON value `true`: the dashboard sends it only after the student reviewed exactly this text and ticked the confirmation box. Returns `{"analysis"}`: possible grounds for an appeal, weak points and a recommendation, from Gemini. Nothing is stored. 422 for missing, too long or unconfirmed input; 503 with a message for the student when Gemini is unavailable |
 | POST | `/api/appeals/letter` | Appeal page (US 5.4.2, AB#48) | The same body as `/api/appeals/analyze`, plus an optional `"analysis"` (up to 8,000 characters, the text that endpoint returned). Returns `{"letter", "blanks"}`: a formal Hebrew appeal letter. Gemini writes only the opening, the arguments and the request (JSON); the backend adds the fixed header, greeting and closing, and the blanks `[שם המרצה]`, `[תאריך]`, `[שם הסטודנט]`, `[מספר זהות]`, which the dashboard fills in the browser, so these details are never sent. Nothing is stored. 422 / 503 as for `/api/appeals/analyze` |
 
-Every `/api` request except the `/api/auth/...` endpoints (signup, login, refresh, password reset) must send the student's Supabase login token: `Authorization: Bearer <access_token>`. The token comes from supabase-js in the dashboard, or from `POST /api/auth/login` for other clients.
+Every `/api` request except the `/api/auth/...` endpoints (signup, login, refresh, password reset) must send the student's Supabase login token: `Authorization: Bearer <access_token>`. The token comes from Supabase Auth in the dashboard, or from `POST /api/auth/login` for other clients.
+
+Answers over 1 KB are gzipped when the client sends `Accept-Encoding: gzip` (browsers and `httpx` do), and browsers may keep the CORS preflight answer for 2 hours (US 4.1.2).
 In **dev mode** (`SUPABASE_URL` empty or still the placeholder) no token is needed and data is kept in memory until the server restarts, so you can try everything from `/docs` right away.
 
 Example sync body:
@@ -163,6 +168,21 @@ What is removed so far:
 - **When it gives up:** the endpoint answers as before (502 with a short message such as "Could not read tasks from the database"). Every retry is logged as a warning and the final failure as an error, with the operation, the attempt and the error code, never the data.
 
 The worst case for one database call is about 30 seconds (three tries of 10 seconds plus the waits); a sync makes two calls.
+
+### Server logs (US 3.2.4)
+
+The backend logs to stdout only (`docker compose logs backend`). Every line starts with a UTC timestamp, to the millisecond:
+
+```
+2026-12-03T18:04:11.532Z INFO task-api: Sync finished: user_id=6f1c...e2 received=12 unique=12 new=2 updated=1 unchanged=9 filtered_out=1 ai_applied=True rows_written=3 duration_ms=840
+2026-12-03T18:05:02.107Z ERROR task-api: Saving tasks failed: operation=upsert user=6f1c...e2 rows=3 error=APIError [PGRST000]: ... duration_ms=31250
+Traceback (most recent call last): ...
+```
+
+- **Every successful sync** writes one `Sync finished` line: the student's user id (a UUID, never the email), what arrived, what was new, changed or unchanged, how many rows were written and how long it took.
+- **A database failure during a sync** writes the full traceback, with the operation (`existing_tasks` or `upsert`), the user id, the number of rows, the error type and code, and the time until it failed (retries included). The student still gets the same 502 answer.
+- **Never in the logs:** task titles, descriptions, links, emails or tokens. The rules: [docs/security/logging-privacy.md](../docs/security/logging-privacy.md).
+- **Settings:** `LOG_LEVEL` (default `INFO`; `WARNING` hides the sync summaries) and `LOG_FORMAT` (`text` by default, or `json`: one object per line, with the fields above as separate keys, e.g. `{"time": "...", "level": "INFO", "logger": "task-api", "message": "Sync finished: ...", "event": "sync_finished", "user_id": "...", "new": 2, ...}`).
 
 The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend relies on:
 

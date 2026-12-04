@@ -5,8 +5,9 @@ Docker Compose passes the root .env to the container; when you run the backend d
 from the backend/ folder, the root .env is read too (backend/.env also works).
 """
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -88,6 +89,19 @@ class Settings(BaseSettings):
     # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     # Changing it makes the saved connections unreadable: every student must connect again.
     google_token_encryption_key: str = ""
+
+    # Server logs (US 3.2.4, see logging_config.py). text is easy to read in `docker compose logs`;
+    # json writes one object per line, for a log service. Either way every line has a UTC timestamp.
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_format: Literal["text", "json"] = "text"
+
+    @field_validator("log_level", "log_format", mode="before")
+    @classmethod
+    def _normalize_case(cls, value, info):
+        if not isinstance(value, str):
+            return value
+        value = value.strip()
+        return value.upper() if info.field_name == "log_level" else value.lower()
 
     @property
     def dev_mode(self) -> bool:

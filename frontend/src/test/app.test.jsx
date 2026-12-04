@@ -28,8 +28,19 @@ describe('App routing', () => {
 
   it('shows the dashboard to a signed-in student', async () => {
     session.current = { access_token: 'tok' }
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ tasks: [], summary: null }) }))
     render(<MemoryRouter initialEntries={['/login']}><App /></MemoryRouter>)
     expect(await screen.findByRole('heading', { name: 'My tasks' })).toBeInTheDocument()
+    expect(await screen.findByText('No tasks yet')).toBeInTheDocument()
+  })
+
+  // US 4.1.2: these pages are not in the first download, and still open when the student goes there.
+  it.each([
+    ['/redact', 'heading', /Hide personal information/i],
+    ['/forgot-password', 'button', /send/i],
+  ])('loads %s when it is opened', async (path, role, name) => {
+    session.current = { access_token: 'tok' }
+    render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
+    expect(await screen.findByRole(role, { name })).toBeInTheDocument()
   })
 })

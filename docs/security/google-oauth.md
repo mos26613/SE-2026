@@ -45,8 +45,8 @@ Through the dashboard, every database call acts as the student, as in the rest o
 | React runs the effect twice in dev mode | The callback page sends the code only once (a code works once; a second try would show an error after a success) |
 | The student unticks the calendar permission on Google's screen | The backend checks the granted scopes and asks to connect again |
 | Google gives no refresh token to a student who allowed access before | `access_type=offline` and `prompt=consent` on every connect |
-| Connecting again leaves the old access behind | The old token is revoked at Google after the new one is saved |
-| The database write fails after Google gave a token | The new token is revoked at once, so no access is left without a record |
+| Connecting again leaves the old access behind | Only when the student connects a different Google account: the old account's token is revoked after the new one is saved. Connecting the same account again revokes nothing, because Google's revoke ends the app's whole access to that account, the new token too. If either e-mail is unknown nothing is revoked; an old access left behind is still listed in the student's Google account (Third-party connections) |
+| The database write fails after Google gave a token | The new token is revoked at once, so no access is left without a record (not when the saved connection is the same account, whose saved token would die with it) |
 | Tokens in logs | Codes, tokens, the state, the client secret and the key are never logged (tested) |
 | The session expired while the student was at Google | The callback page asks to sign in and connect again |
 

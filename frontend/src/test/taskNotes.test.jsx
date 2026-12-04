@@ -17,7 +17,10 @@ const NOW = new Date('2026-12-01T12:00:00+02:00')
 const base = { moodle_id: 'hw3', title: 'Homework 3', course_name: 'Algorithms', due_date: '2026-12-12T23:59:00+02:00', status: 'open' }
 const moved = { ...base, notes: 'Plan: start on the 18th', deadline_change_pending: true, previous_due_date: '2026-12-20T23:59:00+02:00' }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  sessionStorage.clear() // no saved dashboard from another test (US 4.1.2)
+})
 afterEach(() => vi.unstubAllGlobals())
 
 describe('TaskCard notes', () => {
@@ -99,7 +102,9 @@ function mockServer({ tasks, patch }) {
       if (a instanceof Error) return Promise.reject(a)
       return Promise.resolve({ ok: a.status < 400, status: a.status, json: async () => a.body })
     }
-    const body = url.endsWith('/summary') ? { overdue: 0, due_today: 0, due_this_week: 1 } : tasks
+    // The dashboard loads the list and the counts in one request, GET /api/dashboard (US 4.1.2).
+    expect(url).toBe('http://api.test/api/dashboard')
+    const body = { tasks, summary: { overdue: 0, due_today: 0, due_this_week: 1 } }
     return Promise.resolve({ ok: true, status: 200, json: async () => body })
   })
   vi.stubGlobal('fetch', fn)
