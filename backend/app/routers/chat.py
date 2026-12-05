@@ -7,12 +7,15 @@ for this student (US 5.3.2, AB#44), so it can only ever see their own tasks.
 
 GET /api/chat/quick?q=next|week|month|overdue: the quick-question buttons (US 5.3.5, AB#572),
 answered from the same tasks without any AI call (see quick_questions.py).
+
+POST /api/chat counts toward the student's daily AI quota and has a per-minute limit (US 5.1.2, AB#36,
+see ai_quota.py); the quick questions don't.
 """
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from .. import chat, quick_questions
+from .. import ai_quota, chat, quick_questions
 from ..auth import CurrentUser, get_current_user
 from ..config import Settings, get_settings
 from ..db import TaskStore
@@ -30,18 +33,22 @@ log = logging.getLogger("task-api")
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
-@router.post("", response_model=chat.ChatReply)
+@router.post("", response_model=chat.ChatReply, dependencies=[Depends(limit_per_student)])
 def ask(
     payload: chat.ChatRequest,
+    response: Response,
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
     store: TaskStore = Depends(_store),
+    usage: ai_quota.UsageStore = Depends(ai_quota.get_usage_store),
 ) -> chat.ChatReply:
     def load_tasks():
         return store.list_tasks(user.id, include_filtered=False)
 
     try:
-        return chat.ChatReply(reply=chat.answer(payload.messages, settings, load_tasks))
+        # The daily AI quota and token tracking (US 5.1.2, AB#36).
+        with ai_quota.metered(usage, user.id, settings, "chat", response):
+            return chat.ChatReply(reply=chat.answer(payload.messages, settings, load_tasks))
     except chat.AssistantUnavailable as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
 
