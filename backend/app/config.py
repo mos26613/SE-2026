@@ -57,6 +57,16 @@ class Settings(BaseSettings):
     # Which websites may call the API from a browser (the dashboard, the extension).
     # Comma-separated, e.g. "http://localhost:5173,chrome-extension://abcdefg"
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    # The Chrome extension IDs that may call the API (US 2.4.4, see transport.py). Comma-separated,
+    # either the bare ID or "chrome-extension://<id>". Empty in dev mode = any extension (Load unpacked
+    # gives a new ID on every computer); empty in production = no extension.
+    extension_origins: str = ""
+
+    # HTTPS only (US 2.4.4, see transport.py). Turn on in production, behind the proxy that holds the
+    # TLS certificate: plain HTTP is refused with 403 and answers carry Strict-Transport-Security.
+    # Requests to localhost (the Docker health check, local development) are never refused.
+    enforce_https: bool = False
+    hsts_max_age_seconds: int = Field(31_536_000, ge=0)  # one year
 
     # Where the link in the verification email sends a new student (the dashboard's address).
     # Empty = use the "Site URL" from the Supabase dashboard. To change it, also add the address under
@@ -117,6 +127,23 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def extension_origin_list(self) -> list[str]:
+        from .transport import extension_origin
+
+        return [extension_origin(o) for o in self.extension_origins.split(",") if o.strip()]
+
+    @field_validator("extension_origins")
+    @classmethod
+    def _check_extension_ids(cls, value: str) -> str:
+        # A typo in an ID would quietly lock the extension out: fail at startup instead.
+        from .transport import extension_origin
+
+        for item in value.split(","):
+            if item.strip():
+                extension_origin(item)
+        return value
 
 
 @lru_cache

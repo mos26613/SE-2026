@@ -8,7 +8,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { MSG } = require("../messages.js");
-const { loadBackground, fakeStorage, flush } = require("./helpers/background_harness.js");
+const { loadBackground, fakeStorage, flush, TEST_JWT } = require("./helpers/background_harness.js");
 
 const EXPIRED = { state: "SESSION_EXPIRED", reason: "MOODLE_servicerequireslogin" };
 const LOGGED_OUT = { state: "LOGGED_OUT", reason: "NOT_LOGGED_IN_PAGE" };
@@ -171,7 +171,7 @@ test("a malformed session problem in SCRAPED_DATA is rejected and frees the lock
 });
 
 test("after Chrome restarts, the badge is drawn again from the saved status", async (t) => {
-  const storage = fakeStorage({ jwtToken: "jwt" });
+  const storage = fakeStorage({ jwtToken: TEST_JWT });
   const first = await loadBackground({ storage });
   await pageLoadSync(first, { sessionProblem: LOGGED_OUT });
   await flush();

@@ -14,7 +14,8 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
 | `sync_scheduler.js` | Decides whether a sync may start: one page-load sync per 15 minutes, never two at once (US 2.2.3). Tested in `tests/` |
 | `messages.js` | The message types the popup, background and content script send each other, what each one carries, and `validate()` for them (US 2.1.4). Tested in `tests/` |
-| `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend, keeps the sync status and the toolbar badge |
+| `api.js` | Every call to the backend: HTTPS only (http just for localhost), the login token in the `Authorization` header, a 15-second timeout, and clear Hebrew messages for each failure (US 2.4.4). Tested in `tests/` |
+| `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend (through `api.js`), keeps the sync status and the toolbar badge |
 | `popup.html`, `popup.js` | The popup: status, last sync time, Sync Now, temporary token box |
 
 ## Where the tasks come from (US 2.3.1, AB#478)
@@ -80,6 +81,25 @@ What happens then:
 
 **When the warning goes away:** when the student logs in again. Moodle then sets a new session cookie, which `chrome.cookies.onChanged` reports, or the next sync works. Reloading a Moodle page with the same cookie does **not** clear a problem Moodle reported: the cookie was there all along, so it proves nothing.
 
+## Secure calls to the backend (US 2.4.4, AB#485)
+
+Every request to our backend goes through `authorizedFetch()` in `api.js`:
+
+- **HTTPS only (Task 498):** the address must be `https://`. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`, while developing. Any other `http://` address is refused **before** anything is sent, so the token never travels in the clear. The request also uses `credentials: "omit"` (no cookies go to the API) and `redirect: "error"` (a redirect could carry the token to another address). The backend's address is `API_BASE_URL` in `api.js`; for production, change it to the `https://` address and add that address to `host_permissions` in `manifest.json`.
+- **The login token (Task 499):** the Supabase token from the popup goes in `Authorization: Bearer <token>`. Without a token, or with something that is not shaped like a JWT (three base64url parts), **nothing is sent**: the status becomes `NO_TOKEN` ("לא מחובר/ת ל-Task Hub" in the popup, a red `!` on the icon), and the 15-minute window is given back, so the first page after pasting the token syncs right away. The popup also says at once when the pasted text is not a JWT. The token is never written to the console.
+- **Timeouts and connection errors (Task 501):** an `AbortController` stops a request that has no answer after 15 seconds. Each failure has its own message in Hebrew, shown in the popup after Sync Now, and the sync lock is always freed:
+
+| What happened | Status | Message (start) |
+|---|---|---|
+| No token / not a JWT | `NO_TOKEN` | "לא מחובר/ת ל-Task Hub…" / "טוקן ההתחברות… אינו תקין…" |
+| `401` / `403` | `AUTH_EXPIRED` | "ההתחברות ל-Task Hub פגה…" |
+| `403 HTTPS is required` (the backend refused plain HTTP) | `ERROR` | "החיבור לשרת Task Hub אינו מאובטח…" |
+| No answer within 15 seconds | `ERROR` | "שרת Task Hub לא ענה בזמן…" |
+| No connection (server down, offline) | `ERROR` | "אין חיבור לשרת Task Hub…" |
+| `5xx` | `ERROR` | "שרת Task Hub נתקל בשגיאה…" |
+
+The backend side (HTTPS with HSTS in production, CORS only for our extension's ID) is in `backend/README.md`, "Secure transport".
+
 ## Messages between the parts of the extension (US 2.1.4, AB#473)
 
 The popup, the background service worker and the content script talk with `chrome.runtime` / `chrome.tabs` messages. Every type is listed in `messages.js` (`MSG`), with what it carries and what it answers:
@@ -114,9 +134,10 @@ Tests: `tests/lifecycle.test.js` (the listeners, install vs. update, and stop/re
 
 1. Start the backend (`backend/README.md`).
 2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → this `extension/` folder.
-3. Paste a Supabase login token into the popup's token box (temporary until sign-in is built into the extension).
+3. Paste a Supabase login token into the popup's token box (temporary until sign-in is built into the extension). Without one, nothing is sent and the popup says "לא מחובר/ת ל-Task Hub" (US 2.4.4).
 4. Open Moodle, click the extension icon → **Sync Now**. The tasks appear on the dashboard (http://localhost:5173).
-5. To see the session alerts (US 2.4.2): log out of Moodle and open any Moodle page, or click **Sync Now**. The icon gets an orange `!`, and the popup says Logged Out with a link to the login page. Log in again: the warning goes away.
+5. To see the connection errors (US 2.4.4): stop the backend and click **Sync Now**. The popup says there is no connection to the Task Hub server.
+6. To see the session alerts (US 2.4.2): log out of Moodle and open any Moodle page, or click **Sync Now**. The icon gets an orange `!`, and the popup says Logged Out with a link to the login page. Log in again: the warning goes away.
 
 After changing a file, click the reload arrow on the extension in `chrome://extensions` and refresh the Moodle tab.
 
@@ -129,4 +150,4 @@ npm install
 npm test
 ```
 
-`tests/moodle.test.js` covers the calendar service, the throttle and the session signals of US 2.4.2 (401, a redirect to the login page, the login error codes, a visitor's page and the login page); `tests/session_alerts.test.js` runs the real `background.js` for US 2.4.2: the status and the toolbar badge for each case, nothing sent to the backend, the 15-minute window given back, the warning kept on a page reload and cleared by a new login or a working sync, Sync Now, and the badge after a restart; `tests/messages.test.js` also checks that `content.js` reports a session problem instead of falling back to the page; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, the Logged Out / Session Expired alert with its login link, and Open Dashboard; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
+`tests/api.test.js` covers `api.js` (US 2.4.4): which addresses count as secure, the `Authorization` header, no request without a valid token, the 15-second timeout, and the message for each failure; `tests/secure_transport.test.js` runs the real `background.js` for US 2.4.4: what a sync sends, the `NO_TOKEN` status and the window given back, a timeout (with mocked timers), the backend down, a 500 and a 401, and no token in the console; `tests/moodle.test.js` covers the calendar service, the throttle and the session signals of US 2.4.2 (401, a redirect to the login page, the login error codes, a visitor's page and the login page); `tests/session_alerts.test.js` runs the real `background.js` for US 2.4.2: the status and the toolbar badge for each case, nothing sent to the backend, the 15-minute window given back, the warning kept on a page reload and cleared by a new login or a working sync, Sync Now, and the badge after a restart; `tests/messages.test.js` also checks that `content.js` reports a session problem instead of falling back to the page; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, the Logged Out / Session Expired alert with its login link, and Open Dashboard; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
