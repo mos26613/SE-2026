@@ -212,6 +212,12 @@ button:disabled { opacity: 0.6; cursor: default; }
 .countdown { font-variant-numeric: tabular-nums; font-weight: 600; }
 .countdown-overdue { color: #c62828; }
 
+/* Google account (US 4.4.1) */
+.google-panel { display: grid; gap: 0.75rem; justify-items: start; padding: 1.25rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+.google-panel p { margin: 0; }
+.google-hint { color: var(--muted); font-size: 0.9rem; }
+.google-notice { padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.google-error { color: var(--danger); }
 /* Confirm before sending (US 5.2.3) */
 .confirm-send { display: grid; gap: 0.75rem; }
 .confirm-send h2 { margin: 0.5rem 0 0; }

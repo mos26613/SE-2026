@@ -263,3 +263,57 @@ export async function confirmPasswordReset(accessToken, password) {
 }
 
 export const PASSWORD_RULES = 'Password must be at least 8 characters and contain at least one uppercase letter and one digit'
+
+// --- Google account (US 4.4.1, AB#31) ---------------------------------------------------------
+// The flow is described in docs/security/google-oauth.md. Every call needs the student's login.
+
+async function googleRequest(accessToken, path, { method = 'GET', body } = {}) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/google/${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      // The callback page's address held Google's code: never send it on as a Referer.
+      referrerPolicy: 'no-referrer',
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = 'Something went wrong with the Google connection. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+    } catch {
+      // keep the general message
+    }
+    throw new ApiError(response.status, detail)
+  }
+  return response.json()
+}
+
+/** GET /api/google/status: { connected, google_email, connected_at, available }. */
+export function fetchGoogleStatus(accessToken) {
+  return googleRequest(accessToken, 'status')
+}
+
+/** GET /api/google/connect: Google's consent URL, to send the browser to. */
+export async function startGoogleConnect(accessToken) {
+  const { authorization_url: url } = await googleRequest(accessToken, 'connect')
+  return url
+}
+
+/** POST /api/google/callback: finish the connection with the code and state Google sent back. */
+export function finishGoogleConnect(accessToken, code, state) {
+  return googleRequest(accessToken, 'callback', { method: 'POST', body: { code, state } })
+}
+
+/** POST /api/google/disconnect: revoke the access at Google and forget it. */
+export function disconnectGoogle(accessToken) {
+  return googleRequest(accessToken, 'disconnect', { method: 'POST' })
+}
