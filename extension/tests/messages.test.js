@@ -4,12 +4,14 @@
 // Part 1: messages.js on its own (the message types and validate()).
 // Part 2: the background worker rejects malformed messages and answers every known one.
 // Part 3: content.js answers FORCE_SCRAPE even when reading the page fails.
+// Part 4: content.js and the Moodle login (US 2.4.2): it reports a logged-out or expired session.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
 const M = require("../messages.js");
+const RealMoodle = require("../moodle.js");
 const { loadBackground, EXTENSION_DIR } = require("./helpers/background_harness.js");
 
 // --- Part 1: messages.js ---
@@ -51,6 +53,22 @@ test("malformed messages are rejected with a reason", () => {
     [{ type: M.MSG.AUTH_STATE_CHANGED, state: "ACTIVE" }, /state/],
   ];
   for (const [message, reason] of bad) assert.match(M.validate(message), reason, JSON.stringify(message));
+});
+
+test("SCRAPED_DATA may carry a session problem (US 2.4.2), and only a well-formed one", () => {
+  const base = { type: M.MSG.SCRAPED_DATA, payload: [], token: "t" };
+  assert.equal(M.validate({ ...base, sessionProblem: { state: "LOGGED_OUT", reason: "LOGIN_PAGE" } }), null);
+  assert.equal(M.validate({ ...base, sessionProblem: { state: "SESSION_EXPIRED", reason: "HTTP_401" } }), null);
+  const bad = [
+    [null, /object/],
+    ["SESSION_EXPIRED", /object/],
+    [{ state: "EXPIRED", reason: "x" }, /LOGGED_OUT or SESSION_EXPIRED/],
+    [{ state: "LOGGED_OUT" }, /reason/],
+    [{ state: "LOGGED_OUT", reason: "" }, /reason/],
+  ];
+  for (const [sessionProblem, reason] of bad) {
+    assert.match(M.validate({ ...base, sessionProblem }), reason, JSON.stringify(sessionProblem));
+  }
 });
 
 test("a type name inherited from Object is not a known type", () => {
@@ -117,13 +135,18 @@ test("background: when content.js reports an error, Sync Now shows it and frees 
 // --- Part 3: content.js ---
 
 // Runs content.js in a jsdom Moodle page with fake helpers. Returns its onMessage listener.
-function loadContentScript({ moodle, domScraper, sendMessage }) {
-  const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", {
-    url: "https://moodle.jct.ac.il/my/",
+// `moodle` replaces parts of the real moodle.js (usually the network call); the session checks
+// of US 2.4.2 stay real. `url` and `bodyClass` describe the page. The page-load sync waits on a
+// timer: `runPageLoadSync()` runs it now.
+function loadContentScript({ moodle, domScraper, sendMessage, url = "https://moodle.jct.ac.il/my/", bodyClass = "" }) {
+  const dom = new JSDOM(`<!DOCTYPE html><html><body class="${bodyClass}"></body></html>`, {
+    url,
     runScripts: "outside-only",
   });
   const { window } = dom;
   const listeners = [];
+  const timers = [];
+  window.setTimeout = (fn) => timers.push(fn);
   window.chrome = {
     runtime: {
       onMessage: { addListener: (fn) => listeners.push(fn) },
@@ -131,7 +154,7 @@ function loadContentScript({ moodle, domScraper, sendMessage }) {
     },
   };
   window.fetch = async () => ({ ok: true, json: async () => ({}) }); // jsdom has no fetch
-  window.TaskHubMoodle = moodle;
+  window.TaskHubMoodle = { ...RealMoodle, ...moodle };
   window.TaskHubDomScraper = domScraper;
   window.eval(fs.readFileSync(path.join(EXTENSION_DIR, "messages.js"), "utf8"));
   window.eval(fs.readFileSync(path.join(EXTENSION_DIR, "content.js"), "utf8"));
@@ -141,7 +164,8 @@ function loadContentScript({ moodle, domScraper, sendMessage }) {
       const keepOpen = listeners[0](message, {}, (answer) => resolve(JSON.parse(JSON.stringify(answer))));
       if (!keepOpen) resolve("no answer");
     });
-  return { window, ask, close: () => window.close() };
+  const runPageLoadSync = () => Promise.all(timers.splice(0).map((fn) => fn()));
+  return { window, ask, runPageLoadSync, close: () => window.close() };
 }
 
 const failingMoodle = {
@@ -185,4 +209,108 @@ test("content.js: ignores messages that are not for it", async (t) => {
   t.after(page.close);
   assert.equal(await page.ask({ type: M.MSG.AUTH_STATE_CHANGED, state: {} }), "no answer");
   assert.equal(await page.ask(undefined), "no answer");
+});
+
+// --- content.js and the Moodle login (User Story 2.4.2, AB#483) ---
+
+const sessionExpiredMoodle = {
+  findSesskey: () => "key",
+  fetchEventsFromMoodle: async () => {
+    const error = new Error("Moodle session problem: MOODLE_servicerequireslogin");
+    error.code = "MOODLE_SESSION";
+    error.sessionProblem = { state: "SESSION_EXPIRED", reason: "MOODLE_servicerequireslogin" };
+    throw error;
+  },
+};
+
+const quiet = (page) => {
+  page.window.console.info = () => {};
+};
+
+test("content.js: a visitor's page reports Logged Out and asks Moodle nothing", async (t) => {
+  let asked = false;
+  const page = loadContentScript({
+    bodyClass: "notloggedin",
+    url: "https://moodle.jct.ac.il/",
+    moodle: { fetchEventsFromMoodle: async () => { asked = true; return []; } },
+    domScraper: { scrapeDom: () => { throw new Error("should not read the page"); } },
+  });
+  t.after(page.close);
+  assert.deepEqual(await page.ask({ type: M.MSG.FORCE_SCRAPE }), {
+    tasks: [],
+    source: "page",
+    sessionProblem: { state: "LOGGED_OUT", reason: "NOT_LOGGED_IN_PAGE" },
+  });
+  assert.equal(asked, false);
+});
+
+test("content.js: the login page reports Logged Out", async (t) => {
+  const page = loadContentScript({ url: "https://moodle.jct.ac.il/login/index.php", moodle: {}, domScraper: { scrapeDom: () => [] } });
+  t.after(page.close);
+  const answer = await page.ask({ type: M.MSG.FORCE_SCRAPE });
+  assert.deepEqual(answer.sessionProblem, { state: "LOGGED_OUT", reason: "LOGIN_PAGE" });
+});
+
+test("content.js: when Moodle refuses the request it reports the session, without the page fallback", async (t) => {
+  let fellBack = false;
+  const page = loadContentScript({
+    moodle: sessionExpiredMoodle,
+    domScraper: { scrapeDom: () => { fellBack = true; return []; } },
+  });
+  t.after(page.close);
+  quiet(page);
+  assert.deepEqual(await page.ask({ type: M.MSG.FORCE_SCRAPE }), {
+    tasks: [],
+    source: "calendar-service",
+    sessionProblem: { state: "SESSION_EXPIRED", reason: "MOODLE_servicerequireslogin" },
+  });
+  assert.equal(fellBack, false);
+});
+
+test("content.js: other Moodle errors still fall back to reading the page", async (t) => {
+  const page = loadContentScript({ moodle: failingMoodle, domScraper: { scrapeDom: () => [{ moodle_id: "dom-1" }] } });
+  t.after(page.close);
+  quiet(page);
+  assert.deepEqual(await page.ask({ type: M.MSG.FORCE_SCRAPE }), { tasks: [{ moodle_id: "dom-1" }], source: "dom" });
+});
+
+test("content.js: the page-load sync sends the session problem with its slot token", async (t) => {
+  const sent = [];
+  const page = loadContentScript({
+    moodle: sessionExpiredMoodle,
+    domScraper: { scrapeDom: () => [] },
+    sendMessage: async (message) => {
+      sent.push(JSON.parse(JSON.stringify(message)));
+      return message.type === M.MSG.SYNC_SLOT_REQUEST ? { granted: true, token: "slot-1" } : { success: true };
+    },
+  });
+  t.after(page.close);
+  quiet(page);
+  await page.runPageLoadSync();
+  assert.deepEqual(sent, [
+    { type: M.MSG.SYNC_SLOT_REQUEST },
+    {
+      type: M.MSG.SCRAPED_DATA,
+      payload: [],
+      isManual: false,
+      token: "slot-1",
+      sessionProblem: { state: "SESSION_EXPIRED", reason: "MOODLE_servicerequireslogin" },
+    },
+  ]);
+  for (const message of sent) assert.equal(M.validate(message), null);
+});
+
+test("content.js: a logged-in page-load sync sends no session problem", async (t) => {
+  const sent = [];
+  const page = loadContentScript({
+    moodle: { findSesskey: () => "key", fetchEventsFromMoodle: async () => [{ moodle_id: "1" }] },
+    domScraper: { scrapeDom: () => [] },
+    sendMessage: async (message) => {
+      sent.push(JSON.parse(JSON.stringify(message)));
+      return message.type === M.MSG.SYNC_SLOT_REQUEST ? { granted: true, token: "slot-2" } : { success: true };
+    },
+  });
+  t.after(page.close);
+  await page.runPageLoadSync();
+  assert.deepEqual(sent[1], { type: M.MSG.SCRAPED_DATA, payload: [{ moodle_id: "1" }], isManual: false, token: "slot-2" });
 });

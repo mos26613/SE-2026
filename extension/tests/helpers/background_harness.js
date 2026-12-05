@@ -1,6 +1,6 @@
 // Shared test harness: a fake chrome.storage.local and a loader that runs the real
 // background.js with a fake `chrome`, so the background tests need no browser.
-// Used by sync_scheduler.test.js, messages.test.js and lifecycle.test.js.
+// Used by sync_scheduler.test.js, messages.test.js, lifecycle.test.js and session_alerts.test.js.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -48,7 +48,9 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   const listeners = {};
   const fetches = [];
   const broadcasts = [];
+  const badge = { text: "", color: null, title: null };
   const future = Date.now() / 1000 + 3600;
+  // An array, so a test can change the cookie jar after loading (cookieList.splice(...)).
   const cookieList = cookies || [
     { name: "MoodleSessionjct", domain: "moodle.jct.ac.il", value: "x", expirationDate: future },
   ];
@@ -75,7 +77,12 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
       onChanged: { addListener: (fn) => { listeners.cookie = fn; } },
       getAll: async () => cookieList,
     },
-    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+    // The toolbar badge as it stands now (US 2.4.2): text, color and tooltip.
+    action: {
+      setBadgeText: ({ text }) => { badge.text = text; },
+      setBadgeBackgroundColor: ({ color }) => { badge.color = color; },
+      setTitle: ({ title }) => { badge.title = title; },
+    },
     tabs: {
       query: async () => [{ id: 7, url: "https://moodle.jct.ac.il/my/" }],
       sendMessage: (id, msg, cb) => setImmediate(() => cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] })),
@@ -105,7 +112,7 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
     globalThis.fetch = previous.fetch;
     fs.rmSync(dir, { recursive: true, force: true });
   };
-  return { send, storage, fetches, broadcasts, listeners, chrome, restore };
+  return { send, storage, fetches, broadcasts, listeners, chrome, badge, cookieList, restore };
 }
 
 // Waits until pending storage calls and listeners have run.
