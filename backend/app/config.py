@@ -85,6 +85,18 @@ class Settings(BaseSettings):
     ai_daily_token_limit: int = 200_000  # a backstop: long chat histories cost more per request
     ai_rate_limit_per_minute: int = 6  # per student, on each AI endpoint
 
+    # Connecting a Google account (US 4.4.1, see google_oauth.py and docs/security/google-oauth.md).
+    # From the OAuth client in Google Cloud (Web application). All three empty = the feature is off.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    # Where Google sends the browser back: the dashboard's /google/callback page. Must match one of the
+    # client's "Authorized redirect URIs" in Google Cloud exactly.
+    google_redirect_uri: str = "http://localhost:5173/google/callback"
+    # Encrypts the saved refresh tokens and the OAuth state. Make one with:
+    # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # Changing it makes the saved connections unreadable: every student must connect again.
+    google_token_encryption_key: str = ""
+
     # Server logs (US 3.2.4, see logging_config.py). text is easy to read in `docker compose logs`;
     # json writes one object per line, for a log service. Either way every line has a UTC timestamp.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

@@ -8,6 +8,8 @@ import LoginPage from './pages/LoginPage'
 // and the login page, the two a student lands on, are in the first download.
 const AppealPage = lazy(() => import('./pages/AppealPage'))
 const CalendarPage = lazy(() => import('./pages/CalendarPage'))
+const GoogleCalendarPage = lazy(() => import('./pages/GoogleCalendarPage'))
+const GoogleCallbackPage = lazy(() => import('./pages/GoogleCallbackPage'))
 const RedactionPage = lazy(() => import('./pages/RedactionPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
@@ -49,6 +51,16 @@ export default function App() {
       <Route
         path="/calendar"
         element={session ? <Later><CalendarPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
+      />
+      {/* Google account (US 4.4.1, AB#31) */}
+      <Route
+        path="/google"
+        element={session ? <Later><GoogleCalendarPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
+      />
+      {/* Open without a session too: the page itself asks the student to sign in (Google's code is single-use). */}
+      <Route
+        path="/google/callback"
+        element={<Later><GoogleCallbackPage token={session?.access_token ?? null} /></Later>}
       />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
