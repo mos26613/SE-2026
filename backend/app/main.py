@@ -34,6 +34,7 @@ from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUp
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
+from .routers import google as google_router
 from .routers import chat as chat_router
 from .summary import DashboardData, TaskSummary, summarize
 
@@ -79,6 +80,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=[
         "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
+        "X-AI-Requests-Remaining",  # the daily AI quota (US 5.1.2)
     ],
     # The browser asks first (a preflight) before every API call that sends the login token. It may keep
     # the answer this long, so a dashboard opened again within 2 hours skips that round trip (US 4.1.2).
@@ -93,6 +95,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.include_router(auth_router.router)
 app.include_router(chat_router.router)
 app.include_router(appeals_router.router)
+app.include_router(google_router.router)
 
 # One shared in-memory store for dev mode.
 _memory_store = MemoryStore()

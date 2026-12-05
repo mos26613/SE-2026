@@ -9,6 +9,7 @@ calls Gemini only through this module. That gives one controlled entry point:
 - One retry rule: a transient error ("Google is busy") is retried once after a short wait.
 - One log line per call (purpose, model, how long it took), and never the prompt or the answer,
   which can hold the student's data.
+- Token tracking (US 5.1.2, AB#36): the tokens of every call go to the request's meter (ai_quota.py).
 
 Rule for new code: do not import google.genai or create a genai.Client anywhere else.
 tests/test_ai_gateway.py checks this.
@@ -20,6 +21,7 @@ import logging
 import time
 from typing import Any
 
+from . import ai_quota
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -95,6 +97,8 @@ def generate(
     except Exception as e:
         log.warning("AI gateway: %s call to %s failed: %s", purpose, settings.gemini_model, str(e)[:200])
         raise
+    # Token tracking for the daily quota (US 5.1.2): added to the meter of the request in progress, if any.
+    ai_quota.record_call(response, settings.gemini_model)
     log.info(
         "AI gateway: %s call to %s took %.0f ms", purpose, settings.gemini_model, (time.perf_counter() - started) * 1000
     )

@@ -125,10 +125,22 @@ export async function askQuickQuestion(accessToken, question) {
 }
 
 /**
+ * The daily AI quota (US 5.1.2, AB#36): how many AI requests the student has left today, from the
+ * X-AI-Requests-Remaining header of an AI answer. null when the server did not say.
+ */
+export function aiRequestsLeft(response) {
+  const value = response.headers?.get?.('X-AI-Requests-Remaining')
+  if (value === null || value === undefined || value === '') return null
+  const left = Number(value)
+  return Number.isFinite(left) ? left : null
+}
+
+/**
  * POST /api/chat: ask the study assistant (US 5.3.1, AB#43). `messages` is the recent conversation,
  * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
+ * `onRequestsLeft` (optional) gets the AI requests left today (US 5.1.2), or null when unknown.
  */
-export async function sendChat(accessToken, messages) {
+export async function sendChat(accessToken, messages, { onRequestsLeft } = {}) {
   let response
   try {
     response = await fetch(`${API_URL}/api/chat`, {
@@ -140,10 +152,13 @@ export async function sendChat(accessToken, messages) {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  // Over the daily quota the 429 says 0 requests left; the per-minute 429 doesn't say.
+  if (response.status === 429 && aiRequestsLeft(response) === 0) onRequestsLeft?.(0)
   if (!response.ok) {
-    // 503 carries a message written for the student ("not available right now", "try again").
+    // 503 and 429 carry a message written for the student ("not available right now", "you've used
+    // your AI requests for today", "wait a few seconds").
     let detail = ''
-    if (response.status === 503) {
+    if (response.status === 503 || response.status === 429) {
       try {
         detail = (await response.json()).detail
       } catch {
@@ -153,6 +168,7 @@ export async function sendChat(accessToken, messages) {
     throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The assistant could not answer. Please try again.')
   }
   const body = await response.json()
+  onRequestsLeft?.(aiRequestsLeft(response))
   return body.reply
 }
 
@@ -176,8 +192,9 @@ async function postAppeal(path, accessToken, appeal, fallback) {
   }
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
   if (!response.ok) {
+    // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student.
     let detail = ''
-    if (response.status === 503) {
+    if (response.status === 503 || response.status === 429) {
       try {
         detail = (await response.json()).detail
       } catch {
@@ -263,3 +280,57 @@ export async function confirmPasswordReset(accessToken, password) {
 }
 
 export const PASSWORD_RULES = 'Password must be at least 8 characters and contain at least one uppercase letter and one digit'
+
+// --- Google account (US 4.4.1, AB#31) ---------------------------------------------------------
+// The flow is described in docs/security/google-oauth.md. Every call needs the student's login.
+
+async function googleRequest(accessToken, path, { method = 'GET', body } = {}) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/google/${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      // The callback page's address held Google's code: never send it on as a Referer.
+      referrerPolicy: 'no-referrer',
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = 'Something went wrong with the Google connection. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+    } catch {
+      // keep the general message
+    }
+    throw new ApiError(response.status, detail)
+  }
+  return response.json()
+}
+
+/** GET /api/google/status: { connected, google_email, connected_at, available }. */
+export function fetchGoogleStatus(accessToken) {
+  return googleRequest(accessToken, 'status')
+}
+
+/** GET /api/google/connect: Google's consent URL, to send the browser to. */
+export async function startGoogleConnect(accessToken) {
+  const { authorization_url: url } = await googleRequest(accessToken, 'connect')
+  return url
+}
+
+/** POST /api/google/callback: finish the connection with the code and state Google sent back. */
+export function finishGoogleConnect(accessToken, code, state) {
+  return googleRequest(accessToken, 'callback', { method: 'POST', body: { code, state } })
+}
+
+/** POST /api/google/disconnect: revoke the access at Google and forget it. */
+export function disconnectGoogle(accessToken) {
+  return googleRequest(accessToken, 'disconnect', { method: 'POST' })
+}

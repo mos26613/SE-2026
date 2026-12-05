@@ -12,6 +12,7 @@ erDiagram
     USERS ||--o{ COURSES : "user_id"
     USERS ||--o{ TASKS : "user_id"
     COURSES ||--o{ TASKS : "user_id + moodle_course_id"
+    USERS ||--o{ AI_USAGE : "user_id"
 
     AUTH_USERS {
         uuid id PK
@@ -49,6 +50,17 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    AI_USAGE {
+        bigint id PK
+        uuid user_id FK
+        timestamptz created_at
+        text purpose "chat, appeal-analysis, appeal-letter, task-filter"
+        text model
+        int input_tokens
+        int output_tokens
+        int total_tokens
+        boolean succeeded
+    }
 ```
 
 `auth.users` belongs to Supabase Auth. We never write to it directly.
@@ -60,6 +72,7 @@ erDiagram
 | `users` | Student profile, one row per Supabase Auth user. Filled automatically by the `on_auth_user_created` trigger. | `id` |
 | `courses` | A Moodle course of one student. | `(user_id, moodle_course_id)` |
 | `tasks` | An assignment collected from Moodle. | `(user_id, moodle_id)` |
+| `ai_usage` | One row per AI request: token counts for tracking and the daily AI quota (US 5.1.2). No texts. A student can insert and read only their own rows, never change or delete them. | `id` |
 
 ## Delete behavior
 

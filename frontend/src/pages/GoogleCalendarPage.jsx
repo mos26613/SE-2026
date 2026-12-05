@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { disconnectGoogle, fetchGoogleStatus, startGoogleConnect } from '../api'
+import { supabase } from '../supabase'
+
+/**
+ * Connect or disconnect a Google account (User Story 4.4.1, AB#31). Page: /google, linked from the
+ * dashboard header. "Connect" sends the browser to Google's consent screen; Google sends it back to
+ * /google/callback (GoogleCallbackPage), which finishes the connection and returns here.
+ *
+ * The app asks only for its own calendar (calendar.app.created): it can add a "Moodle deadlines"
+ * calendar and its events (US 4.4.2-4.4.4), and cannot read the student's other calendars.
+ */
+export default function GoogleCalendarPage({ token, redirect = (url) => window.location.assign(url) }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [state, setState] = useState({ status: 'loading', google: null, error: '' })
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState(location.state?.notice || '')
+
+  const handleError = useCallback(
+    async (err) => {
+      if (err.status === 401) {
+        await supabase.auth.signOut()
+        navigate('/login', { replace: true })
+        return
+      }
+      setState((s) => ({ ...s, status: s.google ? 'ready' : 'error', error: err.message }))
+    },
+    [navigate],
+  )
+
+  const load = useCallback(async () => {
+    setState({ status: 'loading', google: null, error: '' })
+    try {
+      setState({ status: 'ready', google: await fetchGoogleStatus(token), error: '' })
+    } catch (err) {
+      await handleError(err)
+    }
+  }, [token, handleError])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function connect() {
+    setBusy(true)
+    setNotice('')
+    try {
+      redirect(await startGoogleConnect(token))
+    } catch (err) {
+      setBusy(false)
+      await handleError(err)
+    }
+  }
+
+  async function disconnect() {
+    setBusy(true)
+    setNotice('')
+    try {
+      const google = await disconnectGoogle(token)
+      setState({ status: 'ready', google, error: '' })
+      setNotice('Your Google account was disconnected.')
+    } catch (err) {
+      await handleError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const google = state.google
+
+  return (
+    <div className="dashboard google-page">
+      <header className="dashboard-header">
+        <h1>Google Calendar</h1>
+        <nav className="header-links">
+          <Link to="/">Back to my tasks</Link>
+        </nav>
+      </header>
+
+      <main>
+        {notice && <p className="google-notice" role="status">{notice}</p>}
+
+        {state.status === 'loading' && <p className="status" role="status">Checking your Google connection…</p>}
+
+        {state.status === 'error' && (
+          <div className="status error" role="alert">
+            <p>{state.error}</p>
+            <button type="button" onClick={load}>Retry</button>
+          </div>
+        )}
+
+        {state.status === 'ready' && google && (
+          <section className="google-panel" aria-label="Google connection">
+            {!google.available && !google.connected && (
+              <p>Connecting a Google account is not available on this server yet.</p>
+            )}
+
+            {google.connected ? (
+              <>
+                <p>
+                  Connected as <strong dir="auto">{google.google_email || 'your Google account'}</strong>.
+                </p>
+                <p className="google-hint">
+                  The app can only add and update its own &quot;Moodle deadlines&quot; calendar. It cannot read
+                  your other calendars.
+                </p>
+                <button type="button" onClick={disconnect} disabled={busy}>
+                  {busy ? 'Disconnecting…' : 'Disconnect Google Calendar'}
+                </button>
+              </>
+            ) : (
+              google.available && (
+                <>
+                  <p>Connect your Google account to add your Moodle deadlines to Google Calendar.</p>
+                  <p className="google-hint">
+                    Google will ask you to allow access to a calendar the app creates. It cannot read your other
+                    calendars.
+                  </p>
+                  <button type="button" onClick={connect} disabled={busy}>
+                    {busy ? 'Opening Google…' : 'Connect Google Calendar'}
+                  </button>
+                </>
+              )
+            )}
+
+            {state.error && <p className="google-error" role="alert">{state.error}</p>}
+          </section>
+        )}
+      </main>
+    </div>
+  )
+}
