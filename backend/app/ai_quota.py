@@ -12,8 +12,11 @@ Every AI request a student makes (the chat, the appeal analysis, the appeal lett
   limit on the same endpoints is in rate_limit.RULES.
 
 What does not count: the quick questions (no AI), an injection attempt refused before Gemini
-(no call, so no row), and a request whose AI call failed (its row is saved with succeeded=false:
-its tokens are tracked and count toward the token cap, but it is not one of the day's requests).
+(no call, so no row), and a request whose Gemini call failed (an error or a timeout: Gemini
+returned nothing, so there are no tokens to record and no row is saved). A request where Gemini
+did answer but the reply could not be used (for example, an empty answer) is saved with
+succeeded=false: its tokens are tracked and count toward the token cap, but it is not one of the
+day's requests.
 
 If the usage table can't be read, the student is let through and the error is logged: a database
 hiccup should not switch the assistant off. Two requests sent at the very same moment can both pass
