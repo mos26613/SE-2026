@@ -6,7 +6,7 @@
 // plays a stop and a restart. Nothing here needs Chrome.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { fakeStorage, loadBackground, flush } = require("./helpers/background_harness.js");
+const { fakeStorage, loadBackground, flush, TEST_JWT } = require("./helpers/background_harness.js");
 
 const TASKS = [{ moodle_id: "1", title: "HW 1", course_name: "Algorithms", moodle_course_id: "10" }];
 const past = Date.now() / 1000 - 60;
@@ -64,11 +64,11 @@ test("first install starts from the default state", async (t) => {
 
 test("an extension or Chrome update keeps the token and the last sync", async (t) => {
   for (const reason of ["update", "chrome_update"]) {
-    const storage = fakeStorage({ jwtToken: "jwt", syncStatus: "CONNECTED", lastSyncTime: "2026-12-01T08:00:00Z" });
+    const storage = fakeStorage({ jwtToken: TEST_JWT, syncStatus: "CONNECTED", lastSyncTime: "2026-12-01T08:00:00Z" });
     const bg = await loadBackground({ storage });
     await bg.listeners.installed({ reason });
     bg.restore();
-    assert.equal(storage.data.jwtToken, "jwt", reason);
+    assert.equal(storage.data.jwtToken, TEST_JWT, reason);
     assert.equal(storage.data.syncStatus, "CONNECTED", reason);
     assert.equal(storage.data.lastSyncTime, "2026-12-01T08:00:00Z", reason);
     assert.equal(storage.data.syncLock, null, `${reason}: missing keys are filled in`);
@@ -110,7 +110,7 @@ test("a failing cookie read on startup is logged, not thrown", async (t) => {
 
 // Task 519/521: state lives in storage, so a stop and restart lose nothing
 test("a restart keeps the sync status, last sync time, token and 15-minute window", async (t) => {
-  const storage = fakeStorage({ jwtToken: "jwt" });
+  const storage = fakeStorage({ jwtToken: TEST_JWT });
   const first = await loadBackground({ storage });
   const slot = await first.send({ type: "SYNC_SLOT_REQUEST" });
   await first.send({ type: "SCRAPED_DATA", payload: TASKS, isManual: false, token: slot.token });
@@ -120,14 +120,14 @@ test("a restart keeps the sync status, last sync time, token and 15-minute windo
   t.after(second.restore);
   assert.equal(storage.data.syncStatus, "CONNECTED");
   assert.ok(storage.data.lastSyncTime);
-  assert.equal(storage.data.jwtToken, "jwt");
+  assert.equal(storage.data.jwtToken, TEST_JWT);
   // The 15-minute window from before the restart still holds.
   assert.equal((await second.send({ type: "SYNC_SLOT_REQUEST" })).reason, "THROTTLED");
 });
 
 test("a worker stopped mid-sync doesn't block syncing after the restart", async (t) => {
   const storage = fakeStorage({
-    jwtToken: "jwt",
+    jwtToken: TEST_JWT,
     // The lock of a sync whose worker was stopped 4 minutes ago (the lock lives 3 minutes).
     syncLock: { token: "dead-worker", startedAt: Date.now() - 4 * 60 * 1000 },
   });
@@ -142,7 +142,7 @@ test("a worker stopped mid-sync doesn't block syncing after the restart", async 
 });
 
 test("a sync still running in a live worker is respected after another worker start", async (t) => {
-  const storage = fakeStorage({ jwtToken: "jwt" });
+  const storage = fakeStorage({ jwtToken: TEST_JWT });
   const first = await loadBackground({ storage });
   const slot = await first.send({ type: "SYNC_SLOT_REQUEST" });
   first.restore();

@@ -39,6 +39,7 @@ from .routers import appeals as appeals_router
 from .routers import google as google_router
 from .routers import chat as chat_router
 from .summary import DashboardData, TaskSummary, summarize
+from .transport import HttpsOnlyMiddleware, cors_options
 
 
 def _configure_logging() -> None:
@@ -76,10 +77,14 @@ app = FastAPI(
 # carries the CORS headers and the browser or the extension can read it.
 app.add_middleware(RateLimitMiddleware)
 
+# HTTPS only in production (US 2.4.4, see transport.py). Inside CORS too, so the extension and the
+# dashboard can read the 403 "HTTPS is required" answer.
+app.add_middleware(HttpsOnlyMiddleware, settings_provider=get_settings)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_settings().cors_origin_list,
-    allow_origin_regex=r"chrome-extension://.*",
+    # The dashboard's origins and only our own extension's ID (US 2.4.4, see transport.cors_options).
+    **cors_options(get_settings()),
     allow_methods=["GET", "POST", "PATCH"],  # PATCH: the student's notes on a task (US 3.3.3)
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=[
