@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import ai_filter, export, supabase_http, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
+from . import ai_filter, ai_gateway, export, supabase_http, sync_worker  # noqa: F401 (tests patch main.ai_filter)
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
@@ -163,6 +163,8 @@ def health(settings: Settings = Depends(get_settings)):
     """Always answers 200 while the server runs (Docker's health check uses it).
 
     `database` is the result of the Supabase check made on startup; GET /health/db checks again now.
+    `ai_errors` counts the failed AI calls since the server started, by kind (timeout, busy, quota,
+    auth, other), with the time of the last one, for monitoring (US 5.1.3, AB#37).
     """
     startup: DatabaseStatus | None = getattr(app.state, "database", None)
     return {
@@ -170,6 +172,8 @@ def health(settings: Settings = Depends(get_settings)):
         "mode": "dev (in-memory)" if settings.dev_mode else "supabase",
         "database": startup.status if startup else "not checked yet",
         "ai": "on" if settings.gemini_api_key else "off (no GEMINI_API_KEY)",
+        # Failed Gemini calls since the server started, by kind (US 5.1.3): counts only, never content.
+        "ai_errors": ai_gateway.error_counts(),
     }
 
 

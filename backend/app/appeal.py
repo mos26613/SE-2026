@@ -107,7 +107,8 @@ def _generate(system_prompt: str, contents: str, settings: Settings, unavailable
         text = (response.text or "").strip()
     except Exception as e:
         log.warning("Gemini appeal call failed: %s", e)
-        raise AnalysisUnavailable(unavailable) from e
+        # A timeout, a busy server or Google's quota get their own message (US 5.1.3).
+        raise AnalysisUnavailable(ai_gateway.student_message(e, unavailable)) from e
     if not text:
         raise AnalysisUnavailable(unavailable)
     return text

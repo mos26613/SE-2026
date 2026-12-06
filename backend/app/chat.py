@@ -207,7 +207,10 @@ def answer(
             text += CUT_SHORT_NOTE
     except Exception as e:  # network error, bad key, quota, timeout, a database error in a function...
         log.warning("Gemini chat call failed: %s", e)
-        raise AssistantUnavailable("The assistant could not answer right now. Please try again.") from e
+        # A timeout, a busy server or Google's quota get their own message (US 5.1.3).
+        raise AssistantUnavailable(
+            ai_gateway.student_message(e, "The assistant could not answer right now. Please try again.")
+        ) from e
 
     if not text:
         raise AssistantUnavailable("The assistant could not answer right now. Please try again.")

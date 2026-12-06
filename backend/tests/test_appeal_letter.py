@@ -134,11 +134,11 @@ def test_broken_answers_give_503(client, fake, raw):
     assert r.json()["detail"] == appeal_letter.UNAVAILABLE
 
 
-def test_gemini_error_gives_503_after_one_retry(client, fake):
-    gemini = fake(RuntimeError("503 UNAVAILABLE"), RuntimeError("503 UNAVAILABLE"))
+def test_gemini_error_gives_503_after_the_retries(client, fake):
+    gemini = fake(*[RuntimeError("503 UNAVAILABLE")] * 3)
     r = post(client)
     assert r.status_code == 503
-    assert len(gemini.calls) == 2
+    assert len(gemini.calls) == 3  # GEMINI_MAX_ATTEMPTS (US 5.1.3)
 
 
 def test_busy_gemini_is_retried_once(client, fake):
