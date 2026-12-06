@@ -32,6 +32,16 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, and the letter, User Story 5.4
 | Suggestions | Course and assignment suggest names from the student's synced tasks. If loading them fails, the fields are plain text boxes |
 | Going back | "Back to edit" keeps everything typed and marked, and clears the confirmation |
 
+## Exam pages (US 5.4.5, AB#585)
+
+| Rule | How |
+|---|---|
+| Optional | Under the two texts, "Attach exam pages" opens the marking screen of Feature 5.2 inside the appeal page (`RedactionPage` with `embedded`: files only, no page header, a Cancel button). The texts typed so far are kept |
+| Only confirmed, flattened pages | The student blacks out personal details (5.2.1), the pages are flattened to plain PNGs without metadata (5.2.2) and the student confirms them (5.2.3). Only then do they come back to the form, shown as thumbnails with "Remove the pages" and "Attach other pages" |
+| Shown again before sending | The review step shows the same page images above the texts, and needs the responsibility statement again |
+| Sent once | "Send for analysis" calls `POST /api/appeals/analyze-with-pages` with the texts and the pages as base64. The server checks them with `content_guard` (5.2.4) before any AI call, and shows its reason (422) if a page is refused. Without pages, `POST /api/appeals/analyze` is used as before. The letter uses the texts and the analysis only |
+| Nothing kept | The page URLs are freed on "Remove", "New appeal" and when the page closes. The original file name and the marks never leave the browser; the server never stores or logs the pages |
+
 ## The letter (US 5.4.2)
 
 | Rule | How |
