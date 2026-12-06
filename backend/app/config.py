@@ -38,7 +38,12 @@ class Settings(BaseSettings):
     # flash-lite answers quickly and is enough for classifying assignments;
     # bigger models (gemini-3.8-flash) kept timing out on the free tier.
     gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_timeout_seconds: float = 60.0
+    # One Gemini call gives up after gemini_timeout_seconds. A timeout or a busy server is retried
+    # (US 5.1.3) up to gemini_max_attempts calls in all, but only while another attempt still fits
+    # in gemini_total_seconds, so the student gets an answer or a clear message within that time.
+    gemini_timeout_seconds: float = 25.0
+    gemini_max_attempts: int = Field(3, ge=1, le=5)
+    gemini_total_seconds: float = 45.0
     # How much the model "thinks" before answering: minimal / low / medium / high.
     # Sorting assignments is simple, so "minimal" keeps it fast. Empty = model default.
     gemini_thinking_level: str = "minimal"
