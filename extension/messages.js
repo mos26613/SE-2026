@@ -31,11 +31,16 @@
    * @typedef {{ granted: boolean, token?: string, reason?: string, error?: string }} SyncSlot
    *
    * @typedef {{ type: "SCRAPED_DATA", payload: object[], isManual?: boolean, token: string|null,
-   *   sessionProblem?: SessionProblem }} ScrapedData
+   *   sessionProblem?: SessionProblem, scrapeDiagnostics?: ScrapeDiagnostics }} ScrapedData
    *   payload: the tasks in the backend's format. token: the slot granted for this sync.
    *   sessionProblem: the page or Moodle said the student is not logged in (US 2.4.2).
    *   Answer: {@link Result}.
    *
+   * @typedef {{ status: "OK"|"EMPTY"|"NO_MATCH"|"TRUNCATED"|"ERROR", matched?: object, missing?: string[],
+   *   nodesScanned?: number, nodeErrors?: number, elapsedMs?: number, theme?: string|null,
+   *   layout?: string }} ScrapeDiagnostics
+   *   What reading the page found (US 2.3.4): which selector strategy matched each element, and
+   *   which key elements no strategy found. Sent only when the tasks come from the page itself.
    * @typedef {{ state: "LOGGED_OUT"|"SESSION_EXPIRED", reason: string }} SessionProblem
    *   Built by moodle.js (sessionProblemFromPage / sessionProblemFromResponse / ...FromErrorCode).
    *
@@ -46,7 +51,8 @@
    *   domain: the Moodle URL to check. Answer: { isValid: boolean }.
    *
    * @typedef {{ type: "FORCE_SCRAPE" }} ForceScrape
-   *   Answer: { tasks: object[], source: string, sessionProblem?: SessionProblem } or { error: string }.
+   *   Answer: { tasks: object[], source: string, sessionProblem?: SessionProblem,
+   *   scrapeDiagnostics?: ScrapeDiagnostics } or { error: string }.
    *
    * @typedef {{ type: "AUTH_STATE_CHANGED", state: { state: string, active: boolean } }} AuthStateChanged
    *   No answer.
@@ -58,6 +64,22 @@
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
   const SESSION_PROBLEM_STATES = ["LOGGED_OUT", "SESSION_EXPIRED"];
+
+  // What dom_scraper.js found when it read the page (US 2.3.4). See scrapeDomWithDiagnostics there.
+  const SCRAPE_STATUSES = ["OK", "EMPTY", "NO_MATCH", "TRUNCATED", "ERROR"];
+
+  function checkScrapeDiagnostics(d) {
+    if (!isObject(d)) return "scrapeDiagnostics must be an object";
+    if (!SCRAPE_STATUSES.includes(d.status)) return `scrapeDiagnostics.status must be one of ${SCRAPE_STATUSES.join(", ")}`;
+    if (d.matched !== undefined && !isObject(d.matched)) return "scrapeDiagnostics.matched must be an object";
+    if (d.missing !== undefined && (!Array.isArray(d.missing) || !d.missing.every(isString))) {
+      return "scrapeDiagnostics.missing must be a list of strings";
+    }
+    for (const key of ["nodesScanned", "nodeErrors", "elapsedMs"]) {
+      if (d[key] !== undefined && !(Number.isFinite(d[key]) && d[key] >= 0)) return `scrapeDiagnostics.${key} must be a number >= 0`;
+    }
+    return null;
+  }
 
   function checkSessionProblem(p) {
     if (!isObject(p)) return "sessionProblem must be an object";
@@ -76,7 +98,11 @@
       if (m.payload.some((t) => !isObject(t))) return "every task in payload must be an object";
       if (m.isManual !== undefined && typeof m.isManual !== "boolean") return "isManual must be a boolean";
       if (m.token !== null && m.token !== undefined && !isString(m.token)) return "token must be a string";
-      if (m.sessionProblem !== undefined) return checkSessionProblem(m.sessionProblem);
+      if (m.sessionProblem !== undefined) {
+        const problem = checkSessionProblem(m.sessionProblem);
+        if (problem) return problem;
+      }
+      if (m.scrapeDiagnostics !== undefined) return checkScrapeDiagnostics(m.scrapeDiagnostics);
       return null;
     },
     [MSG.CHECK_SESSION]: (m) => (isString(m.domain) && m.domain ? null : "domain must be a non-empty string"),
@@ -107,7 +133,7 @@
     return text || "Unknown messaging error";
   }
 
-  const api = { MSG, validate, isKnownType, describeSendError, checkSessionProblem };
+  const api = { MSG, SCRAPE_STATUSES, validate, isKnownType, describeSendError, checkSessionProblem, checkScrapeDiagnostics };
   root.TaskHubMessages = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
