@@ -235,7 +235,7 @@ export default function AppealPage({ token }) {
       {step === 'review' && (
         <ConfirmSend
           key={reviewKey}
-          sendLabel="Send for analysis"
+          sendLabel={sendError ? 'Try again' : 'Send for analysis'}
           sendingLabel="Analyzing…"
           cancelLabel="Back to edit"
           sending={sending}
@@ -271,7 +271,7 @@ export default function AppealPage({ token }) {
             <button type="button" onClick={startOver} disabled={writing}>New appeal</button>
             {!letter && (
               <button type="button" onClick={writeLetter} disabled={writing}>
-                {writing ? 'Writing…' : 'Write the appeal letter'}
+                {writing ? 'Writing…' : letterError ? 'Try again' : 'Write the appeal letter'}
               </button>
             )}
           </div>

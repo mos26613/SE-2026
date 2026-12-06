@@ -170,7 +170,7 @@ describe('AppealPage (tasks 163, 165)', () => {
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Send for analysis' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The appeal assistant is not available right now.')
-    expect(screen.getByRole('button', { name: 'Send for analysis' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled() // US 5.1.3: the same confirmed text
   })
 
   it('an expired login goes to the sign-in page', async () => {
