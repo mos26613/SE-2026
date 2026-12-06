@@ -61,8 +61,8 @@ def _check_png(data: bytes) -> None:
     position = len(PNG_SIGNATURE)
     seen_end = False
     while position + 8 <= len(data):
-        (length,) = struct.unpack(">I", data[position : position + 4])
-        chunk_type = data[position + 4 : position + 8]
+        (length,) = struct.unpack(">I", data[position:position + 4])
+        chunk_type = data[position + 4:position + 8]
         if chunk_type in PNG_METADATA_CHUNKS:
             raise ContentRejected("The image still has text or metadata in it. Flatten the pages again and retry.")
         if chunk_type not in PNG_ALLOWED_CHUNKS:
