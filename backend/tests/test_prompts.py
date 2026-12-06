@@ -157,3 +157,23 @@ def test_the_log_names_the_prompt_version_by_default(captured, caplog):
         settings = Settings(_env_file=None, supabase_url="", gemini_api_key="k")
         chat.answer([chat.ChatMessage(role="user", content="Hi")], settings)
     assert any("chat [chat@v1]" in r.getMessage() for r in caplog.records)
+
+
+def test_the_comparison_script_runs_each_version_and_writes_a_report(chat_v2, monkeypatch, tmp_path):
+    from scripts import prompt_regression
+
+    sent = []
+    fake = SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kw: sent.append(kw) or SimpleNamespace(
+        text=f"answer {len(sent)}", function_calls=None, candidates=[], usage_metadata=None
+    )))
+    monkeypatch.setattr(genai, "Client", lambda **kwargs: fake)
+    monkeypatch.setattr(prompt_regression, "get_settings", lambda: Settings(
+        _env_file=None, supabase_url="", gemini_api_key="k"
+    ))
+    out = tmp_path / "report.md"
+    assert prompt_regression.main(["chat", "v1", "v2", "--out", str(out)]) == 0
+
+    report = out.read_text(encoding="utf-8")
+    assert "### chat@v1" in report and "### chat@v2" in report
+    assert "answer 1" in report and "answer 2" in report
+    assert sent[1]["config"].system_instruction.startswith("You are the TEST v2 assistant.")
