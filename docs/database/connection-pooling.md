@@ -85,7 +85,24 @@ Failures: 52 × 502 (the database could not be reached after 3 attempts), 19 × 
 - **The 502s are TLS handshakes, not queries.** All 104 database errors were `ConnectError: [SSL: UNEXPECTED_EOF_WHILE_READING]` while *opening* an HTTPS connection to Supabase. The retries (US 3.2.3) recovered half of them. The cause: `SupabaseStore` builds a new client, and so a new TLS connection, for every request, so 500 students mean hundreds of new handshakes per second, and some are cut off.
 - **The slow responses (median ~6 s) and the 19 resets are the API server**, not the database: one uvicorn process with FastAPI's default thread pool queues the requests.
 
-**Verdict:** the pooler configuration meets its criterion, but "500 concurrent students without dropping queries" is **not met yet** (0.67% failed). Follow-ups:
-1. Reuse HTTPS connections to Supabase (one shared connection pool per process, with the student's token set per request, not on the shared client).
-2. Run the API with several workers (`uvicorn --workers 4` or gunicorn) and a larger thread pool.
-3. Run the same test again after both.
+**Verdict:** the pooler configuration meets its criterion, but "500 concurrent students without dropping queries" was **not met** (0.67% failed). This led to tasks AB#578 and AB#579 below.
+
+## Shared HTTPS connections to Supabase (task AB#578)
+
+`backend/app/supabase_http.py` keeps **one `httpx.Client` per worker process** for all requests to Supabase's REST API (keep-alive, HTTP/2, up to 100 connections). A request reuses an open connection instead of a new TLS handshake.
+
+| | Shared by all requests of the process | Created per request |
+|---|---|---|
+| What | the connection pool (`httpx.Client`) | the PostgREST client (`SupabaseStore`) |
+| Headers | **none**: no `Authorization`, no `apikey` | `apikey` and `Authorization: Bearer <the student's token>` |
+| Timeouts (US 3.2.3) | set here (`DB_TIMEOUT_SECONDS`, `DB_CONNECT_TIMEOUT_SECONDS`) | (postgrest-py ignores its own timeout when given a client) |
+
+The student's token never touches the shared client: postgrest-py's `auth()` writes it to the per-request client's own headers, which it passes with each request. Row Level Security therefore still sees each student's own token. `RetryingStore` (US 3.2.3) wraps the store exactly as before.
+
+Tests (`backend/tests/test_supabase_http.py`): two students in parallel threads (both requests in flight at the same moment, captured by `httpx.MockTransport`) each go out with their own `Authorization`; 40 parallel requests never mix tokens; the shared client has no `Authorization`; one pool per process; the timeouts stay.
+
+## Several workers (task AB#579)
+
+The image runs **4 uvicorn workers** (`backend/Dockerfile`, `WEB_CONCURRENCY=4`, change it per host: about one per CPU core). `docker-compose.yml` keeps a single process with `--reload` for local development (the two options cannot be combined). Each worker has its own connection pool, so 4 workers mean up to 4 × 100 HTTPS connections to Supabase, far fewer in practice with HTTP/2.
+
+**Side effect to know:** the rate limiter (US 3.1.4, `rate_limit.py`) and the AI quota counters keep their counts in each process's memory. With 4 workers a client spread over the workers can make up to 4× the per-minute limit. Acceptable for now (the limits are a safety net, not billing); a shared counter (a Supabase table or Redis) would make them exact again.

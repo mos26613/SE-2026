@@ -13,7 +13,8 @@ paid) AI filter or the database. Two counters protect an endpoint, one on each s
 
 Answers of a limited endpoint carry X-RateLimit-Limit / -Remaining / -Reset (seconds until the window
 frees a slot) for the per-student quota; a 429 also carries Retry-After. Counters live in this process's
-memory: right for one backend process (our Docker setup); with several workers each would count separately.
+memory: with several workers (the Docker image runs 4, US 1.2.4) each worker counts separately, so a client
+spread over the workers can reach up to workers × the limit. A shared counter (Supabase table, Redis) would fix that.
 
 To protect another endpoint: add it to RULES and put `dependencies=[Depends(limit_per_student)]` on it.
 
