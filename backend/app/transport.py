@@ -5,8 +5,12 @@ Two parts:
 * HTTPS only (Task 2.4.4.1). With ENFORCE_HTTPS=true (production), a request that reached us over plain
   HTTP is refused with 403, and every answer carries Strict-Transport-Security, so the browser uses
   HTTPS for this host from then on. TLS normally ends at a proxy or load balancer in front of the app,
-  so the scheme is read from its X-Forwarded-Proto header when there is one. Requests to localhost are
-  always allowed: the Docker health check and local development talk to http://localhost:8000.
+  so the scheme is read from its X-Forwarded-Proto header when there is one. The one exception is the
+  Docker health check: GET /health sent straight to the app over plain HTTP, with no X-Forwarded-Proto,
+  is answered (it carries no token and returns no data). The Host header is NOT a reason to skip the
+  check: a proxy (nginx with `proxy_pass http://localhost:8000`) sends `Host: localhost:8000` with every
+  request, so trusting it would turn the check off for everyone (review of PR #81). The client address
+  is not one either, because a proxy on the same machine connects from 127.0.0.1.
   A refused request is not redirected: a POST has already sent its token and body in the clear, and a
   redirect would only teach the client that plain HTTP works.
 
@@ -28,7 +32,8 @@ EXTENSION_SCHEME = "chrome-extension://"
 # Any extension, used only in dev mode when no ID is configured.
 ANY_EXTENSION_REGEX = r"chrome-extension://[a-p]{32}"
 
-LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+# Paths the Docker health check may call over plain HTTP (backend/Dockerfile HEALTHCHECK).
+HEALTH_CHECK_PATHS = frozenset({"/health"})
 HTTPS_REQUIRED = "HTTPS is required"
 
 
@@ -56,15 +61,6 @@ def _header(scope, name: bytes) -> str | None:
     return None
 
 
-def _hostname(host_header: str | None) -> str:
-    if not host_header:
-        return ""
-    host = host_header.strip().lower()
-    if host.startswith("["):  # [::1]:8000
-        return host[: host.find("]") + 1]
-    return host.split(":", 1)[0]
-
-
 def request_scheme(scope) -> str:
     """http or https, as the client used it. The proxy's X-Forwarded-Proto wins over our own socket."""
     forwarded = _header(scope, b"x-forwarded-proto")
@@ -73,8 +69,13 @@ def request_scheme(scope) -> str:
     return scope.get("scheme", "http")
 
 
-def is_local(scope) -> bool:
-    return _hostname(_header(scope, b"host")) in LOCAL_HOSTS
+def is_direct_health_check(scope) -> bool:
+    """GET/HEAD /health that reached the app directly, not through the proxy (no X-Forwarded-Proto)."""
+    return (
+        scope.get("path") in HEALTH_CHECK_PATHS
+        and scope.get("method") in ("GET", "HEAD")
+        and _header(scope, b"x-forwarded-proto") is None
+    )
 
 
 class HttpsOnlyMiddleware:
@@ -86,7 +87,10 @@ class HttpsOnlyMiddleware:
 
     async def __call__(self, scope, receive, send):
         settings = self._settings()
-        if scope["type"] != "http" or not settings.enforce_https or is_local(scope):
+        if scope["type"] != "http" or not settings.enforce_https:
+            await self.app(scope, receive, send)
+            return
+        if is_direct_health_check(scope) and request_scheme(scope) != "https":
             await self.app(scope, receive, send)
             return
 

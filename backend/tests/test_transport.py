@@ -164,12 +164,36 @@ def test_the_proxy_saying_http_is_refused_even_on_an_https_socket():
 
 
 @pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "[::1]:8000"])
-def test_localhost_is_never_refused(host):
-    # The Docker health check calls http://localhost:8000/health.
+def test_the_docker_health_check_over_plain_http_is_answered(host):
+    # backend/Dockerfile: HEALTHCHECK calls http://localhost:8000/health, straight to the app.
     client = make_client(settings(enforce_https=True), host=host)
     r = client.get("/health")
     assert r.status_code == 200
     assert "strict-transport-security" not in r.headers
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "localhost"])
+def test_host_localhost_behind_a_proxy_is_still_refused_over_http(host):
+    # Review of PR #81: nginx with `proxy_pass http://localhost:8000` sends Host: localhost:8000 on
+    # every request. The Host header must not switch the HTTPS check off.
+    client = make_client(settings(enforce_https=True), host=host)
+    r = client.post("/api/tasks/sync", json={}, headers={"X-Forwarded-Proto": "http"})
+    assert r.status_code == 403
+    assert r.json() == {"detail": "HTTPS is required"}
+
+
+def test_host_localhost_behind_a_proxy_over_https_gets_hsts():
+    client = make_client(settings(enforce_https=True), host="localhost:8000")
+    r = client.post("/api/tasks/sync", json={}, headers={"X-Forwarded-Proto": "https"})
+    assert r.status_code == 200
+    assert r.headers["strict-transport-security"].startswith("max-age=")
+
+
+def test_only_the_health_check_is_answered_over_plain_http_without_a_proxy():
+    client = make_client(settings(enforce_https=True), host="localhost:8000")
+    assert client.post("/api/tasks/sync", json={}).status_code == 403  # not a health check
+    assert client.get("/health/db").status_code == 403  # only /health itself
+    assert client.get("/health", headers={"X-Forwarded-Proto": "http"}).status_code == 403  # via the proxy
 
 
 def test_off_by_default_nothing_changes():
