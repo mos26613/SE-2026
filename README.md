@@ -179,6 +179,8 @@ All settings and secrets live in one file at the repository root: `.env`. It is 
 | `GEMINI_API_KEY` | Google AI key. Empty = run without the AI step | Yes |
 | `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL`, `GEMINI_TIMEOUT_SECONDS` | Gemini behavior | No |
 | `CORS_ORIGINS` | Browser addresses allowed to call the API | No |
+| `EXTENSION_ORIGINS` | Chrome extension IDs allowed to call the API (US 2.4.4). Empty in dev mode = any extension, empty in production = none | No |
+| `ENFORCE_HTTPS`, `HSTS_MAX_AGE_SECONDS` | HTTPS only, with HSTS, for production behind a TLS proxy (US 2.4.4) | No |
 | `FRONTEND_URL` | Dashboard address the verification email links back to. Also add it in Supabase, Authentication, URL Configuration, Redirect URLs | No |
 | `PORT`, `ENVIRONMENT` | Server settings | No |
 

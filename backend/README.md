@@ -31,6 +31,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/db_retry.py` | Retries database calls that fail for a passing reason (network drop, timeout, Supabase busy), with exponential backoff. See "Timeouts and retries" below |
 | `app/logging_config.py` | The log format (US 3.2.4, AB#402): a UTC timestamp on every line, `LOG_LEVEL` and `LOG_FORMAT` (text or JSON), with the privacy filter of `app/log_privacy.py`. See "Server logs" below |
 | `app/auth.py` | Checks the student's Supabase login token |
+| `app/transport.py` | Secure transport (US 2.4.4, AB#485): HTTPS only with HSTS when `ENFORCE_HTTPS` is on, and which Chrome extensions CORS lets in (`EXTENSION_ORIGINS`). See "Secure transport" below |
 | `app/config.py` | Settings from the root `.env` |
 | `app/db_health.py` | Checks on startup that Supabase answers with our URL and key, and logs the result |
 | `tests/test_api.py` | End-to-end API tests with an in-memory store and a fake Gemini |
@@ -39,6 +40,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `tests/test_anonymizer.py` | Tests for the anonymization rules |
 | `tests/test_db_health.py` | Connection diagnostics: connected, wrong key, wrong URL, no network, SSL error, timeout, dev mode (Supabase faked, no internet needed) |
 | `tests/test_db_retry.py` | Timeouts and retries: which errors are retried, the backoff, and simulated network failures against `SupabaseStore` and the API (no internet needed) |
+| `tests/test_transport.py` | Secure transport: CORS preflight from our extension, another extension and the dashboard, dev mode vs. production, a mistyped extension ID, and HTTPS only with HSTS (plain HTTP refused, `X-Forwarded-Proto`, `Host: localhost` behind a proxy still refused, only the direct Docker health check answered over HTTP) |
 | `tests/test_sync_logging.py` | Sync logs: the summary line, the traceback and details of a database failure, no task content or tokens in them, the JSON format and `LOG_LEVEL` |
 
 ## Endpoints
@@ -185,6 +187,13 @@ The API reaches Postgres only through Supabase's REST API (PostgREST and its con
 - **When it gives up:** the endpoint answers as before (502 with a short message such as "Could not read tasks from the database"). Every retry is logged as a warning and the final failure as an error, with the operation, the attempt and the error code, never the data.
 
 The worst case for one database call is about 30 seconds (three tries of 10 seconds plus the waits); a sync makes two calls.
+
+### Secure transport (US 2.4.4)
+
+- **CORS:** besides the dashboard's addresses (`CORS_ORIGINS`), only the Chrome extension IDs in `EXTENSION_ORIGINS` may call the API from an extension (comma-separated, the bare 32-letter ID or `chrome-extension://<id>`; a mistyped ID stops the app at startup). Before, any installed extension could. While `EXTENSION_ORIGINS` is empty in dev mode, any extension is still allowed, because "Load unpacked" gives the extension a new ID on every computer; in production an empty list allows none. The preflight (`OPTIONS`) is answered by `CORSMiddleware` with the allowed methods and the `Authorization` header.
+- **HTTPS only:** with `ENFORCE_HTTPS=true` (production), a request that came over plain HTTP gets `403 {"detail": "HTTPS is required"}`, and every answer carries `Strict-Transport-Security: max-age=31536000; includeSubDomains` (`HSTS_MAX_AGE_SECONDS`). TLS ends at the proxy in front of the app, so the scheme is read from its `X-Forwarded-Proto` header. The only plain-HTTP request answered is the Docker health check: `GET /health` sent straight to the app, without `X-Forwarded-Proto`. The `Host` header never switches the check off, because a proxy such as nginx with `proxy_pass http://localhost:8000` sends `Host: localhost:8000` on every request. There is no redirect to HTTPS: a POST has already sent its token by then.
+- **The token:** every endpoint except `/`, `/health` and sign-in needs `Authorization: Bearer <Supabase access token>` (`app/auth.py`, US 1.1.4).
+- **Not covered by CORS:** Chrome does not apply CORS to an extension's background worker when the API's address is in the extension's `host_permissions`. CORS protects against other websites and extensions; what protects the data is the token.
 
 ### Server logs (US 3.2.4)
 
