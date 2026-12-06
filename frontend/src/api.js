@@ -22,6 +22,28 @@ export async function fetchTasks(accessToken) {
   return response.json()
 }
 
+/**
+ * GET /api/tasks/search?q=...: the student's tasks that contain every word of `query`, also inside
+ * a word, best match first, at most 50 (US 4.3.1, AB#27). `signal` cancels the request when the
+ * student keeps typing; a cancelled request rejects with an AbortError, which callers ignore.
+ */
+export async function searchTasks(accessToken, query, { signal } = {}) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/search?q=${encodeURIComponent(query)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal,
+    })
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 422) throw new ApiError(422, 'The search text is too long. Use up to 100 characters.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not search your tasks. Please try again.')
+  return response.json()
+}
+
 /** The longest note the server accepts (backend MAX_NOTES_CHARS). */
 export const MAX_NOTES_CHARS = 2000
 

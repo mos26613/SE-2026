@@ -10,6 +10,7 @@ User Story 4.1.1 (AB#19), task 4.1.1.1 (AB#107); summary widgets: User Story 4.1
 ├──────────────────────────────────────────────────────────┤
 │ [ Overdue ] [ Next 24 hours ] [ This week ]              │  summary widgets: US 4.1.3 (AB#21)
 ├──────────────────────────────────────────────────────────┤
+│ [ Search by title, course or description          × ]    │  search box: US 4.3.1 (AB#27)
 │ 12 tasks from 4 courses                                  │
 │ ┌──────────────────────────────────────────────┐         │
 │ │ Midterm exam                            Open │         │  task card (AB#109)
@@ -41,9 +42,28 @@ App (routes, session)
 ├── /login → LoginPage            placeholder until US 1.1.2 (AB#188)
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
+             ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
+             ├── SearchResults     US 4.3.1: the matching tasks while the box has text
              └── TaskCard × n      title, course, deadline, status, AI summary,
-                                   the student's notes and the "deadline changed" notice (US 3.3.3)
+                                   the student's notes and the "deadline changed" notice (US 3.3.3),
+                                   the searched words marked (US 4.3.1)
 ```
+
+## Search (US 4.3.1, AB#27)
+
+Acceptance criterion: results appear as I type and include partial matches.
+
+| Step | What happens | Where |
+|---|---|---|
+| Typing | The box waits 250 ms after the last key press, then searches once (`SEARCH_DELAY_MS`). At most 100 characters | `components/SearchBar.jsx` |
+| Searching | `GET /api/tasks/search?q=...`. A newer text cancels the request of the older one (`AbortController`), so an older, slower answer never replaces the newer results. The previous results stay on screen with "Searching…" | `tasks/useTaskSearch.js`, `api.js` |
+| Results | One list instead of the date sections, best match first: "N tasks match "…"". The searched words are marked with `<mark>` in the title, the course and the AI summary; when they are only in the description (which the card does not show), a short piece of it is shown with the words marked | `pages/DashboardPage.jsx` (`SearchResults`), `components/TaskCard.jsx`, `tasks/highlight.js` |
+| Nothing found | "No tasks found" + "Nothing matches "…". Try fewer words, or part of a word." | |
+| Only punctuation | A text with no letters or digits (`%`, `*`, `'`) sends no request and finds nothing | `searchWords()` in `tasks/highlight.js`, the same rules as `search_terms()` in `backend/app/search.py` |
+| Error | The error above the box; the text stays. 401 signs out like everywhere else | |
+| Clearing | × or Escape: the whole list with its sections is back at once, without a request | |
+
+The search box appears only when there are tasks. Marking never uses `dangerouslySetInnerHTML`: `highlight()` returns text and `<mark>` elements, so a title such as `<img onerror=…>` stays text.
 
 ## Summary widgets (US 4.1.3, AB#21)
 

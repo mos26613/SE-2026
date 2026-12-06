@@ -3,6 +3,7 @@ import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
 import CountdownTimer from './CountdownTimer'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
+import { containsMatch, highlight, snippet } from '../tasks/highlight'
 
 /**
  * One task: title, course, deadline and status (task AB#109).
@@ -16,8 +17,13 @@ import { URGENCY, urgencyOf } from '../tasks/urgency'
  *
  * `onSave(changes)` saves { notes } or { acknowledge_deadline_change: true } and throws an error
  * with a message for the student when it fails. Without it the card is read-only.
+ *
+ * `highlight` (optional) is the search text (US 4.3.1, AB#27): the searched words are marked in the
+ * title, the course and the summary. When they are only in the description, which the card does not
+ * show otherwise, a short piece of it is shown with the words marked, so it is clear why the task
+ * was found.
  */
-export default function TaskCard({ task, now, onSave }) {
+export default function TaskCard({ task, now, onSave, highlight: query = '' }) {
   const done = task.status === 'done'
   const urgency = urgencyOf(task, now)
   const [editing, setEditing] = useState(false)
@@ -25,11 +31,18 @@ export default function TaskCard({ task, now, onSave }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  const titleText = highlight(task.title, query)
   const title = task.moodle_url ? (
-    <a href={task.moodle_url} target="_blank" rel="noreferrer">{task.title}</a>
+    <a href={task.moodle_url} target="_blank" rel="noreferrer">{titleText}</a>
   ) : (
-    task.title
+    titleText
   )
+  const foundOnlyInDescription =
+    query &&
+    !containsMatch(task.title, query) &&
+    !containsMatch(task.course_name, query) &&
+    !containsMatch(task.ai_summary, query)
+  const descriptionMatch = foundOnlyInDescription ? snippet(task.description, query) : null
 
   async function save(changes) {
     setSaving(true)
@@ -59,7 +72,7 @@ export default function TaskCard({ task, now, onSave }) {
   return (
     <article className={`task-card urgency-${urgency}${done ? ' done' : ''}`} aria-label={task.title}>
       <h3 className="task-title" dir="auto">{title}</h3>
-      <p className="task-course" dir="auto">{task.course_name || 'No course'}</p>
+      <p className="task-course" dir="auto">{task.course_name ? highlight(task.course_name, query) : 'No course'}</p>
       <p className="task-deadline">
         <span className="visually-hidden">Deadline: </span>
         <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>
@@ -92,7 +105,14 @@ export default function TaskCard({ task, now, onSave }) {
         </div>
       )}
 
-      {task.ai_summary && <p className="task-summary" dir="auto">{task.ai_summary}</p>}
+      {task.ai_summary && <p className="task-summary" dir="auto">{highlight(task.ai_summary, query)}</p>}
+
+      {descriptionMatch && (
+        <p className="task-match" dir="auto">
+          <span className="visually-hidden">Found in the description: </span>
+          {highlight(descriptionMatch, query)}
+        </p>
+      )}
 
       {editing ? (
         <form className="task-notes-form" onSubmit={saveNotes}>
