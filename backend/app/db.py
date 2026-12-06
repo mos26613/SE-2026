@@ -97,6 +97,9 @@ class SupabaseStore:
             http_client=http_client or shared_client(settings),
             retry_enabled=False,
         )
+        # postgrest-py marks a session it was given as its own; then closing this client (a `with`
+        # block, aclose()) would close the pool for every request of the process. It is not ours to close.
+        self._client._owns_session = False
         # Act as the student, not as an admin, so Row Level Security applies.
         self._client.auth(access_token)
         self._table = settings.tasks_table

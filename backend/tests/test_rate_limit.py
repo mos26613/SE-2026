@@ -91,9 +91,13 @@ def test_old_counters_are_swept(monkeypatch):
 
 # --- the two counters on a tiny app -------------------------------------------------
 
-def make_client(limit=3, ip_limit=60, enabled=True, clock=None):
+def make_client(limit=3, ip_limit=60, enabled=True, clock=None, workers=1):
     settings = Settings(
-        _env_file=None, rate_limit_enabled=enabled, sync_rate_limit_per_minute=limit, rate_limit_ip_per_minute=ip_limit
+        _env_file=None,
+        rate_limit_enabled=enabled,
+        sync_rate_limit_per_minute=limit,
+        rate_limit_ip_per_minute=ip_limit,
+        web_concurrency=workers,
     )
     limiter = SlidingWindowLimiter(clock=clock or Clock())
     # The per-student counter reads the shared limiter, so this app gets its own for the test.
@@ -402,3 +406,31 @@ def test_wrong_passwords_count_and_a_blocked_attempt_never_reaches_supabase(monk
     finally:
         main.app.dependency_overrides.pop(get_authenticator, None)
         rate_limit._limiter.clear()
+
+
+# --- several workers (US 1.2.4): each worker allows only its share ---------------------------
+
+
+def test_each_worker_gets_its_share_of_a_limit():
+    four = Settings(_env_file=None, web_concurrency=4)
+    assert rate_limit.per_worker(5, four) == 1  # sign-in: 4 workers x 1 = 4, still <= 5
+    assert rate_limit.per_worker(10, four) == 2
+    assert rate_limit.per_worker(60, four) == 15
+    assert rate_limit.per_worker(3, four) == 1  # never 0: every worker lets at least one request through
+    assert rate_limit.per_worker(10, Settings(_env_file=None, web_concurrency=1)) == 10
+
+
+def test_the_worker_count_comes_from_web_concurrency(monkeypatch):
+    monkeypatch.setenv("WEB_CONCURRENCY", "4")
+    assert Settings(_env_file=None).web_concurrency == 4
+
+
+def test_with_four_workers_one_worker_allows_only_its_share_of_the_student_quota():
+    client = make_client(limit=8, workers=4)  # 8 per minute in total -> 2 per worker
+    assert [client.post(SYNC, headers=student("dana")).status_code for _ in range(3)] == [200, 200, 429]
+
+
+def test_with_four_workers_the_sign_in_limit_stays_under_the_total():
+    settings = Settings(_env_file=None, login_rate_limit_ip_per_minute=5, web_concurrency=4)
+    assert rate_limit._ip_limit("POST", "/api/auth/login", settings) == 1
+    assert 4 * rate_limit._ip_limit("POST", "/api/auth/login", settings) <= 5

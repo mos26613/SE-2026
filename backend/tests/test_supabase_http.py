@@ -61,7 +61,8 @@ def test_two_students_in_parallel_each_send_their_own_token():
         except Exception as e:  # pragma: no cover - reported below
             errors.append(e)
 
-    threads = [threading.Thread(target=student, args=(u, t)) for u, t in (("alice", "token-alice"), ("bob", "token-bob"))]
+    students = (("alice", "token-alice"), ("bob", "token-bob"))
+    threads = [threading.Thread(target=student, args=(user, token)) for user, token in students]
     for t in threads:
         t.start()
     for t in threads:
@@ -82,10 +83,10 @@ def test_many_parallel_requests_never_mix_tokens():
         return httpx.Response(200, json=[])
 
     shared = httpx.Client(transport=httpx.MockTransport(supabase))
-    threads = [
-        threading.Thread(target=lambda i=i: SupabaseStore(SETTINGS, f"token-{i}", http_client=shared).list_tasks(f"user-{i}", True))
-        for i in range(40)
-    ]
+    def student(i: int) -> None:
+        SupabaseStore(SETTINGS, f"token-{i}", http_client=shared).list_tasks(f"user-{i}", True)
+
+    threads = [threading.Thread(target=student, args=(i,)) for i in range(40)]
     for t in threads:
         t.start()
     for t in threads:
@@ -102,7 +103,8 @@ def test_requests_carry_the_apikey_and_go_to_the_rest_api():
         requests.append(request)
         return httpx.Response(200, json=[])
 
-    SupabaseStore(SETTINGS, "t", http_client=httpx.Client(transport=httpx.MockTransport(supabase))).list_tasks("u", True)
+    shared = httpx.Client(transport=httpx.MockTransport(supabase))
+    SupabaseStore(SETTINGS, "t", http_client=shared).list_tasks("u", True)
     assert requests[0].headers["apikey"] == "anon-key"
     assert str(requests[0].url).startswith("https://p.supabase.co/rest/v1/tasks")
 
@@ -112,3 +114,11 @@ def test_close_all_closes_and_a_new_client_is_made_after():
     supabase_http.close_all()
     assert first.is_closed
     assert supabase_http.shared_client(SETTINGS) is not first
+
+
+def test_a_store_never_closes_the_shared_pool():
+    """postgrest-py marks a session it was given as its own; SupabaseStore undoes that."""
+    store = SupabaseStore(SETTINGS, "token-a")
+    assert store._client._owns_session is False
+    store._client.aclose()  # what a future `with` block would call
+    assert not supabase_http.shared_client(SETTINGS).is_closed

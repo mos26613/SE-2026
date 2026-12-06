@@ -13,8 +13,11 @@ paid) AI filter or the database. Two counters protect an endpoint, one on each s
 
 Answers of a limited endpoint carry X-RateLimit-Limit / -Remaining / -Reset (seconds until the window
 frees a slot) for the per-student quota; a 429 also carries Retry-After. Counters live in this process's
-memory: with several workers (the Docker image runs 4, US 1.2.4) each worker counts separately, so a client
-spread over the workers can reach up to workers × the limit. A shared counter (Supabase table, Redis) would fix that.
+memory, so with several workers (the Docker image runs 4, US 1.2.4) each worker counts on its own. To keep
+the totals within the configured limits, every worker allows only its share: limit // WEB_CONCURRENCY,
+at least 1 (per_worker()). With 4 workers the sign-in limit of 5 per IP per minute becomes 1 per worker,
+so 4 at most in total: still under Supabase's own sign-in limit for our server's address. A shared counter
+(a Supabase table or Redis) would make the limits exact; that is left for later.
 
 To protect another endpoint: add it to RULES and put `dependencies=[Depends(limit_per_student)]` on it.
 
@@ -116,14 +119,19 @@ def _headers(decision: Decision) -> dict[str, str]:
     }
 
 
+def per_worker(limit: int, settings: Settings) -> int:
+    """This worker's share of a limit, so that all workers together stay within it (at least 1)."""
+    return max(1, int(limit) // settings.web_concurrency)
+
+
 def _ip_limit(method: str, path: str, settings: Settings) -> int | None:
     """The per-IP limit for this endpoint, or None when the endpoint is not limited."""
     if not settings.rate_limit_enabled:
         return None
     if (method, path) in RULES:
-        return settings.rate_limit_ip_per_minute
+        return per_worker(settings.rate_limit_ip_per_minute, settings)
     if (method, path) in IP_ONLY_RULES:
-        return int(getattr(settings, IP_ONLY_RULES[(method, path)]))
+        return per_worker(getattr(settings, IP_ONLY_RULES[(method, path)]), settings)
     return None
 
 
@@ -175,7 +183,7 @@ def limit_per_student(
     field = RULES.get((request.method, request.url.path))
     if field is None or not settings.rate_limit_enabled:
         return
-    decision = _limiter.hit(f"{request.url.path}|user:{user.id}", int(getattr(settings, field)))
+    decision = _limiter.hit(f"{request.url.path}|user:{user.id}", per_worker(getattr(settings, field), settings))
     if not decision.allowed:
         raise HTTPException(
             status_code=429,
