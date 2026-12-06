@@ -234,6 +234,17 @@ button:disabled { opacity: 0.6; cursor: default; }
 .search-bar input::-webkit-search-cancel-button { display: none; } /* our own × button instead */
 .search-clear { position: absolute; inset-inline-end: 0.4rem; top: 50%; transform: translateY(-50%); padding: 0.1rem 0.5rem; background: none; border: none; color: var(--muted); font-size: 1.25rem; line-height: 1; }
 .search-results .status { margin-bottom: 0.75rem; }
+
+/* Deadline filter (US 4.2.2) */
+.deadline-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 0 0 0.75rem; }
+.filter-ranges { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.filter-range { font: inherit; padding: 0.35rem 0.8rem; border: none; border-inline-end: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; }
+.filter-range:last-child { border-inline-end: none; }
+.filter-range[aria-pressed="true"] { background: var(--accent); color: var(--card); } /* light text in light mode, dark text in dark mode */
+.filter-range:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.filter-custom { display: inline-flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; }
+.filter-custom label { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); }
+.filter-custom input { font: inherit; padding: 0.3rem 0.4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .task-card mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
 .task-match { margin: 0; color: var(--muted); grid-column: 1; font-size: 0.9rem; }
 @media (prefers-color-scheme: dark) {
