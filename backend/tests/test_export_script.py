@@ -14,13 +14,19 @@ URL = "https://replica.example.supabase.co"
 
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
+    # main() reads the repo's .env into os.environ; in the tests that would leak the developer's own
+    # settings (e.g. FRONTEND_URL) into every test that runs afterwards, so it is switched off here.
+    monkeypatch.setattr(export_tasks, "load_dotenv", lambda path: None)
     monkeypatch.setenv("SUPABASE_READ_REPLICA_URL", URL)
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-key")
     monkeypatch.delenv("SUPABASE_URL", raising=False)
 
 
 def rows(n, start=0):
-    return [{"id": f"id-{i}", "user_id": "u1", "moodle_id": str(i), "title": f"מטלה {i}", "status": "open"} for i in range(start, start + n)]
+    return [
+        {"id": f"id-{i}", "user_id": "u1", "moodle_id": str(i), "title": f"מטלה {i}", "status": "open"}
+        for i in range(start, start + n)
+    ]
 
 
 def client_for(handler):
@@ -98,7 +104,6 @@ def test_a_refused_key_is_reported(tmp_path):
 
 def test_missing_settings_exit_with_code_2(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY")
-    monkeypatch.setattr(export_tasks, "load_dotenv", lambda path: None)
     assert export_tasks.main(["--out", str(tmp_path)]) == 2
     assert "SUPABASE_SERVICE_ROLE_KEY" in capsys.readouterr().err
 

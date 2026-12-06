@@ -26,7 +26,9 @@ def _store(log):
     store = SupabaseStore.__new__(SupabaseStore)
     store._table = "tasks"
     store._courses = "courses"
-    store._client = type("C", (), {"table": lambda self, name: (log.append(("table", (name,), {})), RecordingQuery(log))[1]})()
+    store._client = type(
+        "C", (), {"table": lambda self, name: (log.append(("table", (name,), {})), RecordingQuery(log))[1]}
+    )()
     return store
 
 

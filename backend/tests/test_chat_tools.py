@@ -50,7 +50,9 @@ def titles(result):
 def test_two_functions_with_documented_parameters():
     by_name = {f["name"]: f for f in FUNCTION_DECLARATIONS}
     assert set(by_name) == {"get_tasks", "get_deadlines"}
-    assert set(by_name["get_tasks"]["parameters"]["properties"]) == {"from_date", "to_date", "course", "status", "limit"}
+    assert set(by_name["get_tasks"]["parameters"]["properties"]) == {
+        "from_date", "to_date", "course", "status", "limit"
+    }
     assert set(by_name["get_deadlines"]["parameters"]["properties"]) == {"count"}
     for f in FUNCTION_DECLARATIONS:
         assert f["description"]

@@ -22,6 +22,51 @@ export async function fetchTasks(accessToken) {
   return response.json()
 }
 
+/** The longest note the server accepts (backend MAX_NOTES_CHARS). */
+export const MAX_NOTES_CHARS = 2000
+
+/**
+ * PATCH /api/tasks/{moodle_id} (US 3.3.3, AB#418): save the student's notes, or hide the
+ * "deadline changed" notice. `changes` is { notes } and/or { acknowledge_deadline_change: true }.
+ * Returns the task as saved.
+ */
+export async function updateTask(accessToken, moodleId, changes) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/${encodeURIComponent(moodleId)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Your note was not saved.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 404) throw new ApiError(404, 'This task no longer exists. Reload the page.')
+  if (response.status === 422) throw new ApiError(422, `A note can be up to ${MAX_NOTES_CHARS} characters.`)
+  if (!response.ok) throw new ApiError(response.status, 'Could not save. Please try again.')
+  return response.json()
+}
+
+/**
+ * GET /api/dashboard: the task list and the widget counts in one request ({ tasks, summary }), read
+ * from one database query (US 4.1.2, AB#20). The dashboard uses this; the calendar and the appeal
+ * page still use GET /api/tasks.
+ */
+export async function fetchDashboard(accessToken) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/dashboard`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not load your tasks. Please try again.')
+  return response.json()
+}
+
 /**
  * GET /api/tasks/summary: how many open tasks are overdue, due within 24 hours, due within 7 days
  * ({ overdue, due_today, due_this_week, as_of }). Counted by the backend from the same tasks as the list.
@@ -41,10 +86,61 @@ export async function fetchSummary(accessToken) {
 }
 
 /**
+ * GET /api/tasks/export: all upcoming deadlines as one file (US 3.4.2, AB#434).
+ * `format` is 'ics' (calendar apps) or 'csv' (spreadsheets). Returns { blob, filename }.
+ */
+export async function downloadExport(accessToken, format) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/export?format=${encodeURIComponent(format)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not export your deadlines. Please try again.')
+  const match = /filename="([^"]+)"/.exec(response.headers?.get?.('Content-Disposition') || '')
+  return { blob: await response.blob(), filename: match ? match[1] : `deadlines.${format}` }
+}
+
+/**
+ * GET /api/chat/quick?q=next|week|month|overdue: a quick-question button (US 5.3.5, AB#572).
+ * Answered by the backend from the student's own tasks, without AI and without using the AI quota.
+ * Returns { question, reply, count }.
+ */
+export async function askQuickQuestion(accessToken, question) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/chat/quick?q=${encodeURIComponent(question)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 429) throw new ApiError(429, 'Too many questions at once. Please wait a moment and try again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not load your tasks. Please try again.')
+  return response.json()
+}
+
+/**
+ * The daily AI quota (US 5.1.2, AB#36): how many AI requests the student has left today, from the
+ * X-AI-Requests-Remaining header of an AI answer. null when the server did not say.
+ */
+export function aiRequestsLeft(response) {
+  const value = response.headers?.get?.('X-AI-Requests-Remaining')
+  if (value === null || value === undefined || value === '') return null
+  const left = Number(value)
+  return Number.isFinite(left) ? left : null
+}
+
+/**
  * POST /api/chat: ask the study assistant (US 5.3.1, AB#43). `messages` is the recent conversation,
  * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
+ * `onRequestsLeft` (optional) gets the AI requests left today (US 5.1.2), or null when unknown.
  */
-export async function sendChat(accessToken, messages) {
+export async function sendChat(accessToken, messages, { onRequestsLeft } = {}) {
   let response
   try {
     response = await fetch(`${API_URL}/api/chat`, {
@@ -56,10 +152,13 @@ export async function sendChat(accessToken, messages) {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  // Over the daily quota the 429 says 0 requests left; the per-minute 429 doesn't say.
+  if (response.status === 429 && aiRequestsLeft(response) === 0) onRequestsLeft?.(0)
   if (!response.ok) {
-    // 503 carries a message written for the student ("not available right now", "try again").
+    // 503 and 429 carry a message written for the student ("not available right now", "you've used
+    // your AI requests for today", "wait a few seconds").
     let detail = ''
-    if (response.status === 503) {
+    if (response.status === 503 || response.status === 429) {
       try {
         detail = (await response.json()).detail
       } catch {
@@ -69,25 +168,33 @@ export async function sendChat(accessToken, messages) {
     throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The assistant could not answer. Please try again.')
   }
   const body = await response.json()
+  onRequestsLeft?.(aiRequestsLeft(response))
   return body.reply
 }
 
-/** Shared by the appeal calls: sends confirmed=true and turns errors into messages for the student. */
+/** What the student must do before their own content can be sent (US 5.2.3, AB#562). */
+export const NOT_CONFIRMED_MESSAGE = 'Review exactly what will be sent and confirm it first.'
+
+/** Shared by the appeal calls: refuses without confirmed: true and turns errors into messages for the student. */
 async function postAppeal(path, accessToken, appeal, fallback) {
+  // The confirmation flag comes from the confirm screen (components/ConfirmSend.jsx). Without it
+  // nothing leaves the browser; the backend refuses such a request too (422).
+  if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
   let response
   try {
     response = await fetch(`${API_URL}/api/appeals/${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...appeal, confirmed: true }),
+      body: JSON.stringify(appeal),
     })
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
   if (!response.ok) {
+    // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student.
     let detail = ''
-    if (response.status === 503) {
+    if (response.status === 503 || response.status === 429) {
       try {
         detail = (await response.json()).detail
       } catch {
@@ -100,9 +207,9 @@ async function postAppeal(path, accessToken, appeal, fallback) {
 }
 
 /**
- * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. Call it only after
- * the student reviewed and confirmed exactly this text; `appeal` holds the already-redacted
- * fields. Returns the analysis text.
+ * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. `appeal` holds the
+ * already-redacted fields and `confirmed: true` from the confirm screen (US 5.2.3); without it
+ * nothing is sent. Returns the analysis text.
  */
 export async function analyzeAppeal(accessToken, appeal) {
   return (await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.')).analysis
@@ -173,3 +280,57 @@ export async function confirmPasswordReset(accessToken, password) {
 }
 
 export const PASSWORD_RULES = 'Password must be at least 8 characters and contain at least one uppercase letter and one digit'
+
+// --- Google account (US 4.4.1, AB#31) ---------------------------------------------------------
+// The flow is described in docs/security/google-oauth.md. Every call needs the student's login.
+
+async function googleRequest(accessToken, path, { method = 'GET', body } = {}) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/google/${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      // The callback page's address held Google's code: never send it on as a Referer.
+      referrerPolicy: 'no-referrer',
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = 'Something went wrong with the Google connection. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+    } catch {
+      // keep the general message
+    }
+    throw new ApiError(response.status, detail)
+  }
+  return response.json()
+}
+
+/** GET /api/google/status: { connected, google_email, connected_at, available }. */
+export function fetchGoogleStatus(accessToken) {
+  return googleRequest(accessToken, 'status')
+}
+
+/** GET /api/google/connect: Google's consent URL, to send the browser to. */
+export async function startGoogleConnect(accessToken) {
+  const { authorization_url: url } = await googleRequest(accessToken, 'connect')
+  return url
+}
+
+/** POST /api/google/callback: finish the connection with the code and state Google sent back. */
+export function finishGoogleConnect(accessToken, code, state) {
+  return googleRequest(accessToken, 'callback', { method: 'POST', body: { code, state } })
+}
+
+/** POST /api/google/disconnect: revoke the access at Google and forget it. */
+export function disconnectGoogle(accessToken) {
+  return googleRequest(accessToken, 'disconnect', { method: 'POST' })
+}

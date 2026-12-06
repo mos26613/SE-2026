@@ -12,6 +12,7 @@ erDiagram
     USERS ||--o{ COURSES : "user_id"
     USERS ||--o{ TASKS : "user_id"
     COURSES ||--o{ TASKS : "user_id + moodle_course_id"
+    USERS ||--o{ AI_USAGE : "user_id"
 
     AUTH_USERS {
         uuid id PK
@@ -43,8 +44,22 @@ erDiagram
         text ai_category
         smallint ai_priority "1 to 5"
         text ai_summary
+        text notes "the student's own, up to 2000"
+        timestamptz previous_due_date
+        boolean deadline_change_pending
         timestamptz created_at
         timestamptz updated_at
+    }
+    AI_USAGE {
+        bigint id PK
+        uuid user_id FK
+        timestamptz created_at
+        text purpose "chat, appeal-analysis, appeal-letter, task-filter"
+        text model
+        int input_tokens
+        int output_tokens
+        int total_tokens
+        boolean succeeded
     }
 ```
 
@@ -57,6 +72,7 @@ erDiagram
 | `users` | Student profile, one row per Supabase Auth user. Filled automatically by the `on_auth_user_created` trigger. | `id` |
 | `courses` | A Moodle course of one student. | `(user_id, moodle_course_id)` |
 | `tasks` | An assignment collected from Moodle. | `(user_id, moodle_id)` |
+| `ai_usage` | One row per AI request: token counts for tracking and the daily AI quota (US 5.1.2). No texts. A student can insert and read only their own rows, never change or delete them. | `id` |
 
 ## Delete behavior
 
@@ -80,6 +96,14 @@ key when one of its columns is empty, so a task without a course is allowed.
 example the lecturer moved the due date. The dashboard uses it for the "Recently Modified" badge. The sync
 sets it (User Story 3.3.1) when a task comes back with a different title, description or due date.
 Nothing clears it yet.
+
+**`notes`, `previous_due_date`, `deadline_change_pending` (US 3.3.3).** `notes` is the student's own
+text on a task, written only through `PATCH /api/tasks/{moodle_id}`; the sync never writes it. The title,
+the description and the due date always come from Moodle. When Moodle moves the due date of a task with
+notes, the sync keeps the old date in `previous_due_date` and sets `deadline_change_pending`, and the
+dashboard shows "the deadline changed from X to Y" until the student acknowledges it (both are cleared).
+Added by `20261203180000_task_notes.sql`, which must run **before** the backend that reads them is
+deployed: the sync reads these columns, so every sync fails without them.
 
 **One row per assignment.** The `(user_id, moodle_id)` uniqueness lets the sync update an existing task
 instead of creating a duplicate.

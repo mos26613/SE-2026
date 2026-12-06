@@ -53,6 +53,10 @@ Open http://localhost:5173 and sign in with a Supabase test user. The backend al
 
 With Docker, `docker compose up --build` from the repo root builds the app and serves it on http://localhost:3000. The `VITE_*` values are read from the root `.env` at build time, so rebuild after changing them.
 
+## Building
+
+`npm run build` builds into `dist/` and then checks the size budget of the first page load (US 4.1.2): it fails when the JavaScript that `index.html` loads up front is over 125 kB gzipped, or the CSS over 10 kB. A heavy library that only one page needs should be loaded with `lazy(() => import(...))`. See [docs/performance/dashboard_load.md](../docs/performance/dashboard_load.md).
+
 ## Tests
 
 ```
@@ -61,17 +65,20 @@ npm test
 
 | Test | Covers |
 |---|---|
-| `dashboard.test.jsx` | Summary widgets above the list (AC of 4.1.3: counts from the API, still a list when the summary fails, Retry refreshes both). Tasks from all courses shown in API order (AC 1), empty state (AC 2), loading, error + Retry, unreachable server, 401 → sign-in page, token sent to the API |
+| `dashboard.test.jsx` | One request, `GET /api/dashboard`, with the token (US 4.1.2). Summary widgets above the list (AC of 4.1.3: the counts that came with the list, dashes without them, Retry refreshes both). Tasks from all courses shown in API order (AC 1), empty state (AC 2), loading, error + Retry, unreachable server, 401 → sign-in page |
+| `dashboardCache.test.jsx` | The last list is shown at once and the fresh one replaces it, a failed refresh keeps it and says from when, a saved note is kept in it (US 3.3.3), same student only, removed on sign-out and 401, full storage, the `dashboard-ready` mark (US 4.1.2) |
+| `bundleBudget.test.js` | The first-load size budget that `npm run build` checks (US 4.1.2) |
+| `config.test.js` | `.env` placeholders count as not set; the Supabase Auth client settings and its sign-in request (US 4.1.2) |
 | `summaryWidgets.test.jsx` | Widget counts, 0 vs dash, Overdue highlight, `fetchSummary` request and errors (US 4.1.3) |
 | `taskCard.test.jsx` | Card fields, Israel-time deadline, Moodle link, missing course/deadline, done status, Hebrew titles |
 | `app.test.jsx` | Signed-out → sign-in page, signed-in → dashboard |
-| `redaction.test.jsx` | Marking screen (US 5.2.1): pages and page navigation, a drag draws a black mark, a click does not, × removes a mark, marks per page, Continue hands over pages and marks without the file name, unsupported files, pasted text → `[הוסתר]`, showing a part again, editing clears marks |
+| `redaction.test.jsx` | Marking screen (US 5.2.1): pages and page navigation, a drag draws a black mark, a click does not, × removes a mark, marks per page, Continue flattens the pages and hands over only the flattened images (US 5.2.2), "Preparing pages…" and flattening errors, unsupported files, pasted text → `[הוסתר]`, showing a part again, editing clears marks |
+| `flatten.test.js` | Flattening (US 5.2.2): every pixel under a mark becomes opaque black and nothing else changes (AB#561), marks rounded outward at any page size, PNG text/EXIF/time/ICC chunks and trailing bytes dropped (AB#559), neutral names (AB#560), shrinking a page over 10 MB, the 20-page limit |
 | `marks.test.js` | Mark rules: rectangles in any drag direction and inside the page, merging text ranges, `[הוסתר]` in Hebrew and English text |
 
 ## Not done yet (other stories)
 
-- After marking: flatten pages to images (US 5.2.2, AB#557), the confirm screen (US 5.2.3, AB#562) and the AI Gateway check (US 5.2.4, AB#567). Until then, Continue on `/redact` only says the marks are ready; nothing is sent.
+- After flattening, the confirm screen (US 5.2.3, AB#562, `components/ConfirmSend.jsx`) shows exactly the images or text and asks for the responsibility statement; the appeal page uses the same screen. The AI Gateway check (US 5.2.4, AB#567) enforces it again on the server.
 
 - Date sections (US 4.2.1, AB#23). The list already comes sorted by deadline from the backend.
-- Load time under 3 s (US 4.1.2, AB#20).
 - Real sign-in, sign-up and password reset (US 1.1.2, AB#188).

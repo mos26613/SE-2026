@@ -1,5 +1,5 @@
 // Tests for the popup (User Story 2.1.2, AB#471, task 2.1.2.4): how it looks for each sync status
-// and for the last sync time.
+// and for the last sync time. Logged Out / Session Expired and the login link: US 2.4.2, AB#483.
 // Run from the repo root:  node --test extension/tests/   (or `npm test` inside extension/)
 // The real popup.html and popup.js are loaded into jsdom, with a fake `chrome` object, so nothing
 // here needs Chrome.
@@ -11,18 +11,21 @@ const { JSDOM } = require("jsdom");
 
 const HTML = fs.readFileSync(path.join(__dirname, "..", "popup.html"), "utf8");
 const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "popup.js"), "utf8");
+const MESSAGES = fs.readFileSync(path.join(__dirname, "..", "messages.js"), "utf8");
 
 // Opens the popup with `stored` as the contents of chrome.storage.local.
-// `syncResponse` is what the background worker answers to Sync Now.
-async function openPopup(stored = {}, syncResponse = { success: true }) {
-  // popup.html loads popup.js with a <script> tag; we run it ourselves below instead.
-  const dom = new JSDOM(HTML.replace(/<script[^>]*src="popup\.js"[^>]*><\/script>/, ""), {
+// `syncResponse` is what the background worker answers to Sync Now. `lastError`, when set,
+// plays a message that never reached the background worker (Chrome sets runtime.lastError).
+async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null } = {}) {
+  // popup.html loads messages.js and popup.js with <script> tags; we run them ourselves below instead.
+  const dom = new JSDOM(HTML.replace(/<script[^>]*src="(messages|popup)\.js"[^>]*><\/script>/g, ""), {
     runScripts: "outside-only",
   });
   const { window } = dom;
   const storage = { ...stored };
   const listeners = [];
   const opened = [];
+  const sent = [];
   window.chrome = {
     storage: {
       local: {
@@ -31,17 +34,25 @@ async function openPopup(stored = {}, syncResponse = { success: true }) {
       },
     },
     runtime: {
-      sendMessage: (message, callback) => setTimeout(() => callback(syncResponse), 0),
+      lastError: null,
+      sendMessage: (message, callback) =>
+        setTimeout(() => {
+          sent.push(message);
+          window.chrome.runtime.lastError = lastError;
+          callback(lastError ? undefined : syncResponse);
+          window.chrome.runtime.lastError = null;
+        }, 0),
       onMessage: { addListener: (fn) => listeners.push(fn) },
     },
     tabs: { create: ({ url }) => opened.push(url) },
   };
+  window.eval(MESSAGES);
   window.eval(SCRIPT);
   // jsdom fires DOMContentLoaded itself, just after this point, like Chrome does when the popup opens.
   // Fire it ourselves only if that already happened, so popup.js starts exactly once.
   if (window.document.readyState !== "loading") window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   await settle();
-  return { window, doc: window.document, storage, listeners, opened };
+  return { window, doc: window.document, storage, listeners, opened, sent };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -60,7 +71,8 @@ const STATUSES = [
   ["CONNECTED", "connected", "Moodle: מסונכרן", false],
   ["NO_TASKS", "connected", "אין מטלות קרובות", false],
   ["SYNCING", "syncing", "מסנכרן...", false],
-  ["SESSION_EXPIRED", "expired", "סשן פג תוקף", true],
+  ["LOGGED_OUT", "expired", "מנותק מ-Moodle (Logged Out)", true],
+  ["SESSION_EXPIRED", "expired", "פג תוקף ההתחברות (Session Expired)", true],
   ["AUTH_EXPIRED", "expired", "התחברות פגה", false],
   ["ERROR", "expired", "שגיאת סנכרון", false],
 ];
@@ -84,10 +96,37 @@ test("an unknown status falls back to Not Synced", async () => {
   assert.equal(badge(doc).text, "לא מסונכרן");
 });
 
-test("the session-expired alert links to Moodle's login", async () => {
-  const { doc } = await openPopup({ syncStatus: "SESSION_EXPIRED" });
-  const link = doc.querySelector("#sessionAlert a");
-  assert.equal(link.getAttribute("href"), "https://moodle.jct.ac.il");
+// US 2.4.2 (AB#483, Task 492): why syncing stopped, and a direct link to Moodle's login page.
+const LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
+
+for (const [status, sentence] of [
+  ["LOGGED_OUT", "אינך מחובר/ת ל-Moodle, ולכן הסנכרון מושהה."],
+  ["SESSION_EXPIRED", "תוקף ההתחברות ל-Moodle פג, ולכן הסנכרון מושהה."],
+]) {
+  test(`${status}: the alert says why syncing stopped and links to Moodle's login page`, async () => {
+    const { doc } = await openPopup({ syncStatus: status });
+    assert.equal(doc.getElementById("sessionAlertText").textContent, sentence);
+    const link = doc.querySelector("#sessionAlert a");
+    assert.equal(link.getAttribute("href"), LOGIN_URL);
+    assert.equal(link.textContent, "התחבר ל-Moodle");
+  });
+}
+
+test("the login link opens Moodle's login page in a new tab", async () => {
+  const { window, doc, opened } = await openPopup({ syncStatus: "SESSION_EXPIRED" });
+  const click = new window.MouseEvent("click", { bubbles: true, cancelable: true });
+  doc.getElementById("moodleLoginLink").dispatchEvent(click);
+  assert.deepEqual(opened, [LOGIN_URL]);
+  assert.equal(click.defaultPrevented, true, "the popup itself does not navigate away");
+});
+
+test("the alert goes away when the student logs in again while the popup is open", async () => {
+  const p = await openPopup({ syncStatus: "LOGGED_OUT" });
+  assert.equal(badge(p.doc).sessionAlertShown, true);
+  p.storage.syncStatus = "NOT_SYNCED";
+  p.listeners[0]({ type: "AUTH_STATE_CHANGED", state: { state: "ACTIVE", active: true } });
+  await settle();
+  assert.equal(badge(p.doc).sessionAlertShown, false);
 });
 
 test("the last sync time is shown as a Hebrew date and time", async () => {
@@ -135,12 +174,35 @@ test("a failed Sync Now shows the error message", async () => {
   assert.equal(badge(p.doc).text, "שגיאת סנכרון");
 });
 
+// US 2.1.4 (AB#473): a message that never reached the background is surfaced, not swallowed.
+test("Sync Now when the background worker can't be reached shows why and re-enables the button", async () => {
+  const lastError = { message: "Could not establish connection. Receiving end does not exist." };
+  const p = await openPopup({ syncStatus: "CONNECTED" }, undefined, { lastError });
+  const errors = [];
+  p.window.console.error = (...args) => errors.push(args.join(" "));
+  const button = p.doc.getElementById("syncBtn");
+  button.click();
+  await settle();
+  const alert = p.doc.getElementById("errorAlert");
+  assert.equal(alert.style.display, "block");
+  assert.match(alert.textContent, /restarting/);
+  assert.equal(button.disabled, false);
+  assert.equal(errors.length, 1);
+});
+
+test("Sync Now sends the typed MANUAL_SYNC_TRIGGER message", async () => {
+  const p = await openPopup({});
+  p.doc.getElementById("syncBtn").click();
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent)), [{ type: "MANUAL_SYNC_TRIGGER" }]);
+});
+
 test("the badge updates while the popup is open when the Moodle login changes", async () => {
   const p = await openPopup({ syncStatus: "CONNECTED" });
   p.storage.syncStatus = "SESSION_EXPIRED";
   p.listeners.forEach((fn) => fn({ type: "AUTH_STATE_CHANGED" }));
   await settle();
-  assert.equal(badge(p.doc).text, "סשן פג תוקף");
+  assert.equal(badge(p.doc).text, "פג תוקף ההתחברות (Session Expired)");
   assert.equal(badge(p.doc).sessionAlertShown, true);
 });
 

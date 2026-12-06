@@ -58,7 +58,7 @@ describe('groupIntoSections', () => {
       task('week', '2026-12-06T09:00:00+02:00'),
     ]
     const sections = groupIntoSections(tasks, NOW)
-    expect(sections.map((s) => s.label)).toEqual(['Past deadline', 'Today', 'This week', 'Later', 'No deadline'])
+    expect(sections.map((s) => s.label)).toEqual(['Overdue', 'Today', 'This week', 'Later', 'No deadline'])
     expect(sections[1].tasks.map((t) => t.moodle_id)).toEqual(['today-early', 'today-late'])
   })
 

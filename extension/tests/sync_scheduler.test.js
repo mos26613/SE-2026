@@ -6,36 +6,11 @@
 // at once, Sync Now during a sync and failures through it. Nothing here needs Chrome.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 const S = require("../sync_scheduler.js");
+const { fakeStorage, loadBackground } = require("./helpers/background_harness.js");
 
 const MIN = 60 * 1000;
 const T0 = Date.UTC(2026, 11, 1, 8, 0, 0); // 1 Dec 2026, 10:00 Israel time
-
-// A fake chrome.storage.local. Every call yields to the event loop first, like the real one,
-// so requests from two tabs really do interleave. `writes` records every set() call.
-function fakeStorage(initial = {}) {
-  const data = { ...initial };
-  const writes = [];
-  const tick = () => new Promise((resolve) => setImmediate(resolve));
-  return {
-    data,
-    writes,
-    async get(keys) {
-      await tick();
-      const list = Array.isArray(keys) ? keys : [keys];
-      return Object.fromEntries(list.filter((k) => k in data).map((k) => [k, structuredClone(data[k])]));
-    },
-    async set(items) {
-      await tick();
-      writes.push(structuredClone(items));
-      Object.assign(data, structuredClone(items));
-    },
-  };
-}
 
 function setup({ storage = fakeStorage(), start = T0 } = {}) {
   const clock = { t: start };
@@ -177,59 +152,7 @@ test("holds() is false for a missing token, so a message without one can't start
 
 // --- Part 2: the real background.js ---
 
-// background.js is an ES module that imports session.js and sync_scheduler.js. Copy the three
-// files into a temporary folder marked as ESM and import it there with a fake `chrome`.
-async function loadBackground({ fetchImpl, tabs = {} } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "taskhub-bg-"));
-  for (const f of ["background.js", "session.js", "sync_scheduler.js"]) {
-    fs.copyFileSync(path.join(__dirname, "..", f), path.join(dir, f));
-  }
-  fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
-
-  const storage = fakeStorage({ jwtToken: "jwt" });
-  const listeners = {};
-  const fetches = [];
-  const future = Date.now() / 1000 + 3600;
-  const chrome = {
-    storage: { local: storage },
-    runtime: {
-      onInstalled: { addListener: () => {} },
-      onStartup: { addListener: () => {} },
-      onMessage: { addListener: (fn) => { listeners.message = fn; } },
-      sendMessage: () => Promise.resolve(),
-    },
-    cookies: {
-      onChanged: { addListener: () => {} },
-      getAll: async () => [{ name: "MoodleSessionjct", domain: "moodle.jct.ac.il", value: "x", expirationDate: future }],
-    },
-    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
-    tabs: {
-      query: async () => [{ id: 7, url: "https://moodle.jct.ac.il/my/" }],
-      sendMessage: (id, msg, cb) => setImmediate(() => cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] })),
-    },
-  };
-  const previous = { chrome: globalThis.chrome, fetch: globalThis.fetch };
-  globalThis.chrome = chrome;
-  globalThis.fetch = async (url, init) => {
-    fetches.push({ url, body: JSON.parse(init.body) });
-    return fetchImpl ? fetchImpl() : { ok: true, status: 200, json: async () => ({ synced: 1 }) };
-  };
-  delete globalThis.TaskHubScheduler; // load a fresh copy
-  await import(pathToFileURL(path.join(dir, "background.js")).href + `?t=${Date.now()}${Math.random()}`);
-
-  // Send a message the way Chrome would, and wait for the answer.
-  const send = (message, url = "https://moodle.jct.ac.il/my/") =>
-    new Promise((resolve) => {
-      const keepOpen = listeners.message(message, { tab: { url } }, resolve);
-      if (!keepOpen) resolve(undefined);
-    });
-  const restore = () => {
-    globalThis.chrome = previous.chrome;
-    globalThis.fetch = previous.fetch;
-    fs.rmSync(dir, { recursive: true, force: true });
-  };
-  return { send, storage, fetches, restore };
-}
+// background.js is loaded with a fake `chrome` by tests/helpers/background_harness.js.
 
 const TASKS = [{ moodle_id: "1", title: "HW 1", course_name: "Algorithms", moodle_course_id: "10" }];
 

@@ -6,13 +6,12 @@ be sent and confirms. Only then does the dashboard call POST /api/appeals/analyz
 module asks Gemini where the answer may deserve more credit. The formal letter (US 5.4.2,
 AB#48) is in appeal_letter.py.
 
-Nothing is stored on the server. Gemini is called directly for now; the AI Gateway (US 5.2.4,
-AB#567) will take over these calls when it is ready.
+Nothing is stored on the server. Gemini is called through the AI Gateway (ai_gateway.py, US 5.1.1).
 """
 import logging
-import time
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
+from . import ai_gateway
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -39,8 +38,8 @@ Rules:
 - Be honest: if there are no real grounds, say so politely.
 - Do not write the appeal letter itself."""
 
-RETRY_DELAY_SECONDS = 2.0
-_TRANSIENT_MARKERS = ("500", "503", "504", "DEADLINE_EXCEEDED", "UNAVAILABLE", "INTERNAL")
+# How long to wait before the gateway's one retry when Google is busy (tests set it to 0).
+RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
 
 
 def _text_field(max_chars: int, description: str):
@@ -54,7 +53,9 @@ class AppealRequest(BaseModel):
     my_answer: str = _text_field(MAX_ANSWER_CHARS, "The student's answer, after the student's marking")
     # The dashboard sends true only after the student reviewed the text and ticked the box.
     # Anything else is refused, so a request can't skip the review step.
-    confirmed: StrictBool = Field(..., description="Must be true: the student reviewed exactly this text and confirmed sending it")
+    confirmed: StrictBool = Field(
+        ..., description="Must be true: the student reviewed exactly this text and confirmed sending it"
+    )
 
     @field_validator("confirmed")
     @classmethod
@@ -97,26 +98,12 @@ def _generate(system_prompt: str, contents: str, settings: Settings, unavailable
     if not settings.gemini_api_key:
         raise AnalysisUnavailable("The appeal assistant is not available right now.")
     try:
-        from google import genai
-        from google.genai import types
-
-        client = genai.Client(
-            api_key=settings.gemini_api_key,
-            http_options=types.HttpOptions(timeout=int(settings.gemini_timeout_seconds * 1000)),
-        )
+        types = ai_gateway.types()
+        client = ai_gateway.client(settings)
         config = types.GenerateContentConfig(system_instruction=system_prompt, temperature=0.3, **config_extra)
-
-        def call():
-            return client.models.generate_content(model=settings.gemini_model, contents=contents, config=config)
-
-        try:
-            response = call()
-        except Exception as e:
-            if not any(m in str(e) for m in _TRANSIENT_MARKERS):
-                raise
-            log.info("Gemini busy (%s), retrying once in %.0fs", str(e)[:60], RETRY_DELAY_SECONDS)
-            time.sleep(RETRY_DELAY_SECONDS)
-            response = call()
+        response = ai_gateway.generate(
+            client, settings, contents, config, purpose="appeal", retry_delay=RETRY_DELAY_SECONDS
+        )
         text = (response.text or "").strip()
     except Exception as e:
         log.warning("Gemini appeal call failed: %s", e)
@@ -127,4 +114,6 @@ def _generate(system_prompt: str, contents: str, settings: Settings, unavailable
 
 
 def analyze(req: AppealRequest, settings: Settings) -> str:
-    return _generate(SYSTEM_PROMPT, _prompt(req), settings, "The analysis could not be done right now. Please try again.")
+    return _generate(
+        SYSTEM_PROMPT, _prompt(req), settings, "The analysis could not be done right now. Please try again."
+    )
