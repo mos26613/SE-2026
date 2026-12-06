@@ -6,6 +6,7 @@
 // plays a stop and a restart. Nothing here needs Chrome.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { storageKey } = require("../secure_storage.js");
 const { fakeStorage, loadBackground, flush, TEST_JWT } = require("./helpers/background_harness.js");
 
 const TASKS = [{ moodle_id: "1", title: "HW 1", course_name: "Algorithms", moodle_course_id: "10" }];
@@ -58,7 +59,7 @@ test("first install starts from the default state", async (t) => {
   assert.equal(storage.data.syncStatus, "NOT_SYNCED");
   assert.equal(storage.data.lastSyncTime, null);
   assert.equal(storage.data.syncLock, null);
-  assert.equal(storage.data.jwtToken, null);
+  assert.ok(!("jwtToken" in storage.data), "no token, and no plain-text token key (US 2.4.3)");
   assert.equal(storage.data.moodleSession.state, "ACTIVE");
 });
 
@@ -68,7 +69,10 @@ test("an extension or Chrome update keeps the token and the last sync", async (t
     const bg = await loadBackground({ storage });
     await bg.listeners.installed({ reason });
     bg.restore();
-    assert.equal(storage.data.jwtToken, TEST_JWT, reason);
+    // Kept, but encrypted: an update from a version before US 2.4.3 encrypts the plain-text token.
+    assert.ok(!("jwtToken" in storage.data), `${reason}: no plain-text token left`);
+    assert.ok(storage.data[storageKey("jwtToken")], `${reason}: the encrypted token is saved`);
+    assert.equal(await bg.secrets.getSecret("jwtToken"), TEST_JWT, reason);
     assert.equal(storage.data.syncStatus, "CONNECTED", reason);
     assert.equal(storage.data.lastSyncTime, "2026-12-01T08:00:00Z", reason);
     assert.equal(storage.data.syncLock, null, `${reason}: missing keys are filled in`);
@@ -120,7 +124,7 @@ test("a restart keeps the sync status, last sync time, token and 15-minute windo
   t.after(second.restore);
   assert.equal(storage.data.syncStatus, "CONNECTED");
   assert.ok(storage.data.lastSyncTime);
-  assert.equal(storage.data.jwtToken, TEST_JWT);
+  assert.equal(await second.secrets.getSecret("jwtToken"), TEST_JWT, "the token survives, encrypted");
   // The 15-minute window from before the restart still holds.
   assert.equal((await second.send({ type: "SYNC_SLOT_REQUEST" })).reason, "THROTTLED");
 });
