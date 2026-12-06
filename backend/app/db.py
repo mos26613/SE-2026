@@ -16,6 +16,7 @@ from typing import Protocol
 
 from .config import Settings
 from .models import TaskOut
+from .search import matches, title_rank
 
 # The tasks columns we write. Must match the Supabase table.
 COLUMNS = [
@@ -39,11 +40,17 @@ class TaskStore(Protocol):
     def upsert(self, user_id: str, rows: list[dict]) -> None: ...
     def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]: ...
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None: ...
+    def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]: ...
 
 
 def _sort_key(task: TaskOut):
     # Tasks with a due date first (soonest first), then tasks without one.
     return (task.due_date is None, task.due_date or datetime.max)
+
+
+def _best_first(tasks: list[TaskOut], rank) -> list[TaskOut]:
+    """Search results (US 4.3.1): the highest rank first, then the soonest deadline."""
+    return sorted(tasks, key=lambda t: (-rank(t), *_sort_key(t)))
 
 
 class MemoryStore:
@@ -72,6 +79,14 @@ class MemoryStore:
             return None
         row.update(changes)
         return TaskOut(**row)
+
+    def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
+        """The same rules as search_tasks() in Postgres, without its full-text rank (see search.py)."""
+        found = [
+            t for t in self.list_tasks(user_id, include_filtered)
+            if matches(terms, t.title, t.description, t.course_name)
+        ]
+        return _best_first(found, lambda t: title_rank(terms, t.title))[:limit]
 
 
 class SupabaseStore:
@@ -203,3 +218,30 @@ class SupabaseStore:
         row = res.data[0]
         course = row.pop(self._courses, None) or {}
         return TaskOut(**row, course_name=course.get("name"))
+
+    def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
+        """Free-text search (US 4.3.1), in two queries.
+
+        1. search_tasks() in Postgres (migration 20261206120000_task_search.sql) finds the matching
+           tasks and ranks them, and returns only (moodle_id, rank). The words go as a parameter,
+           never inside the SQL text.
+        2. The tasks themselves are read like in list_tasks, with the course name, and put in rank order.
+        """
+        ranked = self._client.rpc(
+            "search_tasks", {"p_terms": terms, "p_include_filtered": include_filtered, "p_limit": limit}
+        ).execute()
+        ranks = {row["moodle_id"]: row["rank"] or 0 for row in ranked.data or []}
+        if not ranks:
+            return []
+        res = (
+            self._client.table(self._table)
+            .select(f"*, {self._courses}(name)")
+            .eq("user_id", user_id)
+            .in_("moodle_id", list(ranks))
+            .execute()
+        )
+        tasks = []
+        for row in res.data:
+            course = row.pop(self._courses, None) or {}
+            tasks.append(TaskOut(**row, course_name=course.get("name")))
+        return _best_first(tasks, lambda t: ranks.get(t.moodle_id, 0))

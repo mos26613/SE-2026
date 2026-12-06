@@ -1,0 +1,57 @@
+import { useEffect, useRef, useState } from 'react'
+import { MAX_QUERY_CHARS } from '../tasks/highlight'
+
+/** How long to wait after the last key press before searching (US 4.3.1, AB#76). */
+export const SEARCH_DELAY_MS = 250
+
+/**
+ * The dashboard's search box (User Story 4.3.1, AB#27).
+ *
+ * Calls `onSearch(text)` 250 ms after the student stops typing (debounce), so typing "homework"
+ * sends one search, not eight. Clearing the box (the × button, or Escape) calls `onSearch('')` at
+ * once. Cancelling a search that is already on its way is done by tasks/useTaskSearch.js.
+ * `onSearch` should keep the same identity between renders (a useCallback or a state setter).
+ */
+export default function SearchBar({ onSearch, delay = SEARCH_DELAY_MS }) {
+  const [text, setText] = useState('')
+  const input = useRef(null)
+
+  useEffect(() => {
+    const wait = text.trim() === '' ? 0 : delay
+    const timer = setTimeout(() => onSearch(text), wait)
+    return () => clearTimeout(timer)
+  }, [text, delay, onSearch])
+
+  function clear() {
+    setText('')
+    input.current?.focus()
+  }
+
+  return (
+    <form className="search-bar" role="search" onSubmit={(e) => e.preventDefault()}>
+      <label htmlFor="task-search" className="visually-hidden">Search tasks</label>
+      <input
+        ref={input}
+        id="task-search"
+        type="search"
+        dir="auto"
+        autoComplete="off"
+        placeholder="Search by title, course or description"
+        maxLength={MAX_QUERY_CHARS}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && text) {
+            e.preventDefault()
+            clear()
+          }
+        }}
+      />
+      {text && (
+        <button type="button" className="search-clear" aria-label="Clear search" onClick={clear}>
+          ×
+        </button>
+      )}
+    </form>
+  )
+}
