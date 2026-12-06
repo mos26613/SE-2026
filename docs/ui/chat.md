@@ -94,3 +94,15 @@ Typed chat questions, the appeal analysis and the appeal letter each count as on
 Manual check: set `AI_DAILY_REQUEST_LIMIT=3` and ask three questions. After each answer the chat
 says how many are left (2, 1, then "No AI requests left today"). A fourth question shows the quota
 message, and the quick questions still answer.
+
+## When the AI is slow or down (US 5.1.3, AB#37)
+
+The same rules hold for the chat and the appeal page.
+
+| Situation | What happens |
+| --- | --- |
+| Gemini busy (500/503) or a call times out | The server retries with backoff (1 s, then 2 s, plus jitter), up to `GEMINI_MAX_ATTEMPTS` (3) calls, and only while another call still fits in `GEMINI_TOTAL_SECONDS` (45 s). A call gives up after `GEMINI_TIMEOUT_SECONDS` (25 s) |
+| Still failing | 503 with a message for the kind of error: "taking too long", "busy right now", or "reached its usage limit" (Google's quota). Anything else (a bad key, a bug) gets the feature's general "could not answer, try again". The error itself is never shown |
+| No answer in the browser | The dashboard stops waiting after 60 s (`AI_TIMEOUT_MS` in `src/api.js`) and says "The assistant is taking too long to answer. Please try again." |
+| Try again | After a timeout, no connection or a 503, the chat shows "Try again", which sends the same question again. On the appeal page the send button becomes "Try again" and sends the same confirmed text; the same for the letter. A daily-quota 429 has no "Try again", because it would not help |
+| Monitoring | Every failed call is one warning in the server log, with its purpose, kind (timeout / busy / quota / auth / other) and number of attempts, never the prompt. `GET /health` shows `ai_errors`: the failed calls since the server started, by kind, and the time of the last one |
