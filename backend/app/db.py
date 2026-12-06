@@ -76,23 +76,32 @@ class MemoryStore:
 
 class SupabaseStore:
     def __init__(self, settings: Settings, access_token: str, http_client=None) -> None:
-        import httpx
-        from supabase import ClientOptions, create_client
+        from postgrest import SyncPostgrestClient
 
-        # Timeouts of our own (US 3.2.3): without them a request could hang for 120 seconds. The retry
-        # built into postgrest-py is off, because RetryingStore (db_retry.py) retries instead: it also
+        from .supabase_http import shared_client
+
+        # The HTTPS connections are shared by every request of this process (US 1.2.4, see
+        # supabase_http.py): no new TLS handshake per request. The timeouts of US 3.2.3 live on that
+        # shared client. Tests pass `http_client` to simulate network failures.
+        #
+        # The PostgREST client itself is created here, per request, and it alone holds the student's
+        # token: auth() sets `Authorization` on this client's own headers, which it sends with each
+        # request. The shared client never gets the token.
+        #
+        # postgrest-py's own retry is off, because RetryingStore (db_retry.py) retries instead: it also
         # covers writes and timeouts, and two layers of retries would multiply the waiting time.
-        # Tests pass `http_client` to simulate network failures.
-        options = ClientOptions(
-            postgrest_client_timeout=httpx.Timeout(
-                settings.db_timeout_seconds, connect=settings.db_connect_timeout_seconds
-            ),
-            postgrest_client_retry=False,
-            httpx_client=http_client,
+        self._client = SyncPostgrestClient(
+            f"{settings.supabase_url.rstrip('/')}/rest/v1",
+            headers={"apikey": settings.supabase_key},
+            schema="public",
+            http_client=http_client or shared_client(settings),
+            retry_enabled=False,
         )
-        self._client = create_client(settings.supabase_url, settings.supabase_key, options=options)
+        # postgrest-py marks a session it was given as its own; then closing this client (a `with`
+        # block, aclose()) would close the pool for every request of the process. It is not ours to close.
+        self._client._owns_session = False
         # Act as the student, not as an admin, so Row Level Security applies.
-        self._client.postgrest.auth(access_token)
+        self._client.auth(access_token)
         self._table = settings.tasks_table
         self._courses = settings.courses_table
 
