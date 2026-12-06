@@ -19,7 +19,7 @@ import logging
 
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
-from . import ai_gateway, content_guard
+from . import ai_gateway, content_guard, prompts
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -30,30 +30,12 @@ MAX_ASSIGNMENT_CHARS = 300
 MAX_COMMENTS_CHARS = 4000
 MAX_ANSWER_CHARS = 8000
 
-SYSTEM_PROMPT = f"""You help a university student decide whether to appeal a grade.
-You get the course, the assignment, the grader's comments and the student's answer.
-Compare them carefully and answer in the language of the grader's comments (usually Hebrew).
-
-Write plain text, no Markdown symbols, in this order:
-1. Possible grounds for an appeal: each point where the answer may deserve more credit than the
-   comments give, quoting the relevant words from the answer and the comment.
-2. Weak points: comments that look justified, so the student does not argue them.
-3. Recommendation: whether an appeal seems worth it, in one or two sentences.
-
-Rules:
-- Base everything only on the texts given. Never invent course rules, grades or what the lecturer said.
-- "{HIDDEN_TEXT}" marks something the student hid on purpose. Never guess what it was.
-- Be honest: if there are no real grounds, say so politely.
-- Do not write the appeal letter itself."""
+# The instructions live in app/prompts/ (US 5.1.4): appeal-analysis, plus appeal-pages when exam
+# pages are attached. These are the active versions.
+SYSTEM_PROMPT = prompts.load("appeal-analysis", hidden_text=HIDDEN_TEXT).text
 
 # Added to the instructions when the student attached exam pages (US 5.4.5).
-PAGES_RULES = """
-
-The student also attached pages of the exam as images, after hiding their personal details.
-- Read the student's answer and the grader's marks and points on the pages, and use them together
-  with the texts above. When you rely on a page, say which page (1, 2, ...).
-- A solid black box is something the student hid on purpose. Never guess what is under it.
-- If a page cannot be read, say so instead of guessing what it says."""
+PAGES_RULES = "\n\n" + prompts.load("appeal-pages").text
 
 # A flattened page is at most content_guard.MAX_IMAGE_BYTES; base64 makes it 4/3 as long.
 MAX_PAGE_BASE64_CHARS = (content_guard.MAX_IMAGE_BYTES + 2) // 3 * 4
@@ -128,7 +110,19 @@ def _prompt(req: AppealRequest) -> str:
     )
 
 
-def _generate(system_prompt: str, contents, settings: Settings, unavailable: str, **config_extra) -> str:
+def analysis_prompt(settings: Settings, with_pages: bool = False) -> prompts.Prompt:
+    """The appeal-analysis instructions (plus appeal-pages when exam pages are attached), at the
+    active versions or those PROMPT_VERSIONS picks."""
+    base = prompts.load("appeal-analysis", overrides=settings.prompt_versions, hidden_text=HIDDEN_TEXT)
+    if not with_pages:
+        return base
+    pages = prompts.load("appeal-pages", overrides=settings.prompt_versions)
+    return prompts.Prompt(f"{base.id}+{pages.name}", pages.version, base.text + "\n\n" + pages.text)
+
+
+def _generate(
+    prompt: prompts.Prompt, contents, settings: Settings, unavailable: str, **config_extra
+) -> str:
     """One Gemini call with the appeal settings: retried once on a transient error, empty answers refused.
 
     Shared by the analysis (US 5.4.1) and the letter (US 5.4.2). Raises AnalysisUnavailable with
@@ -138,9 +132,9 @@ def _generate(system_prompt: str, contents, settings: Settings, unavailable: str
     try:
         types = ai_gateway.types()
         client = ai_gateway.client(settings)
-        config = types.GenerateContentConfig(system_instruction=system_prompt, temperature=0.3, **config_extra)
+        config = types.GenerateContentConfig(system_instruction=prompt.text, temperature=0.3, **config_extra)
         response = ai_gateway.generate(
-            client, settings, contents, config, purpose="appeal", retry_delay=RETRY_DELAY_SECONDS
+            client, settings, contents, config, purpose=f"appeal [{prompt.id}]", retry_delay=RETRY_DELAY_SECONDS
         )
         text = (response.text or "").strip()
     except Exception as e:
@@ -153,7 +147,7 @@ def _generate(system_prompt: str, contents, settings: Settings, unavailable: str
 
 def analyze(req: AppealRequest, settings: Settings) -> str:
     return _generate(
-        SYSTEM_PROMPT, _prompt(req), settings, "The analysis could not be done right now. Please try again."
+        analysis_prompt(settings), _prompt(req), settings, "The analysis could not be done right now. Please try again."
     )
 
 
@@ -176,5 +170,8 @@ def analyze_with_pages(req: AppealWithPagesRequest, settings: Settings) -> str:
     intro = f"The student attached {count} exam {'page' if count == 1 else 'pages'}, in order:"
     contents = [_prompt(req) + "\n\n" + intro, *content_guard.to_gemini_parts(images)]
     return _generate(
-        SYSTEM_PROMPT + PAGES_RULES, contents, settings, "The analysis could not be done right now. Please try again."
+        analysis_prompt(settings, with_pages=True),
+        contents,
+        settings,
+        "The analysis could not be done right now. Please try again.",
     )

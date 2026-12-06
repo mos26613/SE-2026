@@ -38,7 +38,12 @@ APPEAL = {
 }
 ANALYSIS = "עילות אפשריות לערעור: בשאלה 2 ההוכחה מופיעה בתשובה."
 TASKS = [
-    {"moodle_id": "101", "title": "תרגיל בית 3 - עצים", "course_name": "מבני נתונים", "due_date": "2026-12-10T23:59:00+02:00"},
+    {
+        "moodle_id": "101",
+        "title": "תרגיל בית 3 - עצים",
+        "course_name": "מבני נתונים",
+        "due_date": "2026-12-10T23:59:00+02:00",
+    },
     {"moodle_id": "102", "title": "Midterm exam", "course_name": "Calculus 1", "due_date": "2026-12-15T09:00:00+02:00"},
     {"moodle_id": "103", "title": "הודעה: שינוי בשעות קבלה", "course_name": "מבני נתונים", "due_date": None},
 ]
