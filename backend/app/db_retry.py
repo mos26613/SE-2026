@@ -136,8 +136,11 @@ class RetryingStore:
     def upsert(self, user_id: str, rows: list[dict]) -> None:
         return self._policy.run("save of tasks", lambda: self._store.upsert(user_id, rows))
 
-    def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]:
-        return self._policy.run("list of tasks", lambda: self._store.list_tasks(user_id, include_filtered))
+    def list_tasks(self, user_id: str, include_filtered: bool, due_from=None, due_to=None) -> list[TaskOut]:
+        return self._policy.run(
+            "list of tasks",
+            lambda: self._store.list_tasks(user_id, include_filtered, due_from=due_from, due_to=due_to),
+        )
 
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
         # Safe to retry: it sets the same values again.

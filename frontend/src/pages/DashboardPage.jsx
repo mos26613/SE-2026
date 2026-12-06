@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
+import DeadlineFilter from '../components/DeadlineFilter'
 import ExportMenu from '../components/ExportMenu'
 import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 import { useNow } from '../tasks/countdown'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
+import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
 import { groupIntoSections } from '../tasks/sections'
 import { useTaskSearch } from '../tasks/useTaskSearch'
 
@@ -30,6 +32,9 @@ function formatSavedAt(savedAt) {
  *   study assistant chat, bottom corner (US 5.3.1, AB#43)
  *   search box above the list (US 4.3.1, AB#27): while it has text, the list shows the matching
  *     tasks instead of the sections, best match first, with the searched words marked
+ *   deadline filter under the search box (US 4.2.2, AB#24): All / Today / This week / This month /
+ *     Custom range, kept in the URL (?due=week). It filters the sections and the search results;
+ *     the summary widgets keep counting every task (see tasks/filters.js)
  *
  * Loading (US 4.1.2, AB#20, docs/performance/dashboard_load.md): one request, GET /api/dashboard,
  * for the list and the counts. The last list this tab saw is shown at once while it loads.
@@ -45,6 +50,14 @@ export default function DashboardPage({ token }) {
   const navigate = useNavigate()
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
+  // The deadline filter is the URL's (US 4.2.2): a reload or a shared link shows the same view.
+  // replace: changing the filter doesn't fill the browser history with one entry per click.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filter = readFilter(searchParams)
+  const setFilter = useCallback(
+    (next) => setSearchParams((params) => writeFilter(params, next), { replace: true }),
+    [setSearchParams],
+  )
 
   const signOut = useCallback(async () => {
     clearChatHistory() // the conversation belongs to this login session (US 5.3.1)
@@ -118,7 +131,10 @@ export default function DashboardPage({ token }) {
   // task that passes its deadline while the page is open moves to Overdue without a reload.
   // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
   const now = new Date(useNow())
-  const courseCount = new Set(state.tasks.map((t) => t.course_name ?? '')).size
+  const filtering = isFiltering(filter, now)
+  const shown = filterTasks(state.tasks, filter, now)
+  const courseCount = new Set(shown.map((t) => t.course_name ?? '')).size
+  const filterText = describeFilter(filter, now)
 
   return (
     <div className="dashboard">
@@ -168,20 +184,34 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
-
-        {state.status === 'ready' && state.tasks.length > 0 && searching && (
-          <SearchResults search={search} now={now} saveTask={saveTask} />
+        {state.status === 'ready' && state.tasks.length > 0 && (
+          <>
+            <SearchBar onSearch={setQuery} />
+            <DeadlineFilter filter={filter} onChange={setFilter} />
+          </>
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && !searching && (
+        {state.status === 'ready' && state.tasks.length > 0 && searching && (
+          <SearchResults search={search} filter={filter} now={now} saveTask={saveTask} onClearFilter={() => setFilter(NO_FILTER)} />
+        )}
+
+        {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && shown.length === 0 && (
+          <div className="status empty" role="status" aria-live="polite">
+            <h2>No tasks {filterText}</h2>
+            <p>None of your {state.tasks.length} tasks has a deadline in this range.</p>
+            <button type="button" onClick={() => setFilter(NO_FILTER)}>Show all tasks</button>
+          </div>
+        )}
+
+        {state.status === 'ready' && shown.length > 0 && !searching && (
           <>
             <p className="summary">
-              {state.tasks.length} {state.tasks.length === 1 ? 'task' : 'tasks'} from {courseCount}{' '}
-              {courseCount === 1 ? 'course' : 'courses'}
+              {filtering
+                ? `${shown.length} of ${state.tasks.length} tasks ${filterText}, from ${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`
+                : `${shown.length} ${shown.length === 1 ? 'task' : 'tasks'} from ${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`}
             </p>
             <section className="task-sections" aria-label="Tasks">
-              {groupIntoSections(state.tasks, now).map((section) => (
+              {groupIntoSections(shown, now).map((section) => (
                 <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
                   <h2 id={`section-${section.key}`} className="section-title">
                     {section.label} <span className="section-count">({section.tasks.length})</span>
@@ -209,9 +239,13 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, now, saveTask }) {
-  const { status, query, tasks, error } = search
-  const firstSearch = status === 'searching' && tasks.length === 0
+function SearchResults({ search, filter, now, saveTask, onClearFilter }) {
+  const { status, query, error } = search
+  // The deadline filter applies to the results too (US 4.2.2): the two combine.
+  const filtering = isFiltering(filter, now)
+  const tasks = filterTasks(search.tasks, filter, now)
+  const hiddenByFilter = search.tasks.length - tasks.length
+  const firstSearch = status === 'searching' && search.tasks.length === 0
   return (
     <section className="search-results" aria-label="Search results">
       {status === 'searching' && (
@@ -222,7 +256,7 @@ function SearchResults({ search, now, saveTask }) {
           <p>{error}</p>
         </div>
       )}
-      {status === 'done' && tasks.length === 0 && (
+      {status === 'done' && tasks.length === 0 && hiddenByFilter === 0 && (
         <div className="status empty" role="status" aria-live="polite">
           <h2>No tasks found</h2>
           <p dir="auto">
@@ -230,10 +264,20 @@ function SearchResults({ search, now, saveTask }) {
           </p>
         </div>
       )}
+      {status === 'done' && tasks.length === 0 && hiddenByFilter > 0 && (
+        <div className="status empty" role="status" aria-live="polite">
+          <h2>No matching tasks {describeFilter(filter, now)}</h2>
+          <p dir="auto">
+            {hiddenByFilter} {hiddenByFilter === 1 ? 'task matches' : 'tasks match'} “{query}” outside this range.
+          </p>
+          <button type="button" onClick={onClearFilter}>Show all tasks</button>
+        </div>
+      )}
       {!firstSearch && tasks.length > 0 && (
         <>
           <p className="summary" role="status" aria-live="polite">
             {tasks.length} {tasks.length === 1 ? 'task matches' : 'tasks match'} “<span dir="auto">{query}</span>”
+            {filtering && ` ${describeFilter(filter, now)}`}
           </p>
           <ul className="task-list" aria-label="Matching tasks">
             {tasks.map((task) => (

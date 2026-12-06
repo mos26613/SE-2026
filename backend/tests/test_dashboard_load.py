@@ -38,9 +38,9 @@ class CountingStore(MemoryStore):
         super().__init__()
         self.reads = 0
 
-    def list_tasks(self, user_id, include_filtered):
+    def list_tasks(self, user_id, include_filtered, **date_range):
         self.reads += 1
-        return super().list_tasks(user_id, include_filtered)
+        return super().list_tasks(user_id, include_filtered, **date_range)
 
 
 @pytest.fixture

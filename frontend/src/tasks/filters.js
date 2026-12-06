@@ -1,0 +1,147 @@
+// Filter the dashboard by deadline range (User Story 4.2.2, AB#24, Task 64).
+//
+// The filter lives in the page's URL, so it survives a reload and can be shared or bookmarked:
+//   /?due=today            due today
+//   /?due=week             due this week, Sunday to Saturday (the Israeli week)
+//   /?due=month            due this calendar month
+//   /?due=custom&from=2026-12-01&to=2026-12-15   from / to are days, both included; either may be left out
+// No `due` (or an unknown value) means no filter.
+//
+// Days are calendar days in Israel time, like the date sections (sections.js), wherever the browser
+// is. A deadline is compared by its Israel day ("2026-12-06"), so 23:59 on the last day is still in.
+// With any filter, tasks without a deadline are left out: they have no day to be in.
+//
+// The filter combines with the search box: the search results are filtered by the same range.
+import { TIME_ZONE, deadlineOf } from './sections'
+
+export const RANGES = [
+  { key: 'all', label: 'All' },
+  { key: 'today', label: 'Today' },
+  { key: 'week', label: 'This week' },
+  { key: 'month', label: 'This month' },
+  { key: 'custom', label: 'Custom' },
+]
+
+const KEYS = new Set(RANGES.map((r) => r.key))
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export const NO_FILTER = Object.freeze({ range: 'all', from: '', to: '' })
+
+const dayFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** The Israel calendar day of `date`, as "YYYY-MM-DD". */
+export function israelDay(date) {
+  return dayFormat.format(date)
+}
+
+/** "YYYY-MM-DD" if `text` is a real calendar day (not 2026-02-30), else ''. */
+export function validDay(text) {
+  if (typeof text !== 'string' || !DAY.test(text)) return ''
+  const [y, m, d] = text.split('-').map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d))
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? text : ''
+}
+
+function addDays(day, count) {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d) + count * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** 0 = Sunday ... 6 = Saturday, for a "YYYY-MM-DD" day. */
+function weekday(day) {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+/** The filter as the URL says it: { range, from, to }. Anything unknown or malformed is ignored. */
+export function readFilter(params) {
+  const range = params.get('due')
+  if (!KEYS.has(range) || range === 'all') return NO_FILTER
+  if (range !== 'custom') return { range, from: '', to: '' }
+  return { range, from: validDay(params.get('from')), to: validDay(params.get('to')) }
+}
+
+/**
+ * `params` (URLSearchParams) with the filter written into it. Other parameters are kept.
+ * Returns a new URLSearchParams.
+ */
+export function writeFilter(params, filter) {
+  const next = new URLSearchParams(params)
+  for (const key of ['due', 'from', 'to']) next.delete(key)
+  if (!filter || !KEYS.has(filter.range) || filter.range === 'all') return next
+  next.set('due', filter.range)
+  if (filter.range === 'custom') {
+    if (validDay(filter.from)) next.set('from', filter.from)
+    if (validDay(filter.to)) next.set('to', filter.to)
+  }
+  return next
+}
+
+/**
+ * The first and last Israel day of the filter at the moment `now`: { from, to }, '' for an open
+ * end. null means no filter. A custom range typed the wrong way round is swapped.
+ */
+export function dayRange(filter, now = new Date()) {
+  const today = israelDay(now)
+  switch (filter?.range) {
+    case 'today':
+      return { from: today, to: today }
+    case 'week': {
+      const sunday = addDays(today, -weekday(today))
+      return { from: sunday, to: addDays(sunday, 6) }
+    }
+    case 'month':
+      return { from: `${today.slice(0, 7)}-01`, to: `${today.slice(0, 7)}-31` } // "-31" is after every day of the month
+    case 'custom': {
+      const from = validDay(filter.from)
+      const to = validDay(filter.to)
+      if (!from && !to) return null
+      return from && to && from > to ? { from: to, to: from } : { from, to }
+    }
+    default:
+      return null
+  }
+}
+
+/** Whether the task's deadline is inside the filter at the moment `now`. */
+export function matchesFilter(task, filter, now = new Date()) {
+  const range = dayRange(filter, now)
+  if (!range) return true
+  const deadline = deadlineOf(task)
+  if (!deadline) return false
+  const day = israelDay(deadline)
+  return (!range.from || day >= range.from) && (!range.to || day <= range.to)
+}
+
+/** The tasks inside the filter, in the order given. */
+export function filterTasks(tasks, filter, now = new Date()) {
+  if (!dayRange(filter, now)) return tasks
+  return tasks.filter((task) => matchesFilter(task, filter, now))
+}
+
+/** Whether any filter is on (a custom range needs at least one valid day). */
+export function isFiltering(filter, now = new Date()) {
+  return dayRange(filter, now) !== null
+}
+
+function shortDay(day) {
+  const [y, m, d] = day.split('-')
+  return `${Number(d)}/${Number(m)}/${y}`
+}
+
+/** A short description for the summary line: "due this week", "due 1/12/2026 – 15/12/2026". */
+export function describeFilter(filter, now = new Date()) {
+  const range = dayRange(filter, now)
+  if (!range) return ''
+  if (filter.range === 'today') return 'due today'
+  if (filter.range === 'week') return 'due this week'
+  if (filter.range === 'month') return 'due this month'
+  if (range.from && range.to) return range.from === range.to ? `due on ${shortDay(range.from)}` : `due ${shortDay(range.from)} – ${shortDay(range.to)}`
+  return range.from ? `due from ${shortDay(range.from)}` : `due until ${shortDay(range.to)}`
+}

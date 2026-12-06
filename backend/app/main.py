@@ -17,6 +17,7 @@ Then open:     http://localhost:8000/docs
 import logging
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -311,15 +312,40 @@ def _log_db_failure(what: str, operation: str, user: CurrentUser, rows: int, err
     )
 
 
+def _aware(name: str, value: datetime | None) -> datetime | None:
+    """A range end must say which time zone it is in: 2026-12-06T00:00:00+02:00, or ...Z."""
+    if value is not None and value.tzinfo is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"{name} must include a time zone offset, e.g. 2026-12-06T00:00:00+02:00",
+        )
+    return value
+
+
 @app.get("/api/tasks", response_model=list[TaskOut], tags=["tasks"])
 def list_tasks(
     include_filtered: bool = Query(False, description="Also return items Gemini marked as not relevant"),
+    due_from: datetime | None = Query(
+        None, description="Only tasks due at or after this moment (ISO 8601 with offset: 2026-12-06T00:00:00+02:00)",
+    ),
+    due_to: datetime | None = Query(
+        None, description="Only tasks due at or before this moment (ISO 8601 with offset)"
+    ),
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
 ):
-    """Called by the dashboard. Returns the student's tasks, soonest deadline first."""
+    """Called by the dashboard. Returns the student's tasks, soonest deadline first.
+
+    `due_from` / `due_to` (US 4.2.2, AB#24) keep only the tasks whose deadline is in that range,
+    both ends included; either end can be left out. With a range, tasks without a deadline are left
+    out. A range that ends before it starts, or an end without a time zone, is refused with 422.
+    """
+    due_from = _aware("due_from", due_from)
+    due_to = _aware("due_to", due_to)
+    if due_from is not None and due_to is not None and due_from > due_to:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "due_from must not be after due_to")
     try:
-        return store.list_tasks(user.id, include_filtered)
+        return store.list_tasks(user.id, include_filtered, due_from=due_from, due_to=due_to)
     except Exception:
         log.exception("Reading tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
