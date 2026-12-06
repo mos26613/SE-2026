@@ -122,3 +122,25 @@ Same setup as the first run, from the 1.2.4 branch: shared connection pool (then
 Workers and reused connections made the API 2.6× faster and the median 10× shorter, but more requests failed. The backend log shows why: with **HTTP/2** many threads share one connection to Supabase. Under load Supabase's edge closed connections (`ConnectionTerminated`, about 1,100 times), every request multiplexed on that connection failed at once, reused connections the server had already closed gave `Broken pipe` (about 3,500), and h2's state machine raised errors from several threads at once (`RECV_DATA in state CLOSED`, `StreamIDTooLowError`), which are not retryable. Still no `PGRST003`: the database pool held.
 
 **Fix:** the shared pool now uses **HTTP/1.1 keep-alive** (one request per connection at a time, so a closed connection costs one retryable request) and closes idle connections after 15 s, before the server does. The third run checks it.
+
+## Results: 6 Dec 2026, third run (HTTP/1.1 keep-alive, 4 workers): final
+
+| | Run 1 (3 Dec) | Run 2 (6 Dec, HTTP/2) | **Run 3 (6 Dec, HTTP/1.1)** |
+|---|---|---|---|
+| Requests in 3 minutes | 10,580 | 27,964 | **40,802** |
+| Req/s | 58.8 | 155.5 | **226.2** |
+| Median | 5.9 s | 0.59 s | **0.31 s** |
+| p95 | 9.8 s | 4.3 s | **0.55 s** |
+| p99 | 13 s | 7.7 s | **1.2 s** |
+| 502 (database not reached) | 52 | 651 | **0** |
+| Other failures | 19 | 6 | **9** |
+| Failure rate | 0.67% | 2.35% | **0.022%** |
+
+| Endpoint | Requests | Failures | Median | p95 | Max |
+|---|---|---|---|---|---|
+| `GET /api/tasks` | 20,455 | 9 | 0.28 s | 0.57 s | 6.7 s |
+| `GET /api/tasks/summary` | 20,347 | 0 | 0.32 s | 0.52 s | 3.6 s |
+
+**Verdict: met.** 500 concurrent students for 3 minutes, and **not one query to the database was dropped**: zero 502s and no `PGRST003`. Compared with the first run: 3.8× the throughput, a median 19× shorter, p95 under a second.
+
+The 9 failures (8 `RemoteDisconnected`, 1 `ConnectionResetError`) happened between locust and our API server, not between the API and Supabase: a uvicorn worker closed an idle keep-alive connection from the load tester just as it sent a request on it. A browser or the extension simply retries such a request. If it ever matters, raising uvicorn's `--timeout-keep-alive` above the client's idle time removes it.
