@@ -44,8 +44,9 @@
 
     let tasks = [];
     let sessionProblem = null;
+    let scrapeDiagnostics = null;
     try {
-      ({ tasks, sessionProblem = null } = await extractAllMoodleTasks());
+      ({ tasks, sessionProblem = null, scrapeDiagnostics = null } = await extractAllMoodleTasks());
     } catch (e) {
       console.info("[TaskHub] Could not read tasks from this page:", e.message);
     }
@@ -54,12 +55,23 @@
     try {
       const message = { type: MSG.SCRAPED_DATA, payload: tasks, isManual: false, token: slot.token };
       if (sessionProblem) message.sessionProblem = sessionProblem;
+      // What reading the page found, when the tasks came from the page (US 2.3.4).
+      if (scrapeDiagnostics) message.scrapeDiagnostics = scrapeDiagnostics;
       await chrome.runtime.sendMessage(message);
     } catch (e) {
       // The worker went away mid-sync; its lock expires on its own (sync_scheduler.js).
       console.info("[TaskHub] Could not hand the tasks to the background:", describeSendError(e));
     }
   }, 2000);
+
+  // The fallback: read the page (US 2.3.1). Which selector strategies matched, and whether every
+  // one of them failed, comes back as scrapeDiagnostics (US 2.3.4). scrapeDomWithDiagnostics
+  // catches a broken node or page itself (status ERROR) and stops at its node and time limits, so
+  // the tab is never frozen. Anything it still throws goes to the caller: Sync Now shows it.
+  function readThePage() {
+    const { tasks, diagnostics } = DomScraper.scrapeDomWithDiagnostics(document, window.location.href);
+    return { tasks, source: "dom", scrapeDiagnostics: diagnostics };
+  }
 
   // Returns { tasks, source } or, when the student is not logged in to Moodle (US 2.4.2),
   // { tasks: [], source, sessionProblem }. Tries Moodle's calendar service first.
@@ -88,7 +100,7 @@
       // Expected on old Moodle versions or when the service is blocked: info, not a warning,
       // so it doesn't show up on chrome://extensions as an extension error.
       console.info("[TaskHub] Moodle calendar service unavailable, falling back to the page:", e.message);
-      return { tasks: DomScraper.scrapeDom(document, window.location.href), source: "dom" };
+      return readThePage();
     }
   }
 })();
