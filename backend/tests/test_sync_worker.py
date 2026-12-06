@@ -1,0 +1,142 @@
+"""Background AI workers for the sync (User Story 3.3.4, AB#423).
+
+Gemini is replaced by fakes that sleep or fail, so the tests measure the batching and the pool,
+not Google.
+"""
+import threading
+import time
+import tracemalloc
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import ai_filter, main, sync_worker
+from app.config import Settings, get_settings
+from app.db import MemoryStore
+from app.models import AIResult, TaskIn
+
+
+def settings(**overrides):
+    values = {"supabase_url": "", "gemini_api_key": "fake-key", "ai_batch_size": 25, "ai_batch_workers": 4, **overrides}
+    return Settings(_env_file=None, **values)
+
+
+def make_tasks(n):
+    return [TaskIn(moodle_id=str(i), title=f"Task {i}") for i in range(n)]
+
+
+def verdicts(batch):
+    return {t.moodle_id: AIResult(moodle_id=t.moodle_id, is_relevant=True, summary=f"Do {t.title}") for t in batch}
+
+
+def test_tasks_are_split_into_batches_of_the_configured_size():
+    groups = sync_worker.batches(make_tasks(60), 25)
+    assert [len(g) for g in groups] == [25, 25, 10]
+
+
+def test_batches_run_concurrently_and_every_task_gets_its_result(monkeypatch):
+    active, peak, lock = 0, 0, threading.Lock()
+
+    def slow_classifier(batch, s):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.2)
+        with lock:
+            active -= 1
+        return verdicts(batch)
+
+    monkeypatch.setattr(ai_filter, "classify_tasks", slow_classifier)
+    started = time.perf_counter()
+    results = sync_worker.classify_in_batches(make_tasks(200), settings())
+    elapsed = time.perf_counter() - started
+
+    assert len(results) == 200
+    assert peak == 4  # bounded by AI_BATCH_WORKERS
+    # 8 batches on 4 workers = 2 rounds of 0.2 s; one after another it would take 1.6 s.
+    assert elapsed < 1.0, f"took {elapsed:.2f}s"
+
+
+def test_a_failing_batch_is_isolated(monkeypatch):
+    def flaky(batch, s):
+        if batch[0].moodle_id == "25":  # the second batch
+            raise RuntimeError("Gemini exploded")
+        return verdicts(batch)
+
+    monkeypatch.setattr(ai_filter, "classify_tasks", flaky)
+    results = sync_worker.classify_in_batches(make_tasks(75), settings())
+
+    assert len(results) == 50
+    assert "25" not in results and "49" not in results
+    assert "0" in results and "74" in results
+    # The pool still works after the failure.
+    monkeypatch.setattr(ai_filter, "classify_tasks", lambda batch, s: verdicts(batch))
+    assert len(sync_worker.classify_in_batches(make_tasks(75), settings())) == 75
+
+
+def test_a_batch_that_hangs_is_given_up_on(monkeypatch):
+    release = threading.Event()
+
+    def hangs_on_first(batch, s):
+        if batch[0].moodle_id == "0":
+            release.wait(10)
+            return {}
+        return verdicts(batch)
+
+    monkeypatch.setattr(ai_filter, "classify_tasks", hangs_on_first)
+    try:
+        results = sync_worker.classify_in_batches(make_tasks(50), settings(gemini_timeout_seconds=0.1))
+    finally:
+        release.set()
+    assert len(results) == 25  # the second batch still arrived
+
+
+def test_small_syncs_and_syncs_without_a_key_make_one_call(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ai_filter, "classify_tasks", lambda batch, s: calls.append(len(batch)) or {})
+    sync_worker.classify_in_batches(make_tasks(10), settings())
+    sync_worker.classify_in_batches(make_tasks(100), settings(gemini_api_key=""))
+    assert calls == [10, 100]
+
+
+def test_memory_stays_small_for_a_full_sync(monkeypatch):
+    monkeypatch.setattr(ai_filter, "classify_tasks", lambda batch, s: verdicts(batch))
+    tracemalloc.start()
+    sync_worker.classify_in_batches(make_tasks(200), settings())
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < 5 * 1024 * 1024  # well under 5 MB for the largest allowed sync
+
+
+def test_a_slow_sync_does_not_block_other_requests(monkeypatch):
+    """The event loop keeps serving while a sync waits for Gemini."""
+    main.app.dependency_overrides[get_settings] = lambda: settings()
+    monkeypatch.setattr(main, "_memory_store", MemoryStore())
+
+    def slow(batch, s):
+        time.sleep(1.0)
+        return verdicts(batch)
+
+    monkeypatch.setattr(ai_filter, "classify_tasks", slow)
+    client = TestClient(main.app)
+    sync_thread = threading.Thread(
+        target=lambda: client.post(
+            "/api/tasks/sync", json={"tasks": [{"moodle_id": str(i), "title": "x"} for i in range(60)]}
+        )
+    )
+    try:
+        sync_thread.start()
+        time.sleep(0.2)  # the sync is now waiting for the fake Gemini
+        started = time.perf_counter()
+        assert client.get("/health").status_code == 200
+        assert time.perf_counter() - started < 0.5
+    finally:
+        sync_thread.join()
+        main.app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("bad", [{"ai_batch_size": 0}, {"ai_batch_workers": 0}, {"ai_batch_workers": 100}])
+def test_batch_settings_are_validated(bad):
+    with pytest.raises(Exception):
+        settings(**bad)

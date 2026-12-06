@@ -20,14 +20,25 @@ from .models import TaskOut
 # The tasks columns we write. Must match the Supabase table.
 COLUMNS = [
     "moodle_id", "title", "moodle_course_id", "description", "due_date", "moodle_url",
-    "is_relevant", "ai_category", "ai_priority", "ai_summary",
+    "is_relevant", "ai_category", "ai_priority", "ai_summary", "is_modified",
 ]
+
+# What we read back to tell whether an incoming task changed (see change_detection.py).
+# ai_category tells us whether the AI has already looked at the task. The course name comes
+# from the courses table (added in existing_tasks), like in list_tasks.
+# notes, previous_due_date and deadline_change_pending decide the deadline-change notice (US 3.3.3).
+# They come from supabase/migrations/20261203180000_task_notes.sql: without it every sync fails.
+COMPARE_COLUMNS = (
+    "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
+    "notes,previous_due_date,deadline_change_pending"
+)
 
 
 class TaskStore(Protocol):
-    def existing_ids(self, user_id: str, moodle_ids: list[str]) -> set[str]: ...
+    def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]: ...
     def upsert(self, user_id: str, rows: list[dict]) -> None: ...
     def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]: ...
+    def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None: ...
 
 
 def _sort_key(task: TaskOut):
@@ -39,9 +50,9 @@ class MemoryStore:
     def __init__(self) -> None:
         self._data: dict[str, dict[str, dict]] = {}  # user_id -> moodle_id -> row
 
-    def existing_ids(self, user_id: str, moodle_ids: list[str]) -> set[str]:
+    def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]:
         mine = self._data.get(user_id, {})
-        return {m for m in moodle_ids if m in mine}
+        return {m: dict(mine[m]) for m in moodle_ids if m in mine}
 
     def upsert(self, user_id: str, rows: list[dict]) -> None:
         mine = self._data.setdefault(user_id, {})
@@ -55,28 +66,52 @@ class MemoryStore:
             tasks = [t for t in tasks if t.is_relevant]
         return sorted(tasks, key=_sort_key)
 
+    def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
+        row = self._data.get(user_id, {}).get(moodle_id)
+        if row is None:
+            return None
+        row.update(changes)
+        return TaskOut(**row)
+
 
 class SupabaseStore:
-    def __init__(self, settings: Settings, access_token: str) -> None:
-        from supabase import create_client
+    def __init__(self, settings: Settings, access_token: str, http_client=None) -> None:
+        import httpx
+        from supabase import ClientOptions, create_client
 
-        self._client = create_client(settings.supabase_url, settings.supabase_key)
+        # Timeouts of our own (US 3.2.3): without them a request could hang for 120 seconds. The retry
+        # built into postgrest-py is off, because RetryingStore (db_retry.py) retries instead: it also
+        # covers writes and timeouts, and two layers of retries would multiply the waiting time.
+        # Tests pass `http_client` to simulate network failures.
+        options = ClientOptions(
+            postgrest_client_timeout=httpx.Timeout(
+                settings.db_timeout_seconds, connect=settings.db_connect_timeout_seconds
+            ),
+            postgrest_client_retry=False,
+            httpx_client=http_client,
+        )
+        self._client = create_client(settings.supabase_url, settings.supabase_key, options=options)
         # Act as the student, not as an admin, so Row Level Security applies.
         self._client.postgrest.auth(access_token)
         self._table = settings.tasks_table
         self._courses = settings.courses_table
 
-    def existing_ids(self, user_id: str, moodle_ids: list[str]) -> set[str]:
+    def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]:
+        """The stored version of the given tasks, in ONE query, keyed by moodle_id."""
         if not moodle_ids:
-            return set()
+            return {}
         res = (
             self._client.table(self._table)
-            .select("moodle_id")
+            .select(f"{COMPARE_COLUMNS},{self._courses}(name)")
             .eq("user_id", user_id)
             .in_("moodle_id", moodle_ids)
             .execute()
         )
-        return {r["moodle_id"] for r in res.data}
+        found = {}
+        for row in res.data:
+            course = row.pop(self._courses, None) or {}
+            found[row["moodle_id"]] = {**row, "course_name": course.get("name")}
+        return found
 
     def _save_courses(self, user_id: str, rows: list[dict]) -> None:
         """Make sure every course a task points to exists, so the tasks -> courses foreign key holds."""
@@ -134,3 +169,28 @@ class SupabaseStore:
             course = row.pop(self._courses, None) or {}
             tasks.append(TaskOut(**row, course_name=course.get("name")))
         return tasks
+
+    def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
+        """Change the student's own fields of one task (US 3.3.3). None if they have no such task."""
+        updated = (
+            self._client.table(self._table)
+            .update(changes)
+            .eq("user_id", user_id)
+            .eq("moodle_id", moodle_id)
+            .execute()
+        )
+        if not updated.data:
+            return None
+        # Read it back with the course name, like list_tasks.
+        res = (
+            self._client.table(self._table)
+            .select(f"*, {self._courses}(name)")
+            .eq("user_id", user_id)
+            .eq("moodle_id", moodle_id)
+            .execute()
+        )
+        if not res.data:
+            return None
+        row = res.data[0]
+        course = row.pop(self._courses, None) or {}
+        return TaskOut(**row, course_name=course.get("name"))

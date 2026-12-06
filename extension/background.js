@@ -1,34 +1,158 @@
+import "./session.js"; // Moodle session cookie detection (US 2.4.1); sets globalThis.TaskHubSession
+import "./sync_scheduler.js"; // throttle + in-progress lock (US 2.2.3); sets globalThis.TaskHubScheduler
+import "./messages.js"; // message types and their validation (US 2.1.4); sets globalThis.TaskHubMessages
+
+// Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
+// starts it again for the next event, so:
+//   - every listener is registered here, at the top level, on every start (Task 518);
+//   - nothing lives in module variables between events: the sync status, the token, the
+//     Moodle login and the sync lock are all in chrome.storage.local (Task 519);
+//   - every handler catches its own errors, so a failed event never kills the worker (Task 520).
+
 // Configuration constants - update API_BASE_URL for production deployment
 const API_BASE_URL = "http://localhost:8000/api";
-const SYNC_THROTTLE_MS = 15 * 60 * 1000; // 15 minutes throttle for passive sync (US 2.2.3)
+// The Moodle site whose login cookie we watch (same host as host_permissions in manifest.json).
+const MOODLE_URL = "https://moodle.jct.ac.il/";
+const MOODLE_HOST = new URL(MOODLE_URL).hostname;
+const Session = globalThis.TaskHubSession;
+const { MSG, validate, checkSessionProblem } = globalThis.TaskHubMessages;
+const LAST_FETCH_KEY = globalThis.TaskHubScheduler.KEYS.LAST_FETCH;
 
-// Initialize default extension state on installation
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.local.set({
-    syncStatus: "NOT_SYNCED",
-    lastSyncTime: null,
-    lastPassiveRun: 0,
-    jwtToken: null
-  });
+// The two sync statuses for "not logged in to Moodle" (US 2.4.2, AB#483). Syncing is paused in
+// both, and the popup shows a link to Moodle's login page.
+//   LOGGED_OUT       no MoodleSession cookie, or the page is for a visitor / the login page
+//   SESSION_EXPIRED  the cookie's expiry date passed, or Moodle refused a request (401, a
+//                    redirect to the login page, or a login error from its web service)
+const LOGGED_OUT = "LOGGED_OUT";
+const SESSION_EXPIRED = "SESSION_EXPIRED";
+const SESSION_STATUSES = new Set([LOGGED_OUT, SESSION_EXPIRED]);
+const SESSION_MESSAGES = {
+  [LOGGED_OUT]: "You are not logged in to Moodle. Log in to Moodle, then sync again.",
+  [SESSION_EXPIRED]: "Your Moodle session expired. Log in to Moodle again, then sync again.",
+};
+
+// The badge on the extension's toolbar icon for each sync status, and its tooltip. Statuses not
+// listed here (NOT_SYNCED, NO_TASKS, SYNCING) clear it.
+const DEFAULT_TITLE = "Smart Student Task Hub";
+const BADGES = {
+  CONNECTED: { text: "✓", color: "#10B981", title: "Smart Student Task Hub: synced" },
+  [LOGGED_OUT]: {
+    text: "!", color: "#F59E0B",
+    title: "Smart Student Task Hub: Logged Out of Moodle. Syncing is paused until you log in.",
+  },
+  [SESSION_EXPIRED]: {
+    text: "!", color: "#F59E0B",
+    title: "Smart Student Task Hub: Moodle Session Expired. Log in again to resume syncing.",
+  },
+  AUTH_EXPIRED: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: your Task Hub login expired" },
+  ERROR: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: the last sync failed" },
+};
+
+// The sync status for a cookie that is not usable (session.js: MISSING or EXPIRED).
+function statusForCookie(state) {
+  return state && state.state === Session.STATES.EXPIRED ? SESSION_EXPIRED : LOGGED_OUT;
+}
+// The only place that decides whether a sync may start: at most one passive sync per
+// 15 minutes, and never two at once (US 2.2.3, see sync_scheduler.js).
+const Scheduler = globalThis.TaskHubScheduler.createScheduler({ storage: chrome.storage.local });
+
+// The state a fresh install starts with.
+const DEFAULT_STATE = {
+  syncStatus: "NOT_SYNCED",
+  lastSyncTime: null,
+  syncLock: null,
+  jwtToken: null,
+};
+
+// onInstalled also fires when the extension or Chrome is updated. Only a first install starts
+// from the defaults; an update keeps the student's token and last sync, and only fills in
+// keys that are missing (for example ones added by the new version).
+chrome.runtime.onInstalled.addListener(async (details) => {
+  try {
+    await initializeState(details && details.reason);
+  } catch (error) {
+    console.error("[TaskHub] Could not initialize the extension state:", error);
+  }
+  await refreshSessionState();
+  await restoreBadge();
 });
 
-// Listen for messages from content scripts and popup UI (US 2.1.4)
+async function initializeState(reason) {
+  if (reason === "install") {
+    await chrome.storage.local.set(DEFAULT_STATE);
+    return;
+  }
+  const stored = await chrome.storage.local.get(Object.keys(DEFAULT_STATE));
+  const missing = Object.fromEntries(Object.entries(DEFAULT_STATE).filter(([key]) => !(key in stored)));
+  if (Object.keys(missing).length > 0) await chrome.storage.local.set(missing);
+}
+
+// Read the Moodle login again when Chrome starts, in case the cookie changed while it was closed.
+// Chrome does not keep the icon badge across restarts, so it is drawn again from the saved status.
+chrome.runtime.onStartup.addListener(async () => {
+  await refreshSessionState();
+  await restoreBadge();
+});
+
+// Fire an authentication state update whenever the MoodleSession cookie is added or removed (US 2.4.1).
+// Registered at the top level, as Manifest V3 service workers require.
+chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE_URL, applySessionState));
+
+// A Moodle page finished loading in a tab (top frame only): read the login cookie again, so the
+// popup shows the right state even if the worker was asleep when the cookie changed (Task 518).
+// The filter means Chrome wakes the worker only for Moodle pages, not for every page.
+chrome.webNavigation.onCompleted.addListener(
+  (details) => {
+    if (details.frameId !== 0) return;
+    refreshSessionState();
+  },
+  { url: [{ hostEquals: MOODLE_HOST }] }
+);
+
+// Last line of defence: a promise that nobody awaited is logged instead of failing silently.
+globalThis.addEventListener?.("unhandledrejection", (event) => {
+  console.error("[TaskHub] Unhandled error in the background worker:", event.reason);
+  event.preventDefault();
+});
+
+// Listen for messages from content scripts and popup UI (US 2.1.4). Every message is checked
+// against messages.js first; a malformed one gets { success: false, error } back.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === "SCRAPED_DATA") {
-    handleScrapedData(message.payload, sender.tab?.url, message.isManual)
+  const problem = validate(message);
+  if (problem) {
+    console.error("[TaskHub] Rejected message:", problem);
+    // A broken SCRAPED_DATA still carries the slot's token: free the lock now rather than
+    // blocking every sync until it expires.
+    if (message && message.type === MSG.SCRAPED_DATA && typeof message.token === "string") {
+      Scheduler.finish(message.token).catch(() => {});
+    }
+    sendResponse({ success: false, granted: false, error: `Invalid message: ${problem}` });
+    return false;
+  }
+
+  // content.js asks before every passive sync, so page loads don't each ask Moodle (US 2.2.3).
+  if (message.type === MSG.SYNC_SLOT_REQUEST) {
+    Scheduler.requestSlot({ manual: false })
+      .then(sendResponse)
+      .catch((err) => sendResponse({ granted: false, reason: "ERROR", error: err.message }));
+    return true;
+  }
+
+  if (message.type === MSG.SCRAPED_DATA) {
+    handleScrapedData(message.payload, sender.tab?.url, message.isManual, message.token, message.sessionProblem)
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
 
-  if (message.type === "MANUAL_SYNC_TRIGGER") {
+  if (message.type === MSG.MANUAL_SYNC_TRIGGER) {
     triggerManualSync()
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
 
-  if (message.type === "CHECK_SESSION") {
+  if (message.type === MSG.CHECK_SESSION) {
     checkMoodleSession(message.domain)
       .then((isValid) => sendResponse({ isValid }))
       .catch(() => sendResponse({ isValid: false }));
@@ -36,17 +160,100 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
+// Read the Moodle login cookie and store the result (US 2.4.1).
+async function refreshSessionState() {
+  try {
+    await applySessionState(await Session.readSessionState(chrome, MOODLE_URL));
+  } catch (error) {
+    console.error("[TaskHub] Could not read the Moodle session cookie:", error);
+  }
+}
+
+// Save the authentication state (`moodleSession`: ACTIVE / MISSING / EXPIRED and the expiry date)
+// and tell the rest of the extension. Does nothing when nothing changed, so a cookie that is
+// renewed with the same expiry does not cause noise.
+//
+// `proof` says the state comes from a real change: a cookie change event (session.js passes
+// it), or a sync that worked. A problem that Moodle itself reported (US 2.4.2, source "moodle")
+// is cleared only by such proof: the cookie was there all along, so reading the same cookie
+// again on the next page load says nothing about whether the student logged in again. Logging
+// in to Moodle sets a new session cookie, which is a cookie change.
+async function applySessionState(state, proof = null) {
+  const stored = await chrome.storage.local.get(["moodleSession", "syncStatus"]);
+  const previous = stored.moodleSession;
+  if (previous && previous.source === "moodle" && state.active && !proof) return false;
+  if (Session.sameSession(previous, state)) return false;
+
+  const update = { moodleSession: state };
+  if (!state.active) {
+    update.syncStatus = statusForCookie(state); // the popup then asks the student to log in to Moodle
+  } else if (SESSION_STATUSES.has(stored.syncStatus)) {
+    update.syncStatus = "NOT_SYNCED"; // logged in again: clear the warning, the next sync works
+  }
+  await chrome.storage.local.set(update);
+  if (update.syncStatus) await showBadge(update.syncStatus);
+  broadcastAuthState(state);
+  return true;
+}
+
+// The page or Moodle said the student is not logged in, although the cookie looked fine
+// (US 2.4.2). Saved as the Moodle login state, with where it came from. Returns the sync status.
+async function recordSessionProblem(problem) {
+  const state = {
+    state: problem.state,
+    active: false,
+    expiresAt: null,
+    checkedAt: new Date().toISOString(),
+    source: "moodle",
+    reason: problem.reason,
+  };
+  await chrome.storage.local.set({ moodleSession: state });
+  broadcastAuthState(state);
+  return problem.state; // LOGGED_OUT or SESSION_EXPIRED, the same names as the sync statuses
+}
+
+// The popup listens for this. With no popup open there is no receiver, which is fine.
+function broadcastAuthState(state) {
+  try {
+    const sent = chrome.runtime.sendMessage({ type: MSG.AUTH_STATE_CHANGED, state });
+    if (sent && sent.catch) sent.catch(() => {});
+  } catch (error) {
+    // no receiver
+  }
+}
+
+// Draw the toolbar badge and tooltip for a sync status (US 2.4.2). A failure here must never
+// stop a sync, so it is only logged.
+async function showBadge(status) {
+  const badge = BADGES[status];
+  try {
+    await chrome.action.setBadgeText({ text: badge ? badge.text : "" });
+    if (badge) await chrome.action.setBadgeBackgroundColor({ color: badge.color });
+    await chrome.action.setTitle({ title: badge ? badge.title : DEFAULT_TITLE });
+  } catch (error) {
+    console.error("[TaskHub] Could not update the toolbar badge:", error);
+  }
+}
+
+async function restoreBadge() {
+  try {
+    const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
+    await showBadge(syncStatus);
+  } catch (error) {
+    console.error("[TaskHub] Could not restore the toolbar badge:", error);
+  }
+}
+
 // Validate active MoodleSession cookie before syncing (US 2.4.1 & 2.4.2)
 async function checkMoodleSession(url) {
   try {
     if (!url) return false;
-    const cookie = await chrome.cookies.get({
-      url: url,
-      name: "MoodleSession"
-    });
-
-    if (!cookie || (cookie.expirationDate && cookie.expirationDate * 1000 < Date.now())) {
-      await updateStatus("SESSION_EXPIRED");
+    const state = await Session.readSessionState(chrome, url);
+    await applySessionState(state);
+    if (!state.active) {
+      const status = statusForCookie(state);
+      await updateStatus(status);
+      await showBadge(status);
       return false;
     }
     return true;
@@ -56,71 +263,106 @@ async function checkMoodleSession(url) {
   }
 }
 
-// Process scraped tasks and send authenticated payload to FastAPI backend (US 2.4.4)
-async function handleScrapedData(tasks, tabUrl, isManual = false) {
-  const storage = await chrome.storage.local.get(["lastPassiveRun", "jwtToken"]);
-  const now = Date.now();
-
-  if (!isManual && now - (storage.lastPassiveRun || 0) < SYNC_THROTTLE_MS) {
-    console.log("[TaskHub] Passive sync throttled. Skipping.");
-    return { skipped: true, reason: "THROTTLED" };
+// Process scraped tasks and send authenticated payload to FastAPI backend (US 2.4.4).
+// `token` is the slot the scheduler granted for this sync (US 2.2.3). Whatever happens, the
+// sync ends with Scheduler.finish(), which saves the final status and lastSyncTime and frees
+// the lock in a single storage write (Task 528).
+//
+// `sessionProblem` (US 2.4.2): the page or Moodle said the student is not logged in. Then
+// nothing is sent, the status becomes LOGGED_OUT or SESSION_EXPIRED, and the 15-minute window
+// is given back, so the first page load after logging in again syncs right away.
+async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, sessionProblem = null) {
+  if (!(await Scheduler.holds(token))) {
+    // No slot, or one that expired and was given to another sync: don't send a duplicate.
+    console.log("[TaskHub] Sync without a valid slot. Skipping.");
+    return { skipped: true, reason: "NO_SLOT" };
   }
 
-  const isSessionActive = await checkMoodleSession(tabUrl);
-  if (!isSessionActive) {
-    throw new Error("Moodle session expired. Please log in to Moodle.");
-  }
-
-  if (!tasks || tasks.length === 0) {
-    return { syncedCount: 0 };
-  }
-
-  await updateStatus("SYNCING");
-
+  let finalState = {};
   try {
-    const headers = {
-      "Content-Type": "application/json"
-    };
-    if (storage.jwtToken) {
-      headers["Authorization"] = `Bearer ${storage.jwtToken}`;
+    const isSessionActive = await checkMoodleSession(tabUrl); // sets LOGGED_OUT / SESSION_EXPIRED itself
+    if (!isSessionActive) {
+      const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
+      const status = SESSION_STATUSES.has(syncStatus) ? syncStatus : SESSION_EXPIRED;
+      finalState = { syncStatus: status, [LAST_FETCH_KEY]: 0 };
+      throw new Error(SESSION_MESSAGES[status]);
     }
 
-    const response = await fetch(`${API_BASE_URL}/tasks/sync`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        tasks: tasks
-      })
-    });
-
-    if (response.status === 401 || response.status === 403) {
-      await updateStatus("SESSION_EXPIRED");
-      throw new Error("Unauthorized: Please verify your Task Hub login token.");
+    if (sessionProblem) {
+      const status = await recordSessionProblem(sessionProblem);
+      console.info("[TaskHub] Moodle session problem, syncing paused:", sessionProblem.reason);
+      finalState = { syncStatus: status, [LAST_FETCH_KEY]: 0 };
+      await showBadge(status);
+      // Not an error for Sync Now either: the popup shows the status and the login link.
+      return { syncedCount: 0, sessionProblem };
     }
 
-    if (!response.ok) {
-      throw new Error(`Server responded with status ${response.status}`);
+    if (!tasks || tasks.length === 0) {
+      if (isManual) {
+        // No upcoming assignments is a normal answer (Scenario 1), not an error: say so
+        // instead of silently staying on "not synced".
+        finalState = { syncStatus: "NO_TASKS", lastSyncTime: new Date().toISOString() };
+        await sessionConfirmed(tabUrl);
+        await showBadge("NO_TASKS");
+      }
+      return { syncedCount: 0 };
     }
 
-    const result = await response.json();
-    const syncTimestamp = new Date().toISOString();
+    await updateStatus("SYNCING");
+    const storage = await chrome.storage.local.get(["jwtToken"]);
 
-    await chrome.storage.local.set({
-      syncStatus: "CONNECTED",
-      lastSyncTime: syncTimestamp,
-      lastPassiveRun: now
-    });
+    try {
+      const headers = {
+        "Content-Type": "application/json"
+      };
+      if (storage.jwtToken) {
+        headers["Authorization"] = `Bearer ${storage.jwtToken}`;
+      }
 
-    chrome.action.setBadgeText({ text: "✓" });
-    chrome.action.setBadgeBackgroundColor({ color: "#10B981" });
+      const response = await fetch(`${API_BASE_URL}/tasks/sync`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          tasks: tasks
+        })
+      });
 
-    return result;
+      if (response.status === 401 || response.status === 403) {
+        // Our own login (the Task Hub token) expired, not the Moodle session: telling the
+        // student to log in to Moodle again would not help.
+        const authError = new Error("Your Task Hub login expired. Paste a new token below.");
+        authError.status = "AUTH_EXPIRED";
+        throw authError;
+      }
+
+      if (!response.ok) {
+        throw new Error(`Server responded with status ${response.status}`);
+      }
+
+      const result = await response.json();
+      // Saved by Scheduler.finish() below, together with freeing the lock.
+      finalState = { syncStatus: "CONNECTED", lastSyncTime: new Date().toISOString() };
+      await sessionConfirmed(tabUrl);
+      await showBadge("CONNECTED");
+
+      return result;
+    } catch (error) {
+      console.error("[TaskHub] Sync failed:", error);
+      finalState = { syncStatus: error.status || "ERROR" };
+      await showBadge(finalState.syncStatus);
+      throw error;
+    }
+  } finally {
+    await Scheduler.finish(token, finalState);
+  }
+}
+
+// Moodle answered for this student, so a problem it reported earlier is over (US 2.4.2).
+async function sessionConfirmed(tabUrl) {
+  try {
+    await applySessionState(await Session.readSessionState(chrome, tabUrl || MOODLE_URL), { kind: "sync" });
   } catch (error) {
-    console.error("[TaskHub] Sync failed:", error);
-    await updateStatus("ERROR");
-    chrome.action.setBadgeText({ text: "!" });
-    chrome.action.setBadgeBackgroundColor({ color: "#EF4444" });
-    throw error;
+    console.error("[TaskHub] Could not read the Moodle session cookie:", error);
   }
 }
 
@@ -132,22 +374,39 @@ async function triggerManualSync() {
     throw new Error("Please navigate to a Moodle page first.");
   }
 
+  // Sync Now skips the 15-minute wait, but never runs next to another sync (US 2.2.3).
+  const slot = await Scheduler.requestSlot({ manual: true });
+  if (!slot.granted) {
+    throw new Error("A sync is already running. Try again in a moment.");
+  }
+
   return new Promise((resolve, reject) => {
     chrome.tabs.sendMessage(
       activeTab.id,
-      { type: "FORCE_SCRAPE" },
+      { type: MSG.FORCE_SCRAPE },
       async (response) => {
         if (chrome.runtime.lastError) {
+          await Scheduler.finish(slot.token);
           return reject(new Error("Could not connect to Moodle page. Refresh the page and try again."));
         }
-        if (response && response.tasks) {
+        if (response && typeof response.error === "string") {
+          // content.js caught an error while reading the page: show it instead of "no tasks".
+          await Scheduler.finish(slot.token);
+          return reject(new Error(`Could not read the Moodle page: ${response.error}`));
+        }
+        if (response && Array.isArray(response.tasks)) {
+          // The page or Moodle said the student is not logged in (US 2.4.2). Checked like a message.
+          const problem = response.sessionProblem !== undefined && !checkSessionProblem(response.sessionProblem)
+            ? response.sessionProblem
+            : null;
           try {
-            const syncRes = await handleScrapedData(response.tasks, activeTab.url, true);
+            const syncRes = await handleScrapedData(response.tasks, activeTab.url, true, slot.token, problem);
             resolve(syncRes);
           } catch (err) {
             reject(err);
           }
         } else {
+          await Scheduler.finish(slot.token);
           reject(new Error("No tasks found on current Moodle view."));
         }
       }

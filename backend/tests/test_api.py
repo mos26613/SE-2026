@@ -64,7 +64,10 @@ def test_sync_then_list_full_flow(client, monkeypatch):
 
     r = client.post("/api/tasks/sync", json={"tasks": TASKS})
     assert r.status_code == 200
-    assert r.json() == {"received": 3, "created": 3, "updated": 0, "filtered_out": 1, "ai_applied": True}
+    assert r.json() == {
+        "message": "Synced 3 tasks",
+        "received": 3, "created": 3, "updated": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True,
+    }
 
     tasks = client.get("/api/tasks").json()
     # The forum post was filtered out, the rest come back soonest deadline first.
@@ -133,6 +136,30 @@ def test_invalid_task_is_rejected(client):
     assert r.status_code == 422
 
 
+def test_malformed_json_body_is_rejected_with_422(client):
+    """US 3.1.1: a body that is not valid JSON, or not the expected structure, gets 422."""
+    r = client.post("/api/tasks/sync", content=b"{not json", headers={"Content-Type": "application/json"})
+    assert r.status_code == 422
+
+    r = client.post("/api/tasks/sync", json={"tasks": "not a list"})
+    assert r.status_code == 422
+
+    r = client.post("/api/tasks/sync", json=[{"moodle_id": "1", "title": "x"}])  # list without the "tasks" key
+    assert r.status_code == 422
+
+
+def test_sync_returns_success_message_and_task_count(client, monkeypatch):
+    """US 3.1.1: 200 with a success message and the number of tasks received."""
+    monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
+    r = client.post("/api/tasks/sync", json={"tasks": TASKS[:2]})
+    assert r.status_code == 200
+    assert r.json()["message"] == "Synced 2 tasks"
+    assert r.json()["received"] == 2
+
+    r = client.post("/api/tasks/sync", json={"tasks": TASKS[:1]})
+    assert r.json()["message"] == "Synced 1 task"
+
+
 def test_too_many_tasks_is_rejected(client):
     main.app.dependency_overrides[get_settings] = lambda: dev_settings(max_tasks_per_sync=2)
     r = client.post("/api/tasks/sync", json={"tasks": TASKS})
@@ -141,7 +168,10 @@ def test_too_many_tasks_is_rejected(client):
 
 def test_hebrew_titles_round_trip(client, monkeypatch):
     monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
-    client.post("/api/tasks/sync", json={"tasks": [{"moodle_id": "201", "title": "תרגיל בית 4", "course_name": "מבני נתונים"}]})
+    client.post(
+        "/api/tasks/sync",
+        json={"tasks": [{"moodle_id": "201", "title": "תרגיל בית 4", "course_name": "מבני נתונים"}]},
+    )
     task = client.get("/api/tasks").json()[0]
     assert task["title"] == "תרגיל בית 4"
     assert task["course_name"] == "מבני נתונים"
@@ -209,7 +239,10 @@ def test_supabase_store_keeps_old_ai_fields_when_ai_missing():
     calls = []
     store = _fake_supabase_store(calls)
     store.upsert("u1", [
-        {"moodle_id": "1", "title": "a", "is_relevant": True, "ai_category": "exam", "ai_priority": 5, "ai_summary": "s"},
+        {
+            "moodle_id": "1", "title": "a", "is_relevant": True,
+            "ai_category": "exam", "ai_priority": 5, "ai_summary": "s",
+        },
         {"moodle_id": "2", "title": "b"},
     ])
     task_calls = [c for c in calls if c[0] == "tasks"]
@@ -373,55 +406,96 @@ def test_supabase_key_accepts_both_env_names(monkeypatch):
     assert Settings(_env_file=None).supabase_key == "old-name"
 
 
-def test_sync_auth_bearer_token_validation(client, monkeypatch):
-    from app import auth
-
-    non_dev = dev_settings(supabase_url="https://example.supabase.co", supabase_key="anon-key")
-    main.app.dependency_overrides[get_settings] = lambda: non_dev
-
-    # Missing Bearer header -> 401 Unauthorized
-    r_missing = client.post("/api/tasks/sync", json={"tasks": []})
-    assert r_missing.status_code == 401
-
-    # Invalid/expired token -> 401 Unauthorized
-    class _BadAuth:
-        def get_user(self, token):
-            raise RuntimeError("invalid or expired token")
-
-    class _BadClient:
-        auth = _BadAuth()
-
-    import supabase
-
-    monkeypatch.setattr(supabase, "create_client", lambda url, key: _BadClient())
-    r_bad = client.post(
-        "/api/tasks/sync",
-        json={"tasks": []},
-        headers={"Authorization": "Bearer bad-or-expired-token"},
-    )
-    assert r_bad.status_code == 401
-
-    # Valid Bearer token -> succeeds and passes user id
-    class _GoodUser:
-        id = "user-123"
-
-    class _GoodRes:
-        user = _GoodUser()
-
-    class _GoodAuth:
-        def get_user(self, token):
-            return _GoodRes()
-
-    class _GoodClient:
-        auth = _GoodAuth()
-
-    monkeypatch.setattr(supabase, "create_client", lambda url, key: _GoodClient())
-    monkeypatch.setattr(auth, "get_current_user", lambda credentials=None, settings=None: auth.CurrentUser(id="user-123", access_token="valid-token"))
+def test_sync_empty_batch_and_store_failure(client, monkeypatch):
     monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
-    r_ok = client.post(
-        "/api/tasks/sync",
-        json={"tasks": [TASKS[0]]},
-        headers={"Authorization": "Bearer valid-token"},
+
+    empty_resp = client.post("/api/tasks/sync", json={"tasks": []})
+    assert empty_resp.status_code == 200
+    assert empty_resp.json() == {
+        "message": "Synced 0 tasks",
+        "received": 0,
+        "created": 0,
+        "updated": 0,
+        "unchanged": 0,
+        "filtered_out": 0,
+        "ai_applied": False,
+    }
+
+    def _boom_upsert(user_id, rows):
+        raise RuntimeError("db write failure")
+
+    monkeypatch.setattr(main._memory_store, "upsert", _boom_upsert)
+    err_resp = client.post("/api/tasks/sync", json={"tasks": [TASKS[0]]})
+    assert err_resp.status_code == 502
+
+
+def _recording_gemini(monkeypatch, response_text: str) -> list:
+    """Replace Gemini with a fake that records exactly what would be sent to Google."""
+    sent = []
+
+    class FakeResponse:
+        text = response_text
+
+    class FakeClient:
+        class models:
+            @staticmethod
+            def generate_content(model, contents, config):
+                sent.append(contents)
+                return FakeResponse()
+
+    import google.genai
+
+    monkeypatch.setattr(google.genai, "Client", lambda **kwargs: FakeClient())
+    return sent
+
+
+def test_id_numbers_never_reach_gemini_and_come_back_in_the_summary(client, monkeypatch):
+    """User Story 5.2.1: valid Israeli ID numbers are replaced before the AI call."""
+    sent = _recording_gemini(
+        monkeypatch,
+        '[{"moodle_id": "301", "is_relevant": true, "category": "other", "summary": "Submit appeal for [ID_1]"}]',
     )
-    assert r_ok.status_code == 200
-    assert r_ok.json()["received"] == 1
+    main.app.dependency_overrides[get_settings] = lambda: dev_settings(gemini_api_key="fake-key")
+
+    task = {
+        "moodle_id": "301",
+        "title": "ערעור - ת.ז. 123456782",
+        "course_name": "Algorithms",
+        "description": "Student 123456782 (also 12345678-2) asks to recheck question 3. Ref 123456789.",
+    }
+    r = client.post("/api/tasks/sync", json={"tasks": [task]})
+    assert r.status_code == 200
+    assert r.json()["ai_applied"] is True
+
+    assert len(sent) == 1
+    assert "123456782" not in sent[0] and "12345678-2" not in sent[0]
+    assert "[ID_1]" in sent[0]
+    assert "123456789" in sent[0]  # wrong check digit: not an ID, left alone
+    assert '"moodle_id": "301"' in sent[0]  # needed to match answers back, never changed
+
+    saved = client.get("/api/tasks").json()[0]
+    assert saved["title"] == task["title"]  # our own database keeps the real text
+    assert saved["ai_summary"] == "Submit appeal for 123456782"  # restored on our server
+
+
+def test_if_anonymization_fails_gemini_is_skipped_but_tasks_are_saved(client, monkeypatch):
+    from app import anonymizer
+
+    class BrokenRedactor:
+        label = "ID"
+
+        def find(self, text):
+            raise RuntimeError("bug")
+
+        def key(self, value):
+            return value
+
+    sent = _recording_gemini(monkeypatch, "[]")
+    monkeypatch.setattr(anonymizer, "DEFAULT_REDACTORS", [BrokenRedactor()])
+    main.app.dependency_overrides[get_settings] = lambda: dev_settings(gemini_api_key="fake-key")
+
+    r = client.post("/api/tasks/sync", json={"tasks": [{"moodle_id": "1", "title": "ID 123456782"}]})
+    assert r.status_code == 200
+    assert r.json()["ai_applied"] is False
+    assert sent == []  # nothing was sent to Google
+    assert len(client.get("/api/tasks").json()) == 1

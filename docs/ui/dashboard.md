@@ -1,0 +1,135 @@
+# Dashboard: wireframe and components
+
+User Story 4.1.1 (AB#19), task 4.1.1.1 (AB#107); summary widgets: User Story 4.1.3 (AB#21), task AB#53. Flow: `uml-sprint1/e_dashboard` (process e).
+
+## Wireframe
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ My tasks                                       Sign out  │  header
+├──────────────────────────────────────────────────────────┤
+│ [ Overdue ] [ Next 24 hours ] [ This week ]              │  summary widgets: US 4.1.3 (AB#21)
+├──────────────────────────────────────────────────────────┤
+│ 12 tasks from 4 courses                                  │
+│ ┌──────────────────────────────────────────────┐         │
+│ │ Midterm exam                            Open │         │  task card (AB#109)
+│ │ Calculus 1                                   │         │
+│ │ Tue, 1 Dec 2026, 09:00                       │         │
+│ │ Study chapters 1-5          (AI summary)     │         │
+│ └──────────────────────────────────────────────┘         │
+│ ┌──────────────────────────────────────────────┐         │
+│ │ ...                                          │         │  soonest deadline first;
+│ └──────────────────────────────────────────────┘         │  date sections: US 4.2.1 (AB#23)
+└──────────────────────────────────────────────────────────┘
+```
+
+Other states replace the list (AB#110):
+
+| State | When | Shows |
+|---|---|---|
+| Loading | While `GET /api/dashboard` runs, the first time in this tab | "Loading your tasks…" |
+| Updating | Opened again in the same tab (US 4.1.2): the last list is shown at once while the fresh one loads | The saved list + "Updating your tasks…" |
+| Refresh failed | The fresh list failed while a saved list is on screen | The saved list + the error, the time it is from, and **Retry** |
+| Empty | The API returns no tasks | "No tasks yet" + how to sync with the extension |
+| Error | Network error or 5xx | The error + **Retry** |
+| Signed out | No session, or the API answers 401 | Redirect to `/login` |
+
+## Components
+
+```
+App (routes, session)
+├── /login → LoginPage            placeholder until US 1.1.2 (AB#188)
+└── /      → DashboardPage        loads tasks, picks the state
+             ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
+             └── TaskCard × n      title, course, deadline, status, AI summary,
+                                   the student's notes and the "deadline changed" notice (US 3.3.3)
+```
+
+## Summary widgets (US 4.1.3, AB#21)
+
+| Widget | Counts | Backend rule (`summary` of `GET /api/dashboard`, the same as `GET /api/tasks/summary`) |
+|---|---|---|
+| Overdue | open tasks whose deadline has passed | `due < now` |
+| Next 24 hours (API key `due_today`) | open tasks due within 24 hours | `now <= due < now + 24 h` |
+| This week | open tasks due within 7 days (the 24-hour ones included) | `now <= due < now + 7 days` |
+
+- The windows run from the moment of the request, not from calendar days. This is why the second card is called "Next 24 hours" and not "Due today": the task list sections of US 4.2.1 may follow calendar days.
+- **Known limit:** Overdue also counts tasks the student already handed in, because no task is ever marked done yet (every task keeps the status `open`). Tracking submissions needs its own User Story.
+- Tasks without a due date, tasks marked done and tasks Gemini filtered out are not counted, so the numbers match the list below.
+- The dashboard loads the summary together with the list. If the summary fails, the widgets show a dash and the list still works; **Retry** reloads both. The numbers are read again on every load, so they change after the next sync.
+
+## Date sections (US 4.2.1, AB#23)
+
+The list is sorted by deadline (soonest first, no deadline last) and split into sections, in this order. Empty sections are hidden. Each section heading shows how many tasks it has.
+
+| Section | Tasks whose deadline is... |
+|---|---|
+| Overdue | already passed (heading in red, US 4.2.4) |
+| Today | later today |
+| Tomorrow | on the next calendar day |
+| This week | 2 to 6 calendar days ahead |
+| Later | 7 or more calendar days ahead |
+| No deadline | missing |
+
+- Days are calendar days in **Israel time**, wherever the browser is (Moodle deadlines are Israel time). A deadline at 00:30 on Friday is "Tomorrow" on Thursday, even for a browser set to UTC.
+- The rules are in `frontend/src/tasks/sections.js` and tested in `src/test/sections.test.js`. The backend already returns tasks soonest first (`GET /api/tasks`); the dashboard sorts again so the sections never depend on the order it received.
+
+## Urgent and overdue tasks (US 4.2.4, AB#26)
+
+Each card gets a coloured left border and a badge with text (colour is never the only sign):
+
+| Level | Time left until the deadline | Badge |
+|---|---|---|
+| Overdue | the deadline passed | red "Overdue", the card's background is red too |
+| Critical | under 24 hours | red "Due in under 24h" |
+| Soon | under 3 days (72 hours) | amber "Due in under 3 days" |
+| Normal | 3 days or more, or no deadline | none |
+
+- The thresholds count hours from now, like the summary widgets; the sections above count calendar days. A task due tomorrow at 09:00 can be in "Tomorrow" and still be "Due in under 24h".
+- Tasks marked done are never highlighted.
+- The rules are in `frontend/src/tasks/urgency.js`, tested in `src/test/urgency.test.jsx` (including the exact 24-hour and 72-hour boundaries). The dashboard reads the clock once per render, so the sections and the badges always agree.
+
+## Live countdown (US 4.2.3, AB#25)
+
+Every open task with a deadline shows the time left next to its date, updated live: `3d 4h left`, `5h 12m left`, `45m 09s left` (seconds only in the last hour), `Due now`, `Overdue by 2h 5m` (in red).
+
+- **Correct across time zones and DST:** the time left is the difference between two exact moments (the deadline with its offset, and `Date.now()`), so it is the same in any browser time zone and is not shifted when the clocks change before the deadline.
+- **One shared clock:** all timers subscribe to one interval (`frontend/src/tasks/countdown.js`). It ticks every second while any timer is in its last hour, otherwise every 30 seconds, and stops when no timer is on the screen.
+- **Sections and badges follow the same clock.** The dashboard reads the time from the shared clock (`useNow()`, every 30 s), so a task that passes its deadline while the page is open moves to Overdue and gets the red badge without a reload. Each subscriber is woken at its own pace: the dashboard every 30 s, a timer in its last hour every second.
+- The component is `CountdownTimer` (`frontend/src/components/CountdownTimer.jsx`), reusable anywhere with `<CountdownTimer dueDate={...} />`. Tests: `src/test/countdown.test.jsx` (edge cases: past due, under one hour, other time zones, a DST change).
+
+## Notes and moved deadlines (US 3.3.3, AB#418)
+
+Moodle owns the title, the description and the deadline: every sync overwrites them, so the card always shows the official deadline. The student's own text goes in **notes**, which the sync never touches.
+
+```
+│ ┌──────────────────────────────────────────────┐ │
+│ │ Homework 3                              Open │ │
+│ │ Algorithms                                   │ │
+│ │ Sat, 12 Dec 2026, 23:59 · 11d 11h left       │ │
+│ │ ┌ The deadline changed on Moodle: from ────┐ │ │  only when Moodle moved the deadline
+│ │ │ Sun, 20 Dec 2026, 23:59 to Sat, 12 Dec … │ │ │  of a task that has notes
+│ │ │ Check your notes.              [Got it]  │ │ │
+│ │ └──────────────────────────────────────────┘ │ │
+│ │ My notes                                     │ │
+│ │ Plan: start on the 18th                      │ │
+│ │ Edit notes                                   │ │  "Add a note" when there are none
+│ └──────────────────────────────────────────────┘ │
+```
+
+| Action | Request | After |
+|---|---|---|
+| Add a note / Edit notes → Save | `PATCH /api/tasks/{moodle_id}` `{"notes": "..."}` (up to 2,000 characters; empty clears) | The card shows the saved task |
+| Got it | `PATCH /api/tasks/{moodle_id}` `{"acknowledge_deadline_change": true}` | The notice disappears, and stays hidden on the next sync |
+
+- **When the notice appears:** the sync sees a new deadline on a task with notes. Tasks without notes only get the "Recently Modified" flag. If the deadline moves again before "Got it", the notice still starts from the deadline the student last saw; if it moves back to that deadline, the notice is withdrawn.
+- **Errors:** while saving, the buttons are disabled ("Saving…"). A failure shows a message on the card (`role="alert"`) and keeps what was typed. A 401 signs out and goes to `/login`, like the rest of the dashboard.
+- Tests: `src/test/taskNotes.test.jsx` (frontend), `backend/tests/test_task_notes.py` (several syncs in a row).
+
+## Decisions
+
+- **The backend is the only data source.** The dashboard sends the Supabase session token to `GET /api/tasks`; it never queries tables directly. The same rules (validation, AI filter, RLS) apply to every client.
+- **Order comes from the backend** (`due_date` ascending, no date last), which the `idx_tasks_user_due` index returns without sorting (docs/performance/indexing.md).
+- **Deadlines are shown in Israel time** (`Asia/Jerusalem`), matching Moodle, whatever the browser's time zone.
+- **Hidden tasks:** items Gemini marked "not relevant" are not shown (`include_filtered` is off).
+- **Hebrew:** titles, course names and summaries use `dir="auto"`, so Hebrew text is right-aligned.

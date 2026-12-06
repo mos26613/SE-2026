@@ -1,10 +1,13 @@
 fastapi==0.163.2
 uvicorn==0.54.0
 pydantic-settings==2.16.3
+email-validator==2.3.0  # EmailStr in the signup request
 google-genai==3.6.1
+pyjwt[crypto]==2.15.1  # checks the login token locally (US 1.1.4); [crypto] brings cryptography for ES256
 supabase==2.34.1
+cryptography==50.0.1  # Fernet: encrypts the Google refresh token (US 4.4.1)
+httpx==0.28.1  # calls Supabase Auth directly (password reset, signing keys)
 tzdata==2026.6  # time zone data; Windows needs it for Asia/Jerusalem
 
 # tests
 pytest==9.2.0
-httpx==0.28.1

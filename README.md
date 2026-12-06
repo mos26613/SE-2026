@@ -1,6 +1,6 @@
 # Smart Student Task Hub
 
-> **Status:** 🚧 Phase A–B (initiation and backlog) is complete. Implementation starts in Sprint 1. There is no application code in the repository yet.
+> **Status:** 🚧 Sprint 1 in progress. The backend sync API (FastAPI, Gemini filter, Supabase storage) is in [`backend/`](backend/README.md). The Chrome extension and the React dashboard are still to come.
 
 **Smart Student Task Hub** (Azure DevOps project: *Academic Task Manager & AI Assistant*) brings every assignment, quiz and deadline from a student's Moodle courses into one dashboard.
 
@@ -151,11 +151,59 @@ docker compose up --build
 | API documentation (Swagger) | http://localhost:8000/docs |
 | Frontend | http://localhost:3000 |
 
-Stop everything with `docker compose down`. The backend reloads automatically when you edit files in `backend/`.
+The first build takes a few minutes. The frontend starts only after the backend answers on `/health`, so give it a few seconds. Without a filled-in `.env` the backend runs in **dev mode** (data kept in memory, no login needed), which is enough to try the API from `/docs`.
+
+The backend reloads automatically when you edit files in `backend/`. The frontend is built into static files, so after you change the code in `frontend/` or a `VITE_*` value in `.env`, run `docker compose up --build` again.
+
+#### Docker commands
+
+| What you want | Command |
+|---|---|
+| Start everything (rebuild if the code or `.env` changed) | `docker compose up --build` |
+| Start in the background | `docker compose up --build -d` |
+| See the backend log | `docker compose logs -f backend` |
+| Run the backend tests inside the container | `docker compose exec backend pytest` |
+| Is everything healthy? | `docker compose ps` (the backend shows `healthy`) |
+| Stop everything | `docker compose down` |
+
+If a port is already in use (8000 or 3000), stop the other program first. An old container from a previous version of the project can hold port 8000: check with `docker ps`, then `docker compose down`.
+
+### Secrets and environment variables
+
+All settings and secrets live in one file at the repository root: `.env`. It is listed in `.gitignore`, so it is never committed, and every team member keeps their own copy. `.env.example` is the template without secret values; copy it and fill it in.
+
+| Variable | What it is | Secret? |
+|---|---|---|
+| `SUPABASE_URL` | Address of the Supabase project | No |
+| `SUPABASE_KEY` | The **anon/public** key (never `service_role`) | Yes |
+| `GEMINI_API_KEY` | Google AI key. Empty = run without the AI step | Yes |
+| `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL`, `GEMINI_TIMEOUT_SECONDS` | Gemini behavior | No |
+| `CORS_ORIGINS` | Browser addresses allowed to call the API | No |
+| `FRONTEND_URL` | Dashboard address the verification email links back to. Also add it in Supabase, Authentication, URL Configuration, Redirect URLs | No |
+| `PORT`, `ENVIRONMENT` | Server settings | No |
+
+The backend reads them with `pydantic-settings` (`backend/app/config.py`), so the code contains no key. In GitHub Actions, secrets come from GitHub Secrets, not from files.
+
+**Secret scanning.** Install the commit hook once, on your computer:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
+From then on, `git commit` is stopped if a file contains something that looks like a key or a password (the tool is [gitleaks](https://github.com/gitleaks/gitleaks); settings in `.gitleaks.toml`). To check all files now: `pre-commit run --all-files`. To scan the whole Git history (every commit and branch), with Docker running:
+
+```bash
+docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest git /repo
+```
+
+If a real secret was ever committed, deleting it in a new commit is not enough: it stays in the history. Create a new key in the provider's dashboard (Supabase or Google), put it in `.env`, and tell the team lead.
 
 ## Development workflow
 
 In short: pick a work item in Azure Boards, branch from `main`, make small focused commits that reference `AB#<id>`, open a pull request, get a review, merge. The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Every push and pull request runs GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), which checks backend linting (`flake8`), runs backend/frontend/extension tests, scans for secrets, and validates Docker image builds.
 
 ## Documentation
 

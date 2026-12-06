@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 # Moodle shows deadlines in local time. A date sent without a time zone is treated as Israel time.
 LOCAL_TIMEZONE = ZoneInfo("Asia/Jerusalem")
@@ -20,7 +20,9 @@ class TaskIn(BaseModel):
     moodle_id: str = Field(..., min_length=1, max_length=100, description="Moodle's own ID for the assignment")
     title: str = Field(..., min_length=1, max_length=500)
     course_name: Optional[str] = Field(None, max_length=300)
-    moodle_course_id: Optional[int] = Field(None, ge=0, description="Moodle's own ID for the course (links the task to the courses table)")
+    moodle_course_id: Optional[int] = Field(
+        None, ge=0, description="Moodle's own ID for the course (links the task to the courses table)"
+    )
     description: Optional[str] = Field(None, max_length=10_000)
     due_date: Optional[datetime] = Field(None, description="ISO 8601, e.g. 2026-12-01T23:59:00+02:00")
     moodle_url: Optional[HttpUrl] = None
@@ -43,7 +45,9 @@ class AIResult(BaseModel):
     """What Gemini adds to each task."""
 
     moodle_id: str
-    is_relevant: bool = Field(..., description="False if this is not a real task for the student (e.g. an announcement)")
+    is_relevant: bool = Field(
+        ..., description="False if this is not a real task for the student (e.g. an announcement)"
+    )
     category: Literal["homework", "exam", "project", "quiz", "reading", "other"] = "other"
     priority: int = Field(3, ge=1, le=5, description="1 = low, 5 = urgent/important")
     summary: str = Field("", max_length=300)
@@ -64,11 +68,57 @@ class TaskOut(BaseModel):
     ai_priority: Optional[int] = None
     ai_summary: Optional[str] = None
     status: str = "open"
+    is_modified: bool = Field(False, description="The details changed on Moodle after we first saved the task")
+    notes: Optional[str] = Field(None, description="The student's own notes. The sync never changes them (US 3.3.3)")
+    previous_due_date: Optional[datetime] = Field(
+        None, description="While deadline_change_pending: the deadline before Moodle moved it"
+    )
+    deadline_change_pending: bool = Field(
+        False, description="Moodle moved the deadline of a task with notes, and the student has not acknowledged it yet"
+    )
+
+
+# The longest note a student can save (the database checks the same limit).
+MAX_NOTES_CHARS = 2000
+
+
+class TaskUpdate(BaseModel):
+    """PATCH /api/tasks/{moodle_id} (US 3.3.3): what the student may change on a task.
+
+    Only their own notes, and "I saw that the deadline changed". The title, the description and the
+    deadline come from Moodle, and the status is not part of this story: any other field is rejected.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    notes: Optional[str] = Field(None, max_length=MAX_NOTES_CHARS, description="null or empty clears the notes")
+    acknowledge_deadline_change: Optional[Literal[True]] = Field(
+        None, description="true hides the 'deadline changed' notice"
+    )
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> "TaskUpdate":
+        if "notes" not in self.model_fields_set and self.acknowledge_deadline_change is None:
+            raise ValueError("Send notes, acknowledge_deadline_change, or both")
+        return self
+
+    def changes(self) -> dict:
+        """The columns to write."""
+        changes: dict = {}
+        if "notes" in self.model_fields_set:
+            changes["notes"] = (self.notes or "").strip() or None
+        if self.acknowledge_deadline_change:
+            changes.update(deadline_change_pending=False, previous_due_date=None)
+        return changes
 
 
 class SyncResponse(BaseModel):
+    message: str = Field("Sync completed", description="Human-readable result, e.g. 'Synced 3 tasks' (US 3.1.1)")
     received: int
     created: int
-    updated: int
+    updated: int = Field(
+        ..., description="Saved tasks whose title, description or due date changed on Moodle (flagged as modified)"
+    )
+    unchanged: int = Field(0, description="Saved tasks that came back identical; not rewritten")
     filtered_out: int = Field(..., description="Tasks Gemini marked as not relevant (still saved, hidden by default)")
     ai_applied: bool = Field(..., description="False if Gemini was skipped or failed; tasks were saved anyway")
