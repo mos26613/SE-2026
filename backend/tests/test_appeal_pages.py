@@ -10,10 +10,14 @@ import logging
 import pytest
 
 from app import ai_quota, appeal
-from tests.test_appeal import VALID, client, fake  # noqa: F401  (fixtures)
+from tests import test_appeal
 from tests.test_content_guard import SMUGGLED, make_jpeg, make_png
 
 URL = "/api/appeals/analyze-with-pages"
+VALID = test_appeal.VALID
+# The fake Gemini and the test client of the 5.4.1 tests.
+client = test_appeal.client
+fake = test_appeal.fake
 
 
 def b64(data: bytes) -> str:
