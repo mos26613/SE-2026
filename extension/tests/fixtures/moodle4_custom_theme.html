@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- Shaped like a Moodle 4.x Timeline block in a university's own theme (made-up ids). The theme keeps
+     Moodle 4's data-region attributes but drops the h6 title and the data-action link, and puts a
+     "text-muted" line before the course name: the title comes from a fallback strategy, and the
+     course from the first strategy even though another match comes earlier in the page. -->
+<html dir="rtl" lang="he"><head><meta charset="utf-8"></head>
+<body class="theme-jctcustom pagelayout-mydashboard">
+<section class="block_timeline block" data-region="timeline">
+  <div data-region="event-list-item" class="timeline-item">
+    <small class="text-muted">מטלה להגשה</small>
+    <span class="eventname"><a href="https://moodle.example.ac.il/mod/assign/view.php?id=4101">פרויקט סיום - שלב א</a></span>
+    <div data-region="event-course-name"><a href="https://moodle.example.ac.il/course/view.php?id=4001">הנדסת תוכנה</a></div>
+    <time datetime="2026-12-20T21:59">20/12/2026 23:59</time>
+  </div>
+  <div data-region="event-list-item" class="timeline-item">
+    <small class="text-muted">בוחן</small>
+    <span class="eventname"><a href="https://moodle.example.ac.il/mod/quiz/view.php?id=4102">בוחן אמצע</a></span>
+    <div data-region="event-course-name">מבני נתונים</div>
+    <time>22/12/2026 10:30</time>
+  </div>
+</section>
+</body></html>

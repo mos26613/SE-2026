@@ -8,7 +8,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 |---|---|
 | `manifest.json` | Permissions, the Moodle host, which scripts run where. Checked against the Manifest V3 rules by `tests/manifest.test.js` (no MV2 keys, a permission for every `chrome.*` API the code uses, every referenced file exists, no remote or inline scripts) |
 | `moodle.js` | Pure helpers: asks Moodle's calendar service for deadlines and converts them to the backend's task format; text cleanup. Tested in `tests/` |
-| `dom_scraper.js` | The fallback: reads tasks from the page itself (Timeline / Upcoming events blocks, a single activity page). Tested with saved Moodle pages in `tests/fixtures/` |
+| `dom_scraper.js` | The fallback: reads tasks from the page itself (Timeline / Upcoming events blocks, a single activity page), with ordered selector strategies for each Moodle version and theme (US 2.3.4). Tested with saved Moodle pages in `tests/fixtures/` |
 | `content.js` | Runs on Moodle pages. Gets the tasks (calendar service first, page scraping as fallback); asks the background scheduler before each page-load sync |
 | `package.json` | Test tooling only (`jsdom` for the fallback and popup tests). The extension itself has no dependencies |
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
@@ -23,6 +23,33 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
    - Only activity types with real deadlines are kept (`assign`, `quiz`, `workshop`, ... see `DEADLINE_MODULES` in `moodle.js`); Zoom lessons and the like are skipped.
    - Titles are cleaned: Moodle's "יש להגיש את '…'" / "… is due" wrapper, invisible RTL marks and extra whitespace are removed.
 2. **Fallback: page scraping** (`dom_scraper.js`: the Timeline / Upcoming events blocks, or a single activity page) if the service isn't available, e.g. an old Moodle version.
+
+### Moodle themes and versions (US 2.3.4, AB#481)
+
+Moodle's markup differs between versions (3.x, 4.x) and themes (Boost, Classic, a university's own theme). So `dom_scraper.js` doesn't rely on one CSS selector per element. Each element it looks for has an **ordered list of strategies** in `SELECTORS`: Moodle 4.x first, then Boost / Classic, then Moodle 3.x.
+
+| Element | Strategies, in order |
+|---|---|
+| `eventItem` (one deadline) | `[data-region="event-list-item"]` → `.block_calendar_upcoming .event` → `.calendar_event_due` → `.eventlist .card` → `.eventlist .event` (3.x) |
+| `eventTitle` | `a[data-action='view-event']` → `h6 a` → `.eventname a, .referer a` → any `a[href*='/mod/']` |
+| `eventCourse` | `[data-region='event-course-name']` → `.course a` → `.text-muted` |
+| `eventDate` | `[data-region='event-time']` → `time` → `.date` → `.col-11` |
+| `activityTitle`, `activityDueRows`, `activityDescription`, `breadcrumbCourse` | The same idea for a single assignment or quiz page |
+
+- **Fallbacks run by themselves (Task 547):** `queryFirst()` tries the strategies in order and returns the first match with the strategy's name. For a single element, the order of the strategies wins, not the order in the page. A selector the browser can't parse is skipped. `queryAll()` (the list of events) joins the matches of every strategy, each element once, because a dashboard can show the Timeline and the Upcoming events block together.
+- **When everything fails (Task 549):** `scrapeDomWithDiagnostics()` returns the tasks and `diagnostics`: `status`, which strategy matched each element, which key elements were `missing`, the theme (from the `theme-*` body class), and counts. The statuses:
+
+  | Status | Meaning |
+  |---|---|
+  | `OK` | The page's parts were found |
+  | `EMPTY` | The Timeline / Upcoming block is there but lists nothing: the student has no upcoming deadlines |
+  | `NO_MATCH` | No strategy found the page's key elements: a theme or version we don't know |
+  | `TRUNCATED` | The page went past a limit |
+  | `ERROR` | The scan itself failed |
+
+  For the last three, one structured `console.warn("[TaskHub] scrape-selectors", {...})` is logged, with the page's path but never its content or query string. `content.js` sends the diagnostics with `SCRAPED_DATA` (and in the `FORCE_SCRAPE` answer) as `scrapeDiagnostics`, `messages.js` checks the field, and `background.js` keeps the last one in `chrome.storage.local` as `lastScrapeDiagnostics` and logs the problem statuses.
+- **The tab never freezes:** the scan reads at most 500 events (`MAX_EVENT_NODES`) and stops after 250 ms (`TIME_BUDGET_MS`), and each event is read inside its own `try`, so one broken node is skipped and counted (`nodeErrors`).
+- **Adding a new theme or version:** open `chrome.storage.local` → `lastScrapeDiagnostics` (or the console warning) to see what was missing, add a strategy with a descriptive `name` to the right list in `SELECTORS`, save the page as a fixture in `tests/fixtures/`, and add a test to `tests/selector_fallbacks.test.js`.
 
 Why the calendar service is the main source, and the risk that comes with it: [ADR 0004](../docs/adr/0004-moodle-calendar-service.md).
 
@@ -87,10 +114,10 @@ The popup, the background service worker and the content script talk with `chrom
 | Message | From → to | Carries | Answer |
 |---|---|---|---|
 | `SYNC_SLOT_REQUEST` | content → background | - | `{ granted, token?, reason? }` |
-| `SCRAPED_DATA` | content → background | `payload` (tasks), `token`, `isManual?`, `sessionProblem?` (US 2.4.2) | `{ success, data?, error? }` |
+| `SCRAPED_DATA` | content → background | `payload` (tasks), `token`, `isManual?`, `sessionProblem?` (US 2.4.2), `scrapeDiagnostics?` (US 2.3.4) | `{ success, data?, error? }` |
 | `MANUAL_SYNC_TRIGGER` | popup → background | - | `{ success, data?, error? }` |
 | `CHECK_SESSION` | any → background | `domain` | `{ isValid }` |
-| `FORCE_SCRAPE` | background → content | - | `{ tasks, source, sessionProblem? }` or `{ error }` |
+| `FORCE_SCRAPE` | background → content | - | `{ tasks, source, sessionProblem?, scrapeDiagnostics? }` or `{ error }` |
 | `AUTH_STATE_CHANGED` | background → popup | `state` | - |
 
 - The background checks every message with `validate()` first. A malformed one (unknown type, `payload` that isn't a list, ...) gets `{ success: false, error: "Invalid message: ..." }` and is logged; a broken `SCRAPED_DATA` still frees its sync lock.
@@ -129,4 +156,4 @@ npm install
 npm test
 ```
 
-`tests/moodle.test.js` covers the calendar service, the throttle and the session signals of US 2.4.2 (401, a redirect to the login page, the login error codes, a visitor's page and the login page); `tests/session_alerts.test.js` runs the real `background.js` for US 2.4.2: the status and the toolbar badge for each case, nothing sent to the backend, the 15-minute window given back, the warning kept on a page reload and cleared by a new login or a working sync, Sync Now, and the badge after a restart; `tests/messages.test.js` also checks that `content.js` reports a session problem instead of falling back to the page; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, the Logged Out / Session Expired alert with its login link, and Open Dashboard; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
+`tests/selector_fallbacks.test.js` covers US 2.3.4: every element has named fallback strategies, `queryFirst` / `queryAll` (order, `accept`, an invalid selector skipped), new fixtures for Moodle 3.x Classic, a Moodle 4.x university theme and a page no strategy knows, a Moodle 3.x assignment page, the `EMPTY` / `NO_MATCH` / `TRUNCATED` / `ERROR` statuses and the single warning, the node and time limits, a node that throws, the 5 earlier fixtures giving the same tasks, and the background keeping `lastScrapeDiagnostics`; `tests/moodle.test.js` covers the calendar service, the throttle and the session signals of US 2.4.2 (401, a redirect to the login page, the login error codes, a visitor's page and the login page); `tests/session_alerts.test.js` runs the real `background.js` for US 2.4.2: the status and the toolbar badge for each case, nothing sent to the backend, the 15-minute window given back, the warning kept on a page reload and cleared by a new login or a working sync, Sync Now, and the badge after a restart; `tests/messages.test.js` also checks that `content.js` reports a session problem instead of falling back to the page; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, the Logged Out / Session Expired alert with its login link, and Open Dashboard; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
