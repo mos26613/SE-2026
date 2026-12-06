@@ -11,7 +11,8 @@ User Story 4.1.1 (AB#19), task 4.1.1.1 (AB#107); summary widgets: User Story 4.1
 │ [ Overdue ] [ Next 24 hours ] [ This week ]              │  summary widgets: US 4.1.3 (AB#21)
 ├──────────────────────────────────────────────────────────┤
 │ [ Search by title, course or description          × ]    │  search box: US 4.3.1 (AB#27)
-│ 12 tasks from 4 courses                                  │
+│ [All|Today|This week|This month|Custom] From[ ] To[ ]    │  deadline filter: US 4.2.2 (AB#24)
+│ 12 tasks from 4 courses                                  │  (filtered: "3 of 12 tasks due this week, …")
 │ ┌──────────────────────────────────────────────┐         │
 │ │ Midterm exam                            Open │         │  task card (AB#109)
 │ │ Calculus 1                                   │         │
@@ -43,7 +44,8 @@ App (routes, session)
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
              ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
-             ├── SearchResults     US 4.3.1: the matching tasks while the box has text
+             ├── DeadlineFilter    US 4.2.2: All / Today / This week / This month / Custom (From, To)
+             ├── SearchResults     US 4.3.1: the matching tasks while the box has text (filtered by the range too)
              └── TaskCard × n      title, course, deadline, status, AI summary,
                                    the student's notes and the "deadline changed" notice (US 3.3.3),
                                    the searched words marked (US 4.3.1)
@@ -64,6 +66,20 @@ Acceptance criterion: results appear as I type and include partial matches.
 | Clearing | × or Escape: the whole list with its sections is back at once, without a request | |
 
 The search box appears only when there are tasks. Marking never uses `dangerouslySetInnerHTML`: `highlight()` returns text and `<mark>` elements, so a title such as `<img onerror=…>` stays text.
+
+## Deadline filter (US 4.2.2, AB#24)
+
+Under the search box: **All · Today · This week · This month · Custom**. Custom adds **From** and **To** date fields; both are optional and both days are included.
+
+| | What it does | Where |
+|---|---|---|
+| Ranges | Calendar days in **Israel time**, like the date sections, wherever the browser is. Today = today. This week = **Sunday to Saturday** (the Israeli week), the days that already passed included. This month = the 1st to the last day. Custom = From to To; typed the wrong way round, they are swapped. A deadline at 23:59 on the last day is in | `tasks/filters.js` (`dayRange`, `matchesFilter`) |
+| In the URL | `/?due=today`, `/?due=week`, `/?due=month`, `/?due=custom&from=2026-12-01&to=2026-12-15`. A reload, a bookmark or a shared link shows the same view. The URL is replaced, not pushed, so Back does not step through every click. An unknown value or a day that does not exist (`2026-02-30`) is ignored | `readFilter` / `writeFilter`, `useSearchParams` in `pages/DashboardPage.jsx` |
+| What it filters | The date sections, and the **search results** (the two combine). Tasks without a deadline are left out while a range is on. The summary widgets keep counting every task | `pages/DashboardPage.jsx` |
+| Summary line | "3 of 12 tasks due this week, from 2 courses"; in search: "2 tasks match “hw” due this week" | `describeFilter` |
+| Nothing in range | "No tasks due …" + **Show all tasks**. In search, when the range hides every match: "N tasks match … outside this range" + **Show all tasks** | |
+
+The dashboard already has all the tasks (`GET /api/dashboard`), so it filters them in the browser, with no request. Other clients can ask the server for a range: `GET /api/tasks?due_from=…&due_to=…` (see `backend/README.md`).
 
 ## Summary widgets (US 4.1.3, AB#21)
 

@@ -38,7 +38,7 @@ COMPARE_COLUMNS = (
 class TaskStore(Protocol):
     def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]: ...
     def upsert(self, user_id: str, rows: list[dict]) -> None: ...
-    def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]: ...
+    def list_tasks(self, user_id: str, include_filtered: bool, due_from=None, due_to=None) -> list[TaskOut]: ...
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None: ...
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]: ...
 
@@ -46,6 +46,15 @@ class TaskStore(Protocol):
 def _sort_key(task: TaskOut):
     # Tasks with a due date first (soonest first), then tasks without one.
     return (task.due_date is None, task.due_date or datetime.max)
+
+
+def _in_range(task: TaskOut, due_from: datetime | None, due_to: datetime | None) -> bool:
+    """The deadline range of US 4.2.2: both ends included. With a range, a task without a deadline is left out."""
+    if due_from is None and due_to is None:
+        return True
+    if task.due_date is None:
+        return False
+    return (due_from is None or task.due_date >= due_from) and (due_to is None or task.due_date <= due_to)
 
 
 def _best_first(tasks: list[TaskOut], rank) -> list[TaskOut]:
@@ -67,10 +76,14 @@ class MemoryStore:
             old = mine.get(row["moodle_id"], {})
             mine[row["moodle_id"]] = {**old, **row, "status": old.get("status", "open")}
 
-    def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]:
+    def list_tasks(
+        self, user_id: str, include_filtered: bool,
+        due_from: datetime | None = None, due_to: datetime | None = None,
+    ) -> list[TaskOut]:
         tasks = [TaskOut(**row) for row in self._data.get(user_id, {}).values()]
         if not include_filtered:
             tasks = [t for t in tasks if t.is_relevant]
+        tasks = [t for t in tasks if _in_range(t, due_from, due_to)]
         return sorted(tasks, key=_sort_key)
 
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
@@ -182,11 +195,20 @@ class SupabaseStore:
                 payload, on_conflict="user_id,moodle_id", default_to_null=False
             ).execute()
 
-    def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]:
+    def list_tasks(
+        self, user_id: str, include_filtered: bool,
+        due_from: datetime | None = None, due_to: datetime | None = None,
+    ) -> list[TaskOut]:
         # courses(name) pulls the course name through the tasks -> courses foreign key.
         query = self._client.table(self._table).select(f"*, {self._courses}(name)").eq("user_id", user_id)
         if not include_filtered:
             query = query.eq("is_relevant", True)
+        # The deadline range (US 4.2.2), in the database. due_date is timestamptz, and both ends are
+        # sent with their offset, so the comparison is between instants. NULL deadlines never match.
+        if due_from is not None:
+            query = query.gte("due_date", due_from.isoformat())
+        if due_to is not None:
+            query = query.lte("due_date", due_to.isoformat())
         res = query.order("due_date", desc=False, nullsfirst=False).execute()
         tasks = []
         for row in res.data:

@@ -142,7 +142,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === MSG.SCRAPED_DATA) {
-    recordScrapeDiagnostics(message.scrapeDiagnostics, sender.tab?.url);
+    recordScrapeDiagnostics(message.scrapeDiagnostics, sender.tab?.url, message.payload);
     handleScrapedData(message.payload, sender.tab?.url, message.isManual, message.token, message.sessionProblem)
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
@@ -384,7 +384,7 @@ async function triggerManualSync() {
             ? response.sessionProblem
             : null;
           if (response.scrapeDiagnostics !== undefined && !checkScrapeDiagnostics(response.scrapeDiagnostics)) {
-            recordScrapeDiagnostics(response.scrapeDiagnostics, activeTab.url);
+            recordScrapeDiagnostics(response.scrapeDiagnostics, activeTab.url, response.tasks);
           }
           try {
             const syncRes = await handleScrapedData(response.tasks, activeTab.url, true, slot.token, problem);
@@ -404,10 +404,18 @@ async function triggerManualSync() {
 // What reading the page found (US 2.3.4, AB#481): kept as lastScrapeDiagnostics, for debugging
 // a Moodle theme or version whose markup we don't know yet. When every selector strategy failed,
 // the page was cut short or the scan failed, it is also logged as a warning. Never throws.
+// The due dates to check (dateIssues, US 2.3.3) go to dateReview instead: only their number is
+// kept here, so their titles are never logged.
 const SCRAPE_PROBLEMS = new Set(["NO_MATCH", "TRUNCATED", "ERROR"]);
 
-function recordScrapeDiagnostics(diagnostics, tabUrl) {
-  if (!diagnostics) return;
+function recordScrapeDiagnostics(diagnostics, tabUrl, tasks = []) {
+  if (!diagnostics) {
+    // Tasks from Moodle's calendar service: their dates are exact, so they need no check any more.
+    if (Array.isArray(tasks) && tasks.length > 0) {
+      updateDateReview([], tasks).catch((error) => console.error("[TaskHub] Could not save the dates to check:", error && error.message));
+    }
+    return;
+  }
   try {
     let page = null;
     try {
@@ -415,7 +423,11 @@ function recordScrapeDiagnostics(diagnostics, tabUrl) {
     } catch {
       page = null;
     }
-    const entry = { ...diagnostics, page, at: new Date().toISOString() };
+    const { dateIssues, ...rest } = diagnostics;
+    const entry = { ...rest, dateIssues: Array.isArray(dateIssues) ? dateIssues.length : 0, page, at: new Date().toISOString() };
+    if (Array.isArray(dateIssues)) {
+      updateDateReview(dateIssues, tasks).catch((error) => console.error("[TaskHub] Could not save the dates to check:", error && error.message));
+    }
     if (SCRAPE_PROBLEMS.has(diagnostics.status)) {
       console.warn("[TaskHub] Could not read the Moodle page with any known selector:", entry);
     }
@@ -424,6 +436,28 @@ function recordScrapeDiagnostics(diagnostics, tabUrl) {
   } catch (error) {
     console.error("[TaskHub] Could not record the scrape diagnostics:", error);
   }
+}
+
+// The due dates the student should check on Moodle (US 2.3.3, AB#480), for the popup: dates read
+// with a guess (AMBIGUOUS: a missing year or time, month/day order, a clock change) and dates we
+// could not read at all (UNPARSEABLE: that task was not synced). Kept only in chrome.storage.local.
+//
+// One scan sees only its own page (the dashboard, or one assignment), so the list is merged: a
+// task this scan read again, cleanly or not, replaces its old entry, and the others are kept.
+const DATE_REVIEW_MAX = 50;
+
+async function updateDateReview(issues, tasks) {
+  const { dateReview } = await chrome.storage.local.get(["dateReview"]);
+  const at = new Date().toISOString();
+  const seenNow = new Set(
+    [...(Array.isArray(tasks) ? tasks : []).map((t) => t && t.moodle_id), ...issues.map((i) => i.moodleId)].filter(Boolean),
+  );
+  const earlier = (dateReview && Array.isArray(dateReview.items) ? dateReview.items : [])
+    .filter((item) => item.moodleId && !seenNow.has(item.moodleId));
+  const items = [...issues.map((issue) => ({ ...issue, at })), ...earlier].slice(0, DATE_REVIEW_MAX);
+  const before = dateReview && Array.isArray(dateReview.items) ? dateReview.items.length : 0;
+  if (items.length === 0 && before === 0) return; // nothing to check, before or now: no write
+  await chrome.storage.local.set({ dateReview: { items, updatedAt: at } });
 }
 
 async function updateStatus(status) {
