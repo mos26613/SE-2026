@@ -47,8 +47,8 @@ def test_a_request_without_the_confirmation_flag_is_blocked(confirmed):
 
 
 def test_confirmed_flattened_pages_are_accepted():
-    checked = content_guard.confirmed_images([make_png(), make_jpeg()], True)
-    assert [c.mime_type for c in checked] == ["image/png", "image/jpeg"]
+    checked = content_guard.confirmed_images([make_png(), make_png()], True)
+    assert [c.mime_type for c in checked] == ["image/png", "image/png"]
 
 
 def test_the_confirmation_is_checked_before_anything_else():
@@ -69,7 +69,7 @@ def test_a_pdf_is_blocked_because_it_has_a_text_layer():
     [b"GIF89a\x01\x00\x01\x00", b"RIFF\x00\x00\x00\x00WEBPVP8 ", b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"hello"],
 )
 def test_non_image_formats_are_blocked(data):
-    with pytest.raises(ContentRejected, match="PNG or JPEG"):
+    with pytest.raises(ContentRejected, match="Only flattened page images"):
         content_guard.check_flattened_image(data)
 
 
@@ -100,14 +100,22 @@ def test_png_with_data_after_iend_is_blocked():
         content_guard.check_flattened_image(make_png() + SMUGGLED)
 
 
-def test_jpeg_with_data_after_the_end_marker_is_blocked():
-    with pytest.raises(ContentRejected, match="extra data after its end"):
-        content_guard.check_flattened_image(make_jpeg() + SMUGGLED)
+def test_jpeg_is_refused_even_when_it_looks_clean():
+    """Only PNG is accepted: the flattening step (US 5.2.2) always produces PNG (review on #65)."""
+    with pytest.raises(ContentRejected, match="Only flattened page images"):
+        content_guard.check_flattened_image(make_jpeg())
 
 
-def test_jpeg_without_an_end_marker_is_blocked():
+def test_jpeg_with_text_and_another_end_marker_after_the_image_is_refused():
+    """The bypass found in review: a valid JPEG + appended text + FF D9 again at the very end."""
+    with pytest.raises(ContentRejected, match="Only flattened page images"):
+        content_guard.check_flattened_image(make_jpeg() + SMUGGLED + b"\xff\xd9")
+
+
+def test_png_with_text_and_a_second_iend_after_the_image_is_refused():
+    """The same trick on a PNG: text and a second IEND chunk after the first IEND."""
     with pytest.raises(ContentRejected, match="extra data after its end"):
-        content_guard.check_flattened_image(make_jpeg()[:-2])
+        content_guard.check_flattened_image(make_png() + SMUGGLED + png_chunk(b"IEND", b""))
 
 
 def test_the_smuggled_text_is_not_repeated_in_the_error():
@@ -141,25 +149,6 @@ def test_png_with_an_unknown_chunk_is_blocked():
 
 def test_png_with_plain_colour_chunks_is_accepted():
     assert content_guard.check_flattened_image(make_png((b"sRGB", b"\x00"), (b"pHYs", b"\x00" * 9))).mime_type == "image/png"
-
-
-@pytest.mark.parametrize(
-    "segment",
-    [
-        jpeg_segment(0xE1, b"Exif\x00\x00MM\x00*"),  # EXIF
-        jpeg_segment(0xE1, b"http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta/>"),  # XMP
-        jpeg_segment(0xFE, b"scanned by Bnaya"),  # comment
-        jpeg_segment(0xED, b"Photoshop 3.0\x00"),  # APP13 / IPTC
-    ],
-)
-def test_jpeg_with_metadata_is_blocked(segment):
-    with pytest.raises(ContentRejected, match="metadata"):
-        content_guard.check_flattened_image(make_jpeg(segment))
-
-
-def test_jpeg_with_only_a_colour_profile_is_accepted():
-    icc = jpeg_segment(0xE2, b"ICC_PROFILE\x00\x01\x01" + b"\x00" * 16)
-    assert content_guard.check_flattened_image(make_jpeg(icc)).mime_type == "image/jpeg"
 
 
 # --- nothing is stored or logged ------------------------------------------------------------

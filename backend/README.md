@@ -158,9 +158,9 @@ What is removed so far:
 What the student uploads (exam pages, graded work) goes through a stricter lock than the scraped Moodle text: `app/content_guard.py`. Before anything is sent through the AI Gateway:
 
 - The request must carry `confirmed: true` (the JSON value, not `"true"` or `1`): the student reviewed exactly what will be sent.
-- Every page must be a flattened PNG or JPEG, checked by its bytes. PDFs are refused because they have a text layer under the picture; any other format is refused too.
-- Images with metadata are refused: PNG `tEXt` / `zTXt` / `iTXt` / `eXIf` / `tIME` chunks, JPEG EXIF / XMP / IPTC segments and comments.
-- Bytes after the end of the image are refused: a PNG must end right after `IEND`, a JPEG right after its end marker `FF D9`.
+- Every page must be a flattened PNG, checked by its bytes; the dashboard's flattening step (US 5.2.2) always produces PNG. PDFs are refused because they have a text layer under the picture; JPEG and any other format are refused too (JPEG allows segments after the image where text can hide).
+- Images with metadata are refused: PNG `tEXt` / `zTXt` / `iTXt` / `eXIf` / `tIME` chunks and any unknown chunk.
+- Bytes after the end of the image are refused: a PNG must end right after its first `IEND`.
 - `content_guard.to_gemini_parts()` is the only place that turns image bytes into Gemini parts; a test fails if `Part.from_bytes` appears in any other module, so every future upload endpoint (US 5.2.2 / 5.2.3) has to go through `confirmed_images()`.
 - The content, the file name (never sent to the server) and the marks are never stored or logged. Error messages describe the problem, never the content.
 
