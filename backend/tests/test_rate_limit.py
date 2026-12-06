@@ -431,6 +431,6 @@ def test_with_four_workers_one_worker_allows_only_its_share_of_the_student_quota
 
 
 def test_with_four_workers_the_sign_in_limit_stays_under_the_total():
-    settings = Settings(_env_file=None, login_rate_limit_ip_per_minute=5, web_concurrency=4)
+    settings = Settings(_env_file=None, rate_limit_enabled=True, login_rate_limit_ip_per_minute=5, web_concurrency=4)
     assert rate_limit._ip_limit("POST", "/api/auth/login", settings) == 1
     assert 4 * rate_limit._ip_limit("POST", "/api/auth/login", settings) <= 5
