@@ -153,6 +153,19 @@ What is removed so far:
 
 **The mandatory middleware (US 5.2.3, AB#41)** can wrap any AI call the same way `ai_filter.py` does: create an `Anonymizer`, call `anonymize()` on everything sent, `restore()` on what comes back, and refuse the call on `AnonymizationError`.
 
+### Student content: only confirmed, flattened pages (US 5.2.4, AB#567)
+
+What the student uploads (exam pages, graded work) goes through a stricter lock than the scraped Moodle text: `app/content_guard.py`. Before anything is sent through the AI Gateway:
+
+- The request must carry `confirmed: true` (the JSON value, not `"true"` or `1`): the student reviewed exactly what will be sent.
+- Every page must be a flattened PNG, checked by its bytes; the dashboard's flattening step (US 5.2.2) always produces PNG. PDFs are refused because they have a text layer under the picture; JPEG and any other format are refused too (JPEG allows segments after the image where text can hide).
+- Images with metadata are refused: PNG `tEXt` / `zTXt` / `iTXt` / `eXIf` / `tIME` chunks and any unknown chunk.
+- Bytes after the end of the image are refused: a PNG must end right after its first `IEND`.
+- `content_guard.to_gemini_parts()` is the only place that turns image bytes into Gemini parts; a test fails if `Part.from_bytes` appears in any other module, so every future upload endpoint (US 5.2.2 / 5.2.3) has to go through `confirmed_images()`.
+- The content, the file name (never sent to the server) and the marks are never stored or logged. Error messages describe the problem, never the content.
+
+**Limitation of the scraped Moodle text flow:** the task filter (`ai_filter.py`) keeps the automatic ID-number redaction above, but it does **not** hide names or emails. Moodle titles and descriptions rarely contain them, but if one does, it reaches Gemini as is.
+
 ## Connecting to Supabase
 
 1. In the Supabase dashboard open **Settings → API** and copy the **Project URL** and the **anon public** key into the root `.env` (`SUPABASE_URL`, `SUPABASE_KEY`). Never the `service_role` key.
