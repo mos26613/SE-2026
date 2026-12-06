@@ -83,6 +83,7 @@ def test_many_parallel_requests_never_mix_tokens():
         return httpx.Response(200, json=[])
 
     shared = httpx.Client(transport=httpx.MockTransport(supabase))
+
     def student(i: int) -> None:
         SupabaseStore(SETTINGS, f"token-{i}", http_client=shared).list_tasks(f"user-{i}", True)
 
