@@ -12,8 +12,9 @@ and the final failure as an error, with the operation, the attempt and the error
 When the tries run out, the last error is raised as before, so the endpoints keep answering with
 their existing message (for example 502 "Could not read saved tasks from the database").
 
-Retrying is safe for every TaskStore method: reads change nothing, and upsert writes the same rows
-with on_conflict, so running it twice gives the same result as running it once.
+Retrying is safe for every TaskStore method: reads change nothing, upsert writes the same rows
+with on_conflict, and update_task sets the same values, so running it twice gives the same result
+as running it once.
 """
 from __future__ import annotations
 
@@ -137,3 +138,7 @@ class RetryingStore:
 
     def list_tasks(self, user_id: str, include_filtered: bool) -> list[TaskOut]:
         return self._policy.run("list of tasks", lambda: self._store.list_tasks(user_id, include_filtered))
+
+    def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
+        # Safe to retry: it sets the same values again.
+        return self._policy.run("update of a task", lambda: self._store.update_task(user_id, moodle_id, changes))

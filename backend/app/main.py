@@ -6,6 +6,7 @@ Flow for every sync:
                                            -> Gemini filter (ai_filter.py)
                                            -> save new and changed tasks to Supabase (db.py)
   React dashboard  --GET /api/tasks------> read from Supabase
+  React dashboard  --PATCH /api/tasks/{moodle_id}--> the student's notes, "I saw the new deadline"
   React dashboard  --POST /api/chat------> study assistant (chat.py -> Gemini)
   React dashboard  --POST /api/appeals/analyze--> grounds for an appeal (appeal.py -> Gemini)
 
@@ -13,32 +14,46 @@ Run locally:   python -m uvicorn app.main:app --reload
 Then open:     http://localhost:8000/docs
 """
 import logging
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import ai_filter, export, sync_worker
+from . import ai_filter, export, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
 from .auth import CurrentUser, get_current_user
-from .change_detection import compare_with_stored
+from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
-from .db_retry import RetryingStore, RetryPolicy
-from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut
+from .db_retry import RetryingStore, RetryPolicy, describe
+from .logging_config import configure_logging
+from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
+from .routers import google as google_router
 from .routers import chat as chat_router
-from .summary import TaskSummary, summarize
+from .summary import DashboardData, TaskSummary, summarize
 
-logging.basicConfig(level=logging.INFO)
+
+def _configure_logging() -> None:
+    # Level and format from LOG_LEVEL / LOG_FORMAT, a UTC timestamp on every line (US 3.2.4), and
+    # emails, Authorization headers, tokens and ID numbers masked in every line (US 1.3.4).
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
+
+
+_configure_logging()
 log = logging.getLogger("task-api")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Again on startup: uvicorn sets up its own log handlers after this module is imported.
+    _configure_logging()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
     yield
@@ -61,14 +76,26 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
     allow_origin_regex=r"chrome-extension://.*",
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],  # PATCH: the student's notes on a task (US 3.3.3)
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
+    expose_headers=[
+        "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
+        "X-AI-Requests-Remaining",  # the daily AI quota (US 5.1.2)
+    ],
+    # The browser asks first (a preflight) before every API call that sends the login token. It may keep
+    # the answer this long, so a dashboard opened again within 2 hours skips that round trip (US 4.1.2).
+    # 7200 s is Chrome's own upper limit.
+    max_age=7200,
 )
+
+# Compress the bigger answers (US 4.1.2): 200 tasks are about 90 KB of JSON, a few KB gzipped, which
+# matters on a slow phone connection. Only when the client accepts gzip; small answers stay as they are.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.include_router(auth_router.router)
 app.include_router(chat_router.router)
 app.include_router(appeals_router.router)
+app.include_router(google_router.router)
 
 # One shared in-memory store for dev mode.
 _memory_store = MemoryStore()
@@ -170,14 +197,15 @@ def sync_tasks(
             f"Too many tasks in one sync (max {settings.max_tasks_per_sync})",
         )
 
+    started = time.perf_counter()
     # The same assignment twice in one batch: keep the last copy.
     unique = list({t.moodle_id: t for t in body.tasks}.values())
 
     # What we already have for these tasks: one query for the whole batch.
     try:
         stored = store.existing_tasks(user.id, [t.moodle_id for t in unique])
-    except Exception:
-        log.exception("Reading saved tasks failed")
+    except Exception as e:
+        _log_db_failure("Reading saved tasks failed", "existing_tasks", user, len(unique), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read saved tasks from the database")
 
     # Gemini runs in concurrent batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
@@ -192,7 +220,9 @@ def sync_tasks(
     for row in rows:
         moodle_id = row["moodle_id"]
         if moodle_id in modified_ids:
-            to_save.append({**row, "is_modified": True})  # the "Recently Modified" flag
+            # The "Recently Modified" flag. Moodle's title, description and deadline are saved as they are
+            # (the official deadline wins); a moved deadline on a task with notes also gets the notice (US 3.3.3).
+            to_save.append({**row, "is_modified": True, **deadline_change_fields(stored[moodle_id], row)})
         elif moodle_id in new_ids:
             to_save.append(row)
         elif moodle_id in refresh_ids:
@@ -206,11 +236,11 @@ def sync_tasks(
 
     try:
         store.upsert(user.id, to_save)
-    except Exception:
-        log.exception("Saving tasks failed")
+    except Exception as e:
+        _log_db_failure("Saving tasks failed", "upsert", user, len(to_save), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
 
-    return SyncResponse(
+    response = SyncResponse(
         message=_sync_message(len(body.tasks)),
         received=len(body.tasks),
         created=len(diff.new),
@@ -218,6 +248,57 @@ def sync_tasks(
         unchanged=len(diff.unchanged),
         filtered_out=sum(1 for r in ai_results.values() if not r.is_relevant),
         ai_applied=bool(ai_results),
+    )
+    _log_sync_finished(user, response, len(unique), len(to_save), started)
+    return response
+
+
+# --- Sync logs (US 3.2.4) ------------------------------------------------------------------------
+# Counts, the student's user id (a UUID, never the email) and how long it took: never a title, a
+# description, a link or a token (docs/security/logging-privacy.md). The timestamp is on every line
+# (logging_config.py). The fields are also passed with `extra=`, so LOG_FORMAT=json has them as keys.
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+def _log_sync_finished(user: CurrentUser, response: SyncResponse, unique: int, written: int, started: float) -> None:
+    counts = {
+        "user_id": user.id,
+        "received": response.received,
+        "unique": unique,
+        "new": response.created,  # not "created": that name is taken on a LogRecord (its timestamp)
+        "updated": response.updated,
+        "unchanged": response.unchanged,
+        "filtered_out": response.filtered_out,
+        "ai_applied": response.ai_applied,
+        "rows_written": written,
+        "duration_ms": _elapsed_ms(started),
+    }
+    # "Sync finished: user_id=... received=12 unique=12 new=2 updated=1 ... duration_ms=840"
+    log.info(
+        "Sync finished: " + " ".join(f"{key}=%s" for key in counts),
+        *counts.values(),
+        extra={"event": "sync_finished", **counts},
+    )
+
+
+def _log_db_failure(what: str, operation: str, user: CurrentUser, rows: int, error: Exception, started: float) -> None:
+    """The full traceback, with what was being done when the database failed."""
+    fields = {
+        "event": "sync_db_error",
+        "operation": operation,
+        "user_id": user.id,
+        "rows": rows,
+        "error_type": type(error).__name__,
+        "error_code": str(getattr(error, "code", "") or ""),
+        "duration_ms": _elapsed_ms(started),
+    }
+    log.exception(
+        "%s: operation=%s user=%s rows=%d error=%s duration_ms=%d",
+        what, operation, user.id, rows, describe(error), fields["duration_ms"],
+        extra=fields,
     )
 
 
@@ -233,6 +314,29 @@ def list_tasks(
     except Exception:
         log.exception("Reading tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+
+
+@app.patch("/api/tasks/{moodle_id}", response_model=TaskOut, tags=["tasks"])
+def update_task(
+    body: TaskUpdate,
+    moodle_id: str = Path(..., min_length=1, max_length=100),
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Called by the dashboard (US 3.3.3): save the student's notes, or hide the "deadline changed" notice.
+
+    Only `notes` and `acknowledge_deadline_change` are accepted. The title, the description and the
+    deadline belong to Moodle, and the sync keeps them up to date without touching the notes.
+    Returns the task as it is now saved.
+    """
+    try:
+        task = store.update_task(user.id, moodle_id, body.changes())
+    except Exception:
+        log.exception("Updating a task failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save the task to the database")
+    if task is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    return task
 
 
 EXPORT_FORMATS = {
@@ -265,6 +369,24 @@ def export_tasks(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
     )
+
+
+@app.get("/api/dashboard", response_model=DashboardData, tags=["tasks"])
+def dashboard(
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Called by the dashboard when it opens (US 4.1.2): the task list and the widget counts together.
+
+    One request and one database query, instead of GET /api/tasks plus GET /api/tasks/summary, which
+    read the same tasks twice. The two endpoints stay for the other clients.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for the dashboard failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    return DashboardData(tasks=tasks, summary=summarize(tasks))
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])

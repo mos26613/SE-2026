@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { analyzeAppeal, fetchTasks, writeAppealLetter } from '../api'
 import AppealLetter from '../components/AppealLetter'
+import ConfirmSend from '../components/ConfirmSend'
 import TextMarker from '../components/TextMarker'
 import { LIMITS, validateAppeal } from '../appeal/validate'
 import { redactText } from '../redaction/marks'
@@ -15,8 +16,9 @@ import { supabase } from '../supabase'
  *   1. form    the course, the assignment, and the two pasted texts. In each text the student
  *              marks what must not be sent (the marking box from US 5.2.1); marked parts become
  *              [הוסתר]. Required fields and lengths are checked on "Review" (task 164).
- *   2. review  exactly what will be sent, a confirmation box, and Send (task 165). Until the
- *              shared confirm screen (US 5.2.3, AB#562) exists, this step is that confirmation.
+ *   2. review  exactly what will be sent, on the shared confirm screen (US 5.2.3, AB#562,
+ *              components/ConfirmSend.jsx): Send works only after the student accepts the
+ *              responsibility statement (task 165). "Back to edit" keeps everything typed and marked.
  *   3. result  the possible grounds for an appeal, and on request the formal letter (US 5.4.2,
  *              AB#48), written from the same confirmed text. Its blanks for names, ID and date
  *              are filled in on the page and never sent.
@@ -29,7 +31,7 @@ export default function AppealPage({ token }) {
   const [fields, setFields] = useState(EMPTY)
   const [ranges, setRanges] = useState({ graderComments: [], myAnswer: [] })
   const [errors, setErrors] = useState({})
-  const [confirmed, setConfirmed] = useState(false)
+  const [reviewKey, setReviewKey] = useState(0) // a new confirm screen, unticked, for every review
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [analysis, setAnalysis] = useState('')
@@ -82,12 +84,13 @@ export default function AppealPage({ token }) {
       document.getElementById(`appeal-${Object.keys(found)[0]}`)?.focus()
       return
     }
-    setConfirmed(false)
+    setReviewKey((k) => k + 1)
     setSendError('')
     setStep('review')
   }
 
-  async function send() {
+  // Called by the confirm screen only after the responsibility statement was accepted.
+  async function send({ confirmed }) {
     if (!confirmed || sending) return
     setSending(true)
     setSendError('')
@@ -97,6 +100,7 @@ export default function AppealPage({ token }) {
         assignment: outgoing.assignment,
         grader_comments: outgoing.graderComments,
         my_answer: outgoing.myAnswer,
+        confirmed,
       })
       setAnalysis(text)
       setLetter(null)
@@ -123,6 +127,7 @@ export default function AppealPage({ token }) {
           grader_comments: outgoing.graderComments,
           my_answer: outgoing.myAnswer,
           analysis,
+          confirmed: true, // the same text the student confirmed for the analysis
         }),
       )
     } catch (err) {
@@ -228,9 +233,17 @@ export default function AppealPage({ token }) {
       )}
 
       {step === 'review' && (
-        <section aria-label="Review before sending" className="appeal-review">
-          <h2>This is exactly what will be sent</h2>
-          <dl>
+        <ConfirmSend
+          key={reviewKey}
+          sendLabel="Send for analysis"
+          sendingLabel="Analyzing…"
+          cancelLabel="Back to edit"
+          sending={sending}
+          error={sendError}
+          onCancel={() => setStep('form')}
+          onConfirm={send}
+        >
+          <dl className="appeal-sent">
             <dt>Course</dt>
             <dd dir="auto">{outgoing.course}</dd>
             <dt>Assignment</dt>
@@ -240,25 +253,9 @@ export default function AppealPage({ token }) {
             <dt>My answer</dt>
             <dd dir="auto" className="sent-text">{outgoing.myAnswer}</dd>
           </dl>
-
-          <label className="confirm-box">
-            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-            I checked this text. It contains nothing I don't want to send to the AI.
-          </label>
-
-          {sendError && <p className="error-text" role="alert">{sendError}</p>}
-
-          <div className="marker-footer">
-            <button type="button" className="link-button" onClick={() => setStep('form')} disabled={sending}>
-              Back to edit
-            </button>
-            <button type="button" onClick={send} disabled={!confirmed || sending}>
-              {sending ? 'Analyzing…' : 'Send for analysis'}
-            </button>
-          </div>
-          {sending && <p className="status" role="status">Looking for grounds for an appeal…</p>}
-        </section>
+        </ConfirmSend>
       )}
+      {step === 'review' && sending && <p className="status" role="status">Looking for grounds for an appeal…</p>}
 
       {step === 'result' && (
         <section aria-label="Grounds for an appeal" className="appeal-result">

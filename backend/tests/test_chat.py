@@ -177,8 +177,14 @@ from app.auth import DEV_USER_ID  # noqa: E402
 from app.db import MemoryStore  # noqa: E402
 
 MY_TASKS = [
-    {"moodle_id": "11", "title": "Homework 3", "course_name": "Algorithms", "due_date": "2026-12-03T23:59:00+02:00", "is_relevant": True},
-    {"moodle_id": "12", "title": "Midterm exam", "course_name": "Calculus 1", "due_date": "2026-12-01T18:00:00+02:00", "is_relevant": True},
+    {
+        "moodle_id": "11", "title": "Homework 3", "course_name": "Algorithms",
+        "due_date": "2026-12-03T23:59:00+02:00", "is_relevant": True,
+    },
+    {
+        "moodle_id": "12", "title": "Midterm exam", "course_name": "Calculus 1",
+        "due_date": "2026-12-01T18:00:00+02:00", "is_relevant": True,
+    },
     {"moodle_id": "13", "title": "Welcome forum post", "course_name": "Calculus 1", "is_relevant": False},
 ]
 SOMEONE_ELSES = [{"moodle_id": "99", "title": "SECRET other student's exam", "course_name": "Algorithms",

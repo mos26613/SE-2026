@@ -19,24 +19,17 @@ const TASKS = [
 
 const SUMMARY = { overdue: 2, due_today: 1, due_this_week: 4, as_of: '2026-11-26T12:00:00+02:00' }
 
-// Answers by URL, one response per call: `tasks` for GET /api/tasks (a list of responses, in order),
-// `summary` for GET /api/tasks/summary. An Error in a list is a network failure.
-function respond(r) {
+// Answers to GET /api/dashboard, one per call, in order (US 4.1.2). A 200 answer's body is the task
+// list, sent as { tasks, summary } with `summary` (SUMMARY unless given). An Error is a network failure.
+function respond(r, summary) {
   if (r instanceof Error) return Promise.reject(r)
-  return Promise.resolve({ ok: r.status < 400, status: r.status, json: async () => r.body })
+  const body = r.status < 400 ? { tasks: r.body, summary: 'summary' in r ? r.summary : summary } : r.body
+  return Promise.resolve({ ok: r.status < 400, status: r.status, json: async () => body })
 }
 
-function mockFetch(...taskResponses) {
-  return mockApi({ tasks: taskResponses, summary: [{ status: 200, body: SUMMARY }] })
-}
-
-function mockApi({ tasks, summary }) {
-  const queues = { tasks: [...tasks], summary: [...summary] }
-  const fn = vi.fn((url) => {
-    const queue = url.endsWith('/api/tasks/summary') ? queues.summary : queues.tasks
-    // Repeat the last answer when a test reloads more often than it listed responses.
-    return respond(queue.length > 1 ? queue.shift() : queue[0])
-  })
+function mockFetch(...responses) {
+  const queue = [...responses]
+  const fn = vi.fn(() => respond(queue.length > 1 ? queue.shift() : queue[0], SUMMARY)) // the last one repeats
   vi.stubGlobal('fetch', fn)
   return fn
 }
@@ -52,18 +45,19 @@ function renderDashboard() {
   )
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  sessionStorage.clear() // no saved dashboard from another test (US 4.1.2)
+})
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Dashboard', () => {
-  it('calls GET /api/tasks with the student token', async () => {
+  it('loads the list and the counts with one request, GET /api/dashboard, with the student token', async () => {
     const fetch = mockFetch({ status: 200, body: [] })
     renderDashboard()
     await screen.findByText('No tasks yet')
-    expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks', {
-      headers: { Authorization: 'Bearer student-token' },
-    })
-    expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/summary', {
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith('http://api.test/api/dashboard', {
       headers: { Authorization: 'Bearer student-token' },
     })
   })
@@ -103,7 +97,7 @@ describe('Dashboard', () => {
     expect(alert).toHaveTextContent('Could not load your tasks')
     await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('Midterm exam')).toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledTimes(4) // tasks + summary, then both again after Retry
+    expect(fetch).toHaveBeenCalledTimes(2) // once, then again after Retry
   })
 
   it('shows an error when the server cannot be reached', async () => {
@@ -133,7 +127,7 @@ describe('Dashboard', () => {
     expect(sessionStorage.getItem('taskhub.chat')).toBeNull()
   })
 
-  it('shows the counts from GET /api/tasks/summary above the list', async () => {
+  it('shows the counts that came with the list above it', async () => {
     mockFetch({ status: 200, body: TASKS })
     renderDashboard()
     const widgets = await screen.findByRole('region', { name: 'Summary' })
@@ -142,20 +136,16 @@ describe('Dashboard', () => {
     expect(within(widgets).getByLabelText('This week: 4')).toBeInTheDocument()
   })
 
-  it('still shows the list, with dashes in the widgets, when the summary fails', async () => {
-    mockApi({ tasks: [{ status: 200, body: TASKS }], summary: [{ status: 502, body: {} }] })
+  it('shows dashes in the widgets when the answer has no counts', async () => {
+    mockFetch({ status: 200, body: TASKS, summary: null })
     renderDashboard()
     expect(await screen.findByText('Midterm exam')).toBeInTheDocument()
     const widgets = screen.getByRole('region', { name: 'Summary' })
     expect(within(widgets).getByLabelText('Overdue: unavailable')).toHaveTextContent('—')
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('refreshes the widgets together with the list on Retry (the numbers follow the data)', async () => {
-    mockApi({
-      tasks: [{ status: 502, body: {} }, { status: 200, body: TASKS }],
-      summary: [{ status: 200, body: SUMMARY }, { status: 200, body: { ...SUMMARY, overdue: 0, due_today: 3 } }],
-    })
+    mockFetch({ status: 502, body: {} }, { status: 200, body: TASKS, summary: { ...SUMMARY, overdue: 0, due_today: 3 } })
     renderDashboard()
     await userEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Retry' }))
     const widgets = await screen.findByRole('region', { name: 'Summary' })

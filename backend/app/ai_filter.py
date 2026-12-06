@@ -16,7 +16,7 @@ import logging
 
 from pydantic import TypeAdapter, ValidationError
 
-from . import ai_gateway
+from . import ai_gateway, log_privacy
 from .anonymizer import Anonymizer
 from .config import Settings
 from .models import AIResult, TaskIn
@@ -64,7 +64,7 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
     try:
         contents = json.dumps([_task_for_prompt(t, anon) for t in tasks], ensure_ascii=False)
     except Exception as e:  # AnonymizationError, or any other bug while building the prompt
-        log.error("Anonymization failed, not calling Gemini: %s", e)
+        log.error("Anonymization failed, not calling Gemini: %s", log_privacy.describe_error(e))
         return {}
 
     try:
@@ -96,7 +96,8 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
                 raise
         results = _results_adapter.validate_json(response.text or "[]")
     except ValidationError as e:
-        log.warning("Gemini returned data in an unexpected shape: %s", e)
+        # Only the fields and error types: the pydantic error would quote Gemini's answer (US 1.3.4).
+        log.warning("Gemini returned data in an unexpected shape: %s", log_privacy.describe_error(e))
         return {}
     except Exception as e:  # network error, bad key, quota, timeout...
         log.warning("Gemini call failed, saving tasks without AI fields: %s", e)

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { sendChat } from '../api'
+import { askQuickQuestion, sendChat } from '../api'
 
 // The Markdown and math libraries are big: load them only when the first reply is shown.
 const AssistantText = lazy(() => import('./AssistantText'))
@@ -12,9 +12,26 @@ const AssistantText = lazy(() => import('./AssistantText'))
  *   The server stores nothing; the last MAX_SENT messages go with every question.
  * - While the assistant answers, a typing indicator is shown and the input is disabled.
  * - If a question fails, it goes back into the input box so the student can send it again.
+ *
+ * User Story 5.3.5 (AB#572): quick-question buttons above the input. The backend answers them from
+ * the student's own tasks without AI (GET /api/chat/quick), so they are instant and use no AI quota.
+ * The question and its answer join the conversation like any other, so a follow-up can refer to them.
+ *
+ * User Story 5.1.2 (AB#36): typed questions count toward a daily AI quota. When few are left
+ * (LOW_QUOTA or fewer), the panel says how many; over the quota the server's message is shown and
+ * the question goes back into the input box, like any failed question.
  */
 export const STORAGE_KEY = 'taskhub.chat'
 export const MAX_SENT = 20 // must match MAX_HISTORY in backend/app/chat.py
+export const LOW_QUOTA = 5 // show "N AI requests left today" from this many
+
+// Must match QuickQuestion in backend/app/quick_questions.py.
+export const QUICK_QUESTIONS = [
+  { key: 'next', label: 'Next assignment' },
+  { key: 'week', label: 'This week' },
+  { key: 'month', label: 'This month' },
+  { key: 'overdue', label: 'Overdue' },
+]
 
 // The last MAX_SENT messages, starting with one of the student's: Gemini expects a conversation
 // to open with a user turn, and a cut in the middle could leave an assistant message first.
@@ -55,6 +72,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [requestsLeft, setRequestsLeft] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -81,7 +99,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
     setError('')
     setSending(true)
     try {
-      const reply = await sendChat(token, recentMessages(conversation))
+      const reply = await sendChat(token, recentMessages(conversation), { onRequestsLeft: setRequestsLeft })
       setMessages([...conversation, { role: 'assistant', content: reply }])
     } catch (err) {
       if (err.status === 401 && onUnauthorized) {
@@ -91,6 +109,28 @@ export default function ChatPanel({ token, onUnauthorized }) {
       // Take the unanswered question out of the history and give it back to the student.
       setMessages(messages)
       setInput(question)
+      setError(err.message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function askQuick(key, label) {
+    if (sending) return
+    setError('')
+    setSending(true)
+    try {
+      const { question, reply } = await askQuickQuestion(token, key)
+      setMessages((current) => [
+        ...current,
+        { role: 'user', content: question || label },
+        { role: 'assistant', content: reply },
+      ])
+    } catch (err) {
+      if (err.status === 401 && onUnauthorized) {
+        onUnauthorized()
+        return
+      }
       setError(err.message)
     } finally {
       setSending(false)
@@ -161,6 +201,21 @@ export default function ChatPanel({ token, onUnauthorized }) {
       </ol>
 
       {error && <p className="chat-error" role="alert">{error}</p>}
+      {requestsLeft !== null && requestsLeft <= LOW_QUOTA && !error && (
+        <p className="chat-quota" aria-live="polite">
+          {requestsLeft === 0
+            ? 'No AI requests left today. The quick questions still work.'
+            : `${requestsLeft} AI request${requestsLeft === 1 ? '' : 's'} left today.`}
+        </p>
+      )}
+
+      <div className="chat-quick" role="group" aria-label="Quick questions">
+        {QUICK_QUESTIONS.map(({ key, label }) => (
+          <button key={key} type="button" className="chat-quick-button" onClick={() => askQuick(key, label)} disabled={sending}>
+            {label}
+          </button>
+        ))}
+      </div>
 
       <form className="chat-form" onSubmit={send}>
         <label htmlFor="chat-input" className="visually-hidden">Your question</label>

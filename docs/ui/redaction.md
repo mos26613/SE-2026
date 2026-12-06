@@ -40,15 +40,33 @@ The student marks what must not be sent to the AI. Only what they mark is hidden
 | Marks stay on the right spot | Stored as fractions of the page (0 to 1), so they do not move when the page is shown at another size |
 | Removing a mark | Every mark has a × button. In text, × shows the part again |
 | Pasted text | Selected parts become the fixed word `[הוסתר]`, whatever their length. Overlapping parts merge. While there are marks the text is read-only; editing it removes all marks, because they point at positions in the old text |
-| Continue | Hands `{ kind: 'file', pages: [{ url, width, height, marks }] }` or `{ kind: 'text', text }` to the next step. The file name is never passed on |
+| Continue | Flattens the pages (below), or replaces marked text with `[הוסתר]`, and opens the confirm screen (below). Only after the student confirms is `{ kind: 'file', pages: [{ name, type, blob, url, width, height }], confirmed: true }` or `{ kind: 'text', text, confirmed: true }` handed to `onSend`. The marks and the file name are never passed on. While the pages are prepared ("Preparing pages…"), the marks, the file picker and the File / Paste text tabs are locked, so the images match what is on screen |
 
-## Next steps (other stories)
+## Flattening (US 5.2.2, AB#557)
 
-1. Flatten each page to one image with the marks burned in, no text layer, no metadata, neutral file name (US 5.2.2, AB#557).
-2. Confirm screen with the responsibility statement (US 5.2.3, AB#562).
-3. The AI Gateway accepts only confirmed, flattened content (US 5.2.4, AB#567).
+Continue turns every marked page into one plain PNG, in the browser (`frontend/src/redaction/flatten.js`):
 
-Until these are done, Continue only says the marks are ready. Nothing is sent.
+| Rule | How |
+|---|---|
+| Marks burned into the pixels | The page is drawn on a canvas and every pixel under a mark is overwritten with opaque black (RGBA 0,0,0,255). Mark edges are rounded outward to whole pixels, so no original pixel survives at the edge. Pixels are written directly rather than drawn as a rectangle, so there is no anti-aliased edge that blends in the original |
+| No text layer | PDF pages were already drawn as images when the file was opened; the result is a PNG, never a PDF |
+| No metadata | Only the chunks a picture needs are kept: `IHDR`, `PLTE`, `tRNS`, `IDAT`, `IEND`, `sRGB`, `gAMA`, `cHRM`, `pHYs`. Text, EXIF, time, ICC profile, unknown chunks and bytes after the end are dropped. A phone photo's EXIF (device, GPS, time) does not survive the canvas either |
+| Neutral file name | `page-01.png`, `page-02.png`, ... |
+| Size | At most 20 pages and 10 MB per page, the AI Gateway's limits (US 5.2.4). A larger page is drawn smaller until it fits, keeping its proportions, but never narrower than 600 px |
+
+The receiver owns the page URLs and frees them with `releaseFlattened()`.
+
+## Confirm before sending (US 5.2.3, AB#562)
+
+One shared screen, `frontend/src/components/ConfirmSend.jsx`, used here and on the appeal page (`docs/ui/appeal.md`):
+
+| Rule | How |
+|---|---|
+| Exactly what will be sent | The flattened page images themselves (the same `blob:` URLs that are sent), named `page-01.png` ... with their size, or the text with `[הוסתר]`. Never the original file or the marks |
+| Responsibility statement | "I checked everything above. I am responsible for marking all personal information (names, ID numbers, emails), and anything I did not mark will be sent to the AI as it is." The confirm button stays disabled until it is ticked |
+| Confirmation flag | Confirming hands the result on with `confirmed: true`. Requests that carry the student's content (`api.js`, the appeal endpoints) refuse to leave the browser without it, and the backend refuses them too (422; for pages, `content_guard.py`, US 5.2.4) |
+| Cancelling | "Back to marking" returns to this screen with the pages and every mark kept; the flattened images are thrown away. A new review always starts unticked |
+| Today on `/redact` | Nothing on this page sends pages yet, so confirming only says so. The features that send the student's own content (the appeal, US 5.4) use the same screen |
 
 ## Deployment note
 

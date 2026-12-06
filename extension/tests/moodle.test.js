@@ -1,4 +1,4 @@
-// Tests for extension/moodle.js (User Story 2.3.1, AB#478).
+// Tests for extension/moodle.js (User Story 2.3.1, AB#478; session problems: US 2.4.2, AB#483).
 // Run from the repo root:  node --test extension/tests/
 // Uses only Node's built-in test runner: no npm install, nothing extra inside extension/.
 const test = require("node:test");
@@ -31,7 +31,14 @@ function fakeFetch(pages) {
     calls.push({ url, body: JSON.parse(options.body) });
     const page = pages.shift();
     if (page instanceof Error) throw page;
-    return { ok: page.status ? page.status < 400 : true, status: page.status || 200, json: async () => page.body };
+    return {
+      ok: page.status ? page.status < 400 : true,
+      status: page.status || 200,
+      redirected: Boolean(page.redirected), // fetch() followed a redirect (US 2.4.2)
+      url: page.url || url,
+      type: page.type || "basic",
+      json: async () => page.body,
+    };
   };
   fn.calls = calls;
   return fn;
@@ -106,10 +113,73 @@ test("fetchEventsFromMoodle follows pages until a short page", async () => {
 });
 
 test("fetchEventsFromMoodle fails clearly so content.js can fall back to the DOM", async () => {
-  await assert.rejects(M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: null, fetchFn: fakeFetch([]) }), /sesskey/);
+  const notSession = (pattern) => (error) => pattern.test(error.message) && !M.isSessionError(error);
+  await assert.rejects(M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: null, fetchFn: fakeFetch([]) }), notSession(/sesskey/));
   await assert.rejects(
-    M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn: fakeFetch([{ body: [{ error: true, exception: { errorcode: "invalidsesskey" } }] }]) }),
-    /invalidsesskey/,
+    M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn: fakeFetch([{ body: [{ error: true, exception: { errorcode: "servicenotavailable" } }] }]) }),
+    notSession(/servicenotavailable/),
   );
-  await assert.rejects(M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn: fakeFetch([{ status: 503, body: {} }]) }), /503/);
+  await assert.rejects(M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn: fakeFetch([{ status: 503, body: {} }]) }), notSession(/503/));
+  await assert.rejects(M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn: fakeFetch([{ status: 403, body: {} }]) }), notSession(/403/));
+});
+
+// --- Session problems (User Story 2.4.2, AB#483, Task 490) ---
+
+const fetchOnce = (page) => M.fetchEventsFromMoodle({ baseUrl: "https://moodle.jct.ac.il", sesskey: "KEY123abc", fetchFn: fakeFetch([page]), now: NOW });
+
+async function sessionProblemOf(page) {
+  try {
+    await fetchOnce(page);
+  } catch (error) {
+    return M.isSessionError(error) ? error.sessionProblem : `not a session error: ${error.message}`;
+  }
+  return "no error";
+}
+
+test("Moodle answering 401 is an expired session", async () => {
+  assert.deepEqual(await sessionProblemOf({ status: 401, body: {} }), { state: "SESSION_EXPIRED", reason: "HTTP_401" });
+});
+
+test("a 302 to the login page is an expired session (fetch follows it, so it arrives as `redirected`)", async () => {
+  const page = { redirected: true, url: "https://moodle.jct.ac.il/login/index.php", body: "<html>login</html>" };
+  assert.deepEqual(await sessionProblemOf(page), { state: "SESSION_EXPIRED", reason: "REDIRECT_TO_LOGIN" });
+  // A redirect somewhere else is not about the login.
+  assert.deepEqual(await sessionProblemOf({ redirected: true, url: "https://moodle.jct.ac.il/lib/ajax/service.php", ...ok([]) }), "no error");
+  // With redirect: "manual", fetch shows a redirect as an opaque answer.
+  assert.deepEqual(await sessionProblemOf({ status: 0, type: "opaqueredirect", body: null }), {
+    state: "SESSION_EXPIRED",
+    reason: "REDIRECT_TO_LOGIN",
+  });
+});
+
+test("Moodle's login error codes are an expired session; other error codes are not", async () => {
+  for (const code of ["requireloginerror", "servicerequireslogin", "invalidsesskey"]) {
+    const page = { body: [{ error: true, exception: { errorcode: code } }] };
+    assert.deepEqual(await sessionProblemOf(page), { state: "SESSION_EXPIRED", reason: `MOODLE_${code}` }, code);
+  }
+  const other = await sessionProblemOf({ body: [{ error: true, exception: { errorcode: "servicenotavailable" } }] });
+  assert.match(other, /not a session error/);
+});
+
+test("sessionProblemFromPage: a visitor's page and the login page are Logged Out", () => {
+  assert.deepEqual(
+    M.sessionProblemFromPage({ url: "https://moodle.jct.ac.il/", bodyClasses: "format-site notloggedin lang-he" }),
+    { state: "LOGGED_OUT", reason: "NOT_LOGGED_IN_PAGE" },
+  );
+  assert.deepEqual(
+    M.sessionProblemFromPage({ url: "https://moodle.jct.ac.il/login/index.php", bodyClasses: "pagelayout-login" }),
+    { state: "LOGGED_OUT", reason: "LOGIN_PAGE" },
+  );
+  assert.equal(M.sessionProblemFromPage({ url: "https://moodle.jct.ac.il/my/", bodyClasses: "page-my-index jsenabled" }), null);
+  // Only the whole class name counts, and a course called "login" is not the login page.
+  assert.equal(M.sessionProblemFromPage({ url: "https://moodle.jct.ac.il/my/", bodyClasses: "notloggedin-banner" }), null);
+  assert.equal(M.sessionProblemFromPage({ url: "https://moodle.jct.ac.il/course/view.php?name=login", bodyClasses: "" }), null);
+});
+
+test("isLoginUrl recognises Moodle's login page only", () => {
+  assert.equal(M.isLoginUrl("https://moodle.jct.ac.il/login/index.php"), true);
+  assert.equal(M.isLoginUrl("https://moodle.jct.ac.il/login/"), true);
+  assert.equal(M.isLoginUrl("https://moodle.jct.ac.il/login/logout.php"), false);
+  assert.equal(M.isLoginUrl("https://moodle.jct.ac.il/my/"), false);
+  assert.equal(M.isLoginUrl("not a url"), false);
 });

@@ -132,7 +132,9 @@ def use_settings():
 def test_startup_logs_the_check_and_health_shows_it(monkeypatch, caplog, use_settings):
     use_settings(settings())
     monkeypatch.setattr(main, "get_settings", lambda: settings())
-    monkeypatch.setattr(db_health, "check_database", lambda s, client=None: db_health.DatabaseStatus("unreachable", "boom"))
+    monkeypatch.setattr(
+        db_health, "check_database", lambda s, client=None: db_health.DatabaseStatus("unreachable", "boom")
+    )
 
     with caplog.at_level(logging.ERROR, logger="task-api"), TestClient(main.app) as client:  # runs startup
         body = client.get("/health").json()
