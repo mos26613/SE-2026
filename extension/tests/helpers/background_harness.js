@@ -8,7 +8,10 @@ const { pathToFileURL } = require("node:url");
 
 const EXTENSION_DIR = path.join(__dirname, "..", "..");
 // background.js and every file it imports.
-const BACKGROUND_FILES = ["background.js", "session.js", "sync_scheduler.js", "messages.js"];
+const BACKGROUND_FILES = ["background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js"];
+// A token shaped like a Supabase login token (a JWT): api.js refuses to send anything else (US 2.4.4).
+// Built from parts so the secret scanner (Gitleaks) does not take it for a real token.
+const TEST_JWT = ["header", "payload", "signature"].join(".");
 
 // A fake chrome.storage.local. Every call yields to the event loop first, like the real one,
 // so requests from two tabs really do interleave. `writes` records every set() call.
@@ -34,11 +37,11 @@ function fakeStorage(initial = {}) {
 
 // Loads a fresh copy of background.js. Each call is one service worker start: pass the same
 // `storage` to two calls to play Chrome stopping the worker and starting it again.
-//   fetchImpl  what the backend answers (default: 200 { synced: 1 })
+//   fetchImpl  what the backend answers (default: 200 { synced: 1 }); gets (url, init)
 //   tabs       { forceScrape } what the Moodle tab answers to FORCE_SCRAPE
 //   cookies    what chrome.cookies.getAll returns (default: one valid MoodleSession cookie)
 // Returns the captured listeners, so tests can fire Chrome events themselves.
-async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jwtToken: "jwt" }), cookies } = {}) {
+async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jwtToken: TEST_JWT }), cookies } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "taskhub-bg-"));
   for (const f of BACKGROUND_FILES) {
     fs.copyFileSync(path.join(EXTENSION_DIR, f), path.join(dir, f));
@@ -91,8 +94,8 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   const previous = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   globalThis.chrome = chrome;
   globalThis.fetch = async (url, init) => {
-    fetches.push({ url, body: JSON.parse(init.body) });
-    return fetchImpl ? fetchImpl() : { ok: true, status: 200, json: async () => ({ synced: 1 }) };
+    fetches.push({ url, body: JSON.parse(init.body), headers: init.headers, init });
+    return fetchImpl ? fetchImpl(url, init) : { ok: true, status: 200, json: async () => ({ synced: 1 }) };
   };
   delete globalThis.TaskHubScheduler; // load a fresh copy
   await import(pathToFileURL(path.join(dir, "background.js")).href + `?t=${Date.now()}${Math.random()}`);
@@ -118,4 +121,4 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
 // Waits until pending storage calls and listeners have run.
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-module.exports = { fakeStorage, loadBackground, flush, EXTENSION_DIR };
+module.exports = { fakeStorage, loadBackground, flush, EXTENSION_DIR, TEST_JWT };

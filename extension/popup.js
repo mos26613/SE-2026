@@ -3,6 +3,7 @@ const DASHBOARD_URL = "http://localhost:5173";
 // Moodle's login page (US 2.4.2). Same site as MOODLE_URL in background.js and host_permissions.
 const MOODLE_LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
 const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)
+const { looksLikeJwt } = globalThis.TaskHubApi; // from api.js (US 2.4.4)
 
 // What the popup says when the student is not logged in to Moodle (US 2.4.2): the badge text,
 // and the sentence above the login link that explains why syncing stopped.
@@ -58,6 +59,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const moodleLoginLink = document.getElementById("moodleLoginLink");
   const errorAlert = document.getElementById("errorAlert");
   const jwtInput = document.getElementById("jwtInput");
+  const tokenHint = document.getElementById("tokenHint");
   const dateReview = document.getElementById("dateReview");
   const dateReviewText = document.getElementById("dateReviewText");
   const dateReviewList = document.getElementById("dateReviewList");
@@ -115,6 +117,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (data.jwtToken) {
       jwtInput.value = data.jwtToken;
     }
+    showTokenHint(data.jwtToken);
   }
 
   function updateBadgeUI(status) {
@@ -144,6 +147,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       case "AUTH_EXPIRED":
         statusBadge.classList.add("expired");
         statusText.textContent = "התחברות פגה";
+        break;
+      case "NO_TOKEN":
+        // US 2.4.4: no Task Hub login token yet, so nothing was sent to the server.
+        statusBadge.classList.add("expired");
+        statusText.textContent = "לא מחובר/ת ל-Task Hub";
         break;
       case "ERROR":
         statusBadge.classList.add("expired");
@@ -202,8 +210,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     chrome.tabs.create({ url: DASHBOARD_URL });
   });
 
+  // Says at once when the pasted text is not a login token (US 2.4.4); it is saved either way, and the
+  // background worker refuses to send a malformed one.
+  function showTokenHint(token) {
+    tokenHint.textContent = token && !looksLikeJwt(token) ? "זה לא נראה כמו טוקן התחברות (JWT). בדוק/בדקי שהעתקת את כולו." : "";
+  }
+
   jwtInput.addEventListener("change", async (e) => {
-    await chrome.storage.local.set({ jwtToken: e.target.value.trim() });
+    const token = e.target.value.trim();
+    showTokenHint(token);
+    await chrome.storage.local.set({ jwtToken: token });
   });
 
   await refreshUI();

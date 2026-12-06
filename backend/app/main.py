@@ -6,6 +6,7 @@ Flow for every sync:
                                            -> Gemini filter (ai_filter.py)
                                            -> save new and changed tasks to Supabase (db.py)
   React dashboard  --GET /api/tasks------> read from Supabase
+  React dashboard  --GET /api/tasks/search?q=...--> free-text search (search.py, US 4.3.1)
   React dashboard  --PATCH /api/tasks/{moodle_id}--> the student's notes, "I saw the new deadline"
   React dashboard  --POST /api/chat------> study assistant (chat.py -> Gemini)
   React dashboard  --POST /api/appeals/analyze--> grounds for an appeal (appeal.py -> Gemini)
@@ -32,11 +33,13 @@ from .db_retry import RetryingStore, RetryPolicy, describe
 from .logging_config import configure_logging
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .rate_limit import RateLimitMiddleware, limit_per_student
+from .search import MAX_QUERY_CHARS, MAX_RESULTS, search_terms
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
 from .routers import google as google_router
 from .routers import chat as chat_router
 from .summary import DashboardData, TaskSummary, summarize
+from .transport import HttpsOnlyMiddleware, cors_options
 
 
 def _configure_logging() -> None:
@@ -74,10 +77,14 @@ app = FastAPI(
 # carries the CORS headers and the browser or the extension can read it.
 app.add_middleware(RateLimitMiddleware)
 
+# HTTPS only in production (US 2.4.4, see transport.py). Inside CORS too, so the extension and the
+# dashboard can read the 403 "HTTPS is required" answer.
+app.add_middleware(HttpsOnlyMiddleware, settings_provider=get_settings)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=get_settings().cors_origin_list,
-    allow_origin_regex=r"chrome-extension://.*",
+    # The dashboard's origins and only our own extension's ID (US 2.4.4, see transport.cors_options).
+    **cors_options(get_settings()),
     allow_methods=["GET", "POST", "PATCH"],  # PATCH: the student's notes on a task (US 3.3.3)
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=[
@@ -316,6 +323,32 @@ def list_tasks(
     except Exception:
         log.exception("Reading tasks failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+
+
+@app.get("/api/tasks/search", response_model=list[TaskOut], tags=["tasks"])
+def search_tasks(
+    q: str = Query(
+        "", max_length=MAX_QUERY_CHARS,
+        description="Any text: words or parts of words from the title, the description or the course name",
+    ),
+    include_filtered: bool = Query(False, description="Also search items Gemini marked as not relevant"),
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """Called by the dashboard's search box as the student types (US 4.3.1, AB#27).
+
+    Returns up to 50 of the student's tasks that contain every word of `q` (also inside a word),
+    best match first. Only letters and digits are searched for (search.py), so an empty text or
+    only punctuation returns [] without asking the database. The text itself is never logged.
+    """
+    terms = search_terms(q)
+    if not terms:
+        return []
+    try:
+        return store.search_tasks(user.id, terms, include_filtered, MAX_RESULTS)
+    except Exception:
+        log.exception("Searching tasks failed (%d words)", len(terms))
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not search tasks in the database")
 
 
 @app.patch("/api/tasks/{moodle_id}", response_model=TaskOut, tags=["tasks"])

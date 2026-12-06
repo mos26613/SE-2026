@@ -4,11 +4,13 @@ import { fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import ExportMenu from '../components/ExportMenu'
+import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 import { useNow } from '../tasks/countdown'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { groupIntoSections } from '../tasks/sections'
+import { useTaskSearch } from '../tasks/useTaskSearch'
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
 
@@ -26,6 +28,8 @@ function formatSavedAt(savedAt) {
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
  *     student's notes and the "deadline changed" notice (US 3.3.3, AB#418)
  *   study assistant chat, bottom corner (US 5.3.1, AB#43)
+ *   search box above the list (US 4.3.1, AB#27): while it has text, the list shows the matching
+ *     tasks instead of the sections, best match first, with the searched words marked
  *
  * Loading (US 4.1.2, AB#20, docs/performance/dashboard_load.md): one request, GET /api/dashboard,
  * for the list and the counts. The last list this tab saw is shown at once while it loads.
@@ -40,6 +44,7 @@ function initialState(token) {
 export default function DashboardPage({ token }) {
   const navigate = useNavigate()
   const [state, setState] = useState(() => initialState(token))
+  const [query, setQuery] = useState('')
 
   const signOut = useCallback(async () => {
     clearChatHistory() // the conversation belongs to this login session (US 5.3.1)
@@ -72,6 +77,11 @@ export default function DashboardPage({ token }) {
     load()
   }, [load])
 
+  // Free-text search (US 4.3.1): the box sends its text 250 ms after the last key press.
+  const search = useTaskSearch(token, query, signOut)
+  const searching = query.trim() !== ''
+  const { replaceTask } = search
+
   // Notes and "Got it" on the deadline notice (US 3.3.3). The saved task replaces the old one in
   // the list. An expired session signs out like everywhere else; any other error goes back to the
   // card, which shows it.
@@ -79,6 +89,7 @@ export default function DashboardPage({ token }) {
     try {
       const updated = await updateTask(token, moodleId, changes)
       setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? updated : t)) }))
+      replaceTask(updated) // the same task in the search results, if it is there
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -86,7 +97,7 @@ export default function DashboardPage({ token }) {
       }
       throw err
     }
-  }, [token, signOut])
+  }, [token, signOut, replaceTask])
 
   // Whatever is on screen is saved for the next visit, with the time it came from the server
   // (a saved note included).
@@ -157,7 +168,13 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && (
+        {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
+
+        {state.status === 'ready' && state.tasks.length > 0 && searching && (
+          <SearchResults search={search} now={now} saveTask={saveTask} />
+        )}
+
+        {state.status === 'ready' && state.tasks.length > 0 && !searching && (
           <>
             <p className="summary">
               {state.tasks.length} {state.tasks.length === 1 ? 'task' : 'tasks'} from {courseCount}{' '}
@@ -185,5 +202,53 @@ export default function DashboardPage({ token }) {
 
       <ChatPanel token={token} onUnauthorized={signOut} />
     </div>
+  )
+}
+
+/**
+ * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
+ * While a new search runs the previous results stay, with "Searching…" above them.
+ */
+function SearchResults({ search, now, saveTask }) {
+  const { status, query, tasks, error } = search
+  const firstSearch = status === 'searching' && tasks.length === 0
+  return (
+    <section className="search-results" aria-label="Search results">
+      {status === 'searching' && (
+        <p className="status refreshing" role="status" aria-live="polite">Searching…</p>
+      )}
+      {status === 'error' && (
+        <div className="status error" role="alert">
+          <p>{error}</p>
+        </div>
+      )}
+      {status === 'done' && tasks.length === 0 && (
+        <div className="status empty" role="status" aria-live="polite">
+          <h2>No tasks found</h2>
+          <p dir="auto">
+            Nothing matches “{query}”. Try fewer words, or part of a word.
+          </p>
+        </div>
+      )}
+      {!firstSearch && tasks.length > 0 && (
+        <>
+          <p className="summary" role="status" aria-live="polite">
+            {tasks.length} {tasks.length === 1 ? 'task matches' : 'tasks match'} “<span dir="auto">{query}</span>”
+          </p>
+          <ul className="task-list" aria-label="Matching tasks">
+            {tasks.map((task) => (
+              <li key={task.moodle_id}>
+                <TaskCard
+                  task={task}
+                  now={now}
+                  highlight={query}
+                  onSave={(changes) => saveTask(task.moodle_id, changes)}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   )
 }

@@ -1,6 +1,7 @@
 import "./session.js"; // Moodle session cookie detection (US 2.4.1); sets globalThis.TaskHubSession
 import "./sync_scheduler.js"; // throttle + in-progress lock (US 2.2.3); sets globalThis.TaskHubScheduler
 import "./messages.js"; // message types and their validation (US 2.1.4); sets globalThis.TaskHubMessages
+import "./api.js"; // HTTPS, the login token and timeouts for backend calls (US 2.4.4); sets globalThis.TaskHubApi
 
 // Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
 // starts it again for the next event, so:
@@ -9,8 +10,8 @@ import "./messages.js"; // message types and their validation (US 2.1.4); sets g
 //     Moodle login and the sync lock are all in chrome.storage.local (Task 519);
 //   - every handler catches its own errors, so a failed event never kills the worker (Task 520).
 
-// Configuration constants - update API_BASE_URL for production deployment
-const API_BASE_URL = "http://localhost:8000/api";
+// The backend's address is API_BASE_URL in api.js (update it for production deployment).
+const Api = globalThis.TaskHubApi;
 // The Moodle site whose login cookie we watch (same host as host_permissions in manifest.json).
 const MOODLE_URL = "https://moodle.jct.ac.il/";
 const MOODLE_HOST = new URL(MOODLE_URL).hostname;
@@ -45,6 +46,8 @@ const BADGES = {
     title: "Smart Student Task Hub: Moodle Session Expired. Log in again to resume syncing.",
   },
   AUTH_EXPIRED: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: your Task Hub login expired" },
+  // No Task Hub login token yet (US 2.4.4): nothing is sent until the student pastes one.
+  NO_TOKEN: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: not logged in to Task Hub" },
   ERROR: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: the last sync failed" },
 };
 
@@ -313,34 +316,8 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
     const storage = await chrome.storage.local.get(["jwtToken"]);
 
     try {
-      const headers = {
-        "Content-Type": "application/json"
-      };
-      if (storage.jwtToken) {
-        headers["Authorization"] = `Bearer ${storage.jwtToken}`;
-      }
-
-      const response = await fetch(`${API_BASE_URL}/tasks/sync`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          tasks: tasks
-        })
-      });
-
-      if (response.status === 401 || response.status === 403) {
-        // Our own login (the Task Hub token) expired, not the Moodle session: telling the
-        // student to log in to Moodle again would not help.
-        const authError = new Error("Your Task Hub login expired. Paste a new token below.");
-        authError.status = "AUTH_EXPIRED";
-        throw authError;
-      }
-
-      if (!response.ok) {
-        throw new Error(`Server responded with status ${response.status}`);
-      }
-
-      const result = await response.json();
+      // HTTPS, the Authorization header, a 15-second timeout and the error messages (US 2.4.4, api.js).
+      const result = await Api.authorizedFetch("/tasks/sync", { body: { tasks }, token: storage.jwtToken });
       // Saved by Scheduler.finish() below, together with freeing the lock.
       finalState = { syncStatus: "CONNECTED", lastSyncTime: new Date().toISOString() };
       await sessionConfirmed(tabUrl);
@@ -348,8 +325,14 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
 
       return result;
     } catch (error) {
-      console.error("[TaskHub] Sync failed:", error);
+      // Only the code and message: never the request itself, which holds the token.
+      console.error("[TaskHub] Sync failed:", error.code || error.name, error.message);
       finalState = { syncStatus: error.status || "ERROR" };
+      if (finalState.syncStatus === Api.STATUS.NO_TOKEN) {
+        // Nothing was sent (Task 499). Give the 15-minute window back, so the first page after the
+        // student pastes the token syncs right away, as after logging in to Moodle again (US 2.4.2).
+        finalState[LAST_FETCH_KEY] = 0;
+      }
       await showBadge(finalState.syncStatus);
       throw error;
     }

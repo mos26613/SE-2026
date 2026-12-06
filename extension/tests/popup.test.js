@@ -1,5 +1,6 @@
 // Tests for the popup (User Story 2.1.2, AB#471, task 2.1.2.4): how it looks for each sync status
 // and for the last sync time. Logged Out / Session Expired and the login link: US 2.4.2, AB#483.
+// Not logged in to Task Hub and the token check: US 2.4.4, AB#485.
 // Run from the repo root:  node --test extension/tests/   (or `npm test` inside extension/)
 // The real popup.html and popup.js are loaded into jsdom, with a fake `chrome` object, so nothing
 // here needs Chrome.
@@ -12,12 +13,13 @@ const { JSDOM } = require("jsdom");
 const HTML = fs.readFileSync(path.join(__dirname, "..", "popup.html"), "utf8");
 const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "popup.js"), "utf8");
 const MESSAGES = fs.readFileSync(path.join(__dirname, "..", "messages.js"), "utf8");
+const API = fs.readFileSync(path.join(__dirname, "..", "api.js"), "utf8");
 
 // Opens the popup with `stored` as the contents of chrome.storage.local.
 // `syncResponse` is what the background worker answers to Sync Now. `lastError`, when set,
 // plays a message that never reached the background worker (Chrome sets runtime.lastError).
 async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null } = {}) {
-  // popup.html loads messages.js and popup.js with <script> tags; we run them ourselves below instead.
+  // popup.html loads messages.js, api.js and popup.js with <script> tags; we run them ourselves below instead.
   const dom = new JSDOM(HTML.replace(/<script[^>]*src="(messages|popup)\.js"[^>]*><\/script>/g, ""), {
     runScripts: "outside-only",
   });
@@ -47,6 +49,7 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
     tabs: { create: ({ url }) => opened.push(url) },
   };
   window.eval(MESSAGES);
+  window.eval(API);
   window.eval(SCRIPT);
   // jsdom fires DOMContentLoaded itself, just after this point, like Chrome does when the popup opens.
   // Fire it ourselves only if that already happened, so popup.js starts exactly once.
@@ -74,6 +77,7 @@ const STATUSES = [
   ["LOGGED_OUT", "expired", "מנותק מ-Moodle (Logged Out)", true],
   ["SESSION_EXPIRED", "expired", "פג תוקף ההתחברות (Session Expired)", true],
   ["AUTH_EXPIRED", "expired", "התחברות פגה", false],
+  ["NO_TOKEN", "expired", "לא מחובר/ת ל-Task Hub", false], // US 2.4.4
   ["ERROR", "expired", "שגיאת סנכרון", false],
 ];
 
@@ -281,4 +285,30 @@ test("page text is shown as text, and only http(s) links open", async () => {
   assert.equal(box.rows[0].link, null, "not a link");
   assert.match(box.rows[0].text, /<img src=x/);
   assert.equal(p.doc.querySelector("#dateReviewList img"), null);
+});
+
+// US 2.4.4 (AB#485, Task 499): a pasted text that is not a login token is flagged at once.
+const tokenHint = (doc) => doc.getElementById("tokenHint").textContent;
+
+test("pasting something that is not a JWT shows a hint, and a real token clears it", async () => {
+  const p = await openPopup({});
+  const input = p.doc.getElementById("jwtInput");
+  assert.equal(tokenHint(p.doc), "");
+
+  input.value = "  not-a-token ";
+  input.dispatchEvent(new p.window.Event("change"));
+  await settle();
+  assert.match(tokenHint(p.doc), /JWT/);
+  assert.equal(p.storage.jwtToken, "not-a-token", "saved anyway; the background worker will not send it");
+
+  input.value = ["header", "payload", "signature"].join(".");
+  input.dispatchEvent(new p.window.Event("change"));
+  await settle();
+  assert.equal(tokenHint(p.doc), "");
+  assert.equal(p.storage.jwtToken, "header.payload.signature");
+});
+
+test("a malformed token saved earlier is flagged when the popup opens", async () => {
+  const { doc } = await openPopup({ jwtToken: "abc" });
+  assert.match(tokenHint(doc), /JWT/);
 });
