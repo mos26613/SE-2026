@@ -89,7 +89,7 @@ Failures: 52 × 502 (the database could not be reached after 3 attempts), 19 × 
 
 ## Shared HTTPS connections to Supabase (task AB#578)
 
-`backend/app/supabase_http.py` keeps **one `httpx.Client` per worker process** for all requests to Supabase's REST API (keep-alive, HTTP/2, up to 100 connections). A request reuses an open connection instead of a new TLS handshake.
+`backend/app/supabase_http.py` keeps **one `httpx.Client` per worker process** for all requests to Supabase's REST API (HTTP/1.1 keep-alive, up to 100 connections, idle ones closed after 15 s). A request reuses an open connection instead of a new TLS handshake.
 
 | | Shared by all requests of the process | Created per request |
 |---|---|---|
@@ -103,6 +103,22 @@ Tests (`backend/tests/test_supabase_http.py`): two students in parallel threads 
 
 ## Several workers (task AB#579)
 
-The image runs **4 uvicorn workers** (`backend/Dockerfile`, `WEB_CONCURRENCY=4`, change it per host: about one per CPU core). `docker-compose.yml` keeps a single process with `--reload` for local development (the two options cannot be combined). Each worker has its own connection pool, so 4 workers mean up to 4 × 100 HTTPS connections to Supabase, far fewer in practice with HTTP/2.
+The image runs **4 uvicorn workers** (`backend/Dockerfile`, `WEB_CONCURRENCY=4`, change it per host: about one per CPU core). `docker-compose.yml` keeps a single process with `--reload` for local development (the two options cannot be combined). Each worker has its own connection pool, so 4 workers mean up to 4 × 100 HTTPS connections to Supabase.
 
 **Side effect to know:** the rate limiter (US 3.1.4, `rate_limit.py`) and the AI quota counters keep their counts in each process's memory. With 4 workers a client spread over the workers can make up to 4× the per-minute limit. Acceptable for now (the limits are a safety net, not billing); a shared counter (a Supabase table or Redis) would make them exact again.
+
+## Results: 6 Dec 2026, second run (with AB#578 and AB#579, HTTP/2)
+
+Same setup as the first run, from the 1.2.4 branch: shared connection pool (then with HTTP/2) and 4 workers.
+
+| | First run (3 Dec) | Second run (6 Dec) |
+|---|---|---|
+| Requests in 3 minutes | 10,580 | 27,964 |
+| Req/s | 58.8 | 155.5 |
+| Median | 5.9 s | 0.59 s |
+| p95 | 9.8 s | 4.3 s |
+| Failures | 71 (0.67%) | 657 (2.35%) |
+
+Workers and reused connections made the API 2.6× faster and the median 10× shorter, but more requests failed. The backend log shows why: with **HTTP/2** many threads share one connection to Supabase. Under load Supabase's edge closed connections (`ConnectionTerminated`, about 1,100 times), every request multiplexed on that connection failed at once, reused connections the server had already closed gave `Broken pipe` (about 3,500), and h2's state machine raised errors from several threads at once (`RECV_DATA in state CLOSED`, `StreamIDTooLowError`), which are not retryable. Still no `PGRST003`: the database pool held.
+
+**Fix:** the shared pool now uses **HTTP/1.1 keep-alive** (one request per connection at a time, so a closed connection costs one retryable request) and closes idle connections after 15 s, before the server does. The third run checks it.

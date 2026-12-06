@@ -5,7 +5,13 @@ request built a new Supabase client, and with it a new HTTPS connection and TLS 
 students that is hundreds of handshakes a second, and some were cut off (52 × 502).
 
 Now each worker process keeps ONE `httpx.Client` for all its requests to Supabase's REST API. Its
-connections stay open and are reused (keep-alive, HTTP/2), so a request usually skips the handshake.
+connections stay open and are reused (HTTP/1.1 keep-alive), so a request usually skips the handshake.
+
+Why HTTP/1.1 and not HTTP/2: the second load test (6 Dec) ran with HTTP/2, where many threads share one
+connection. Under 500 students Supabase's edge closed connections (GOAWAY), every request multiplexed on
+that connection failed at once, and h2's state machine raised errors from several threads
+("RECV_DATA in state CLOSED", StreamIDTooLow). With HTTP/1.1 each request has a connection to itself;
+a closed connection costs one request, which RetryingStore retries.
 
 What is shared, and what is not:
 - Shared: only the connection pool (this module's client). It has NO default headers: no
@@ -27,22 +33,16 @@ import httpx
 
 from .config import Settings
 
-# Per worker process. With 4 workers that is up to 4 × 100 connections, far below what Supabase's
-# API gateway accepts; in practice HTTP/2 multiplexes many requests over a few connections.
+# Per worker process: up to 100 requests in flight at once (FastAPI's thread pool runs 40 per worker,
+# plus headroom). With 4 workers that is up to 400 connections to Supabase's API gateway.
 MAX_CONNECTIONS = 100
-MAX_KEEPALIVE_CONNECTIONS = 50
-KEEPALIVE_SECONDS = 60
+MAX_KEEPALIVE_CONNECTIONS = 100
+# Close idle connections before the server does: reusing a connection the other side already closed
+# was the "Broken pipe" in the second load test.
+KEEPALIVE_SECONDS = 15
 
 _clients: dict[tuple[float, float], httpx.Client] = {}
 _lock = threading.Lock()
-
-
-def _http2_available() -> bool:
-    try:
-        import h2  # noqa: F401  (comes with postgrest-py's httpx[http2] dependency)
-    except ImportError:
-        return False
-    return True
 
 
 def shared_client(settings: Settings) -> httpx.Client:
@@ -61,7 +61,7 @@ def shared_client(settings: Settings) -> httpx.Client:
                     max_keepalive_connections=MAX_KEEPALIVE_CONNECTIONS,
                     keepalive_expiry=KEEPALIVE_SECONDS,
                 ),
-                http2=_http2_available(),
+                http2=False,  # see the module docstring
                 follow_redirects=True,
             )
             _clients[key] = client
