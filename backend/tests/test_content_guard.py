@@ -66,7 +66,12 @@ def test_a_pdf_is_blocked_because_it_has_a_text_layer():
 
 @pytest.mark.parametrize(
     "data",
-    [b"GIF89a\x01\x00\x01\x00", b"RIFF\x00\x00\x00\x00WEBPVP8 ", b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"hello"],
+    [
+        b"GIF89a\x01\x00\x01\x00",
+        b"RIFF\x00\x00\x00\x00WEBPVP8 ",
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"hello",
+    ],
 )
 def test_non_image_formats_are_blocked(data):
     with pytest.raises(ContentRejected, match="Only flattened page images"):
@@ -148,7 +153,8 @@ def test_png_with_an_unknown_chunk_is_blocked():
 
 
 def test_png_with_plain_colour_chunks_is_accepted():
-    assert content_guard.check_flattened_image(make_png((b"sRGB", b"\x00"), (b"pHYs", b"\x00" * 9))).mime_type == "image/png"
+    png = make_png((b"sRGB", b"\x00"), (b"pHYs", b"\x00" * 9))
+    assert content_guard.check_flattened_image(png).mime_type == "image/png"
 
 
 # --- nothing is stored or logged ------------------------------------------------------------
@@ -177,6 +183,7 @@ def test_images_reach_gemini_only_through_the_content_guard():
     offenders = [
         path.name
         for path in app_dir.rglob("*.py")
-        if path.name != "content_guard.py" and re.search(r"Part\.from_bytes|from_bytes\(", path.read_text(encoding="utf-8"))
+        if path.name != "content_guard.py"
+        and re.search(r"Part\.from_bytes|from_bytes\(", path.read_text(encoding="utf-8"))
     ]
     assert offenders == []
