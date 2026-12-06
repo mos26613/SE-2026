@@ -154,12 +154,29 @@ What is removed so far:
 
 **The mandatory middleware (US 5.2.3, AB#41)** can wrap any AI call the same way `ai_filter.py` does: create an `Anonymizer`, call `anonymize()` on everything sent, `restore()` on what comes back, and refuse the call on `AnonymizationError`.
 
+### Student content: only confirmed, flattened pages (US 5.2.4, AB#567)
+
+What the student uploads (exam pages, graded work) goes through a stricter lock than the scraped Moodle text: `app/content_guard.py`. Before anything is sent through the AI Gateway:
+
+- The request must carry `confirmed: true` (the JSON value, not `"true"` or `1`): the student reviewed exactly what will be sent.
+- Every page must be a flattened PNG, checked by its bytes; the dashboard's flattening step (US 5.2.2) always produces PNG. PDFs are refused because they have a text layer under the picture; JPEG and any other format are refused too (JPEG allows segments after the image where text can hide).
+- Images with metadata are refused: PNG `tEXt` / `zTXt` / `iTXt` / `eXIf` / `tIME` chunks and any unknown chunk.
+- Bytes after the end of the image are refused: a PNG must end right after its first `IEND`.
+- `content_guard.to_gemini_parts()` is the only place that turns image bytes into Gemini parts; a test fails if `Part.from_bytes` appears in any other module, so every future upload endpoint (US 5.2.2 / 5.2.3) has to go through `confirmed_images()`.
+- The content, the file name (never sent to the server) and the marks are never stored or logged. Error messages describe the problem, never the content.
+
+**Limitation of the scraped Moodle text flow:** the task filter (`ai_filter.py`) keeps the automatic ID-number redaction above, but it does **not** hide names or emails. Moodle titles and descriptions rarely contain them, but if one does, it reaches Gemini as is.
+
 ## Connecting to Supabase
 
 1. In the Supabase dashboard open **Settings → API** and copy the **Project URL** and the **anon public** key into the root `.env` (`SUPABASE_URL`, `SUPABASE_KEY`). Never the `service_role` key.
 2. Restart. The first log lines should say `Supabase connection OK`, and `GET /health` should show `"mode": "supabase"` and `"database": "connected"`. If it says `Supabase connection FAILED`, the reason follows: `rejected` means the key or URL is wrong, `unreachable` means no network, an SSL problem (Techloq: set `SSL_CERT_FILE`) or a timeout. Fix `.env` and open `GET /health/db` to check again without restarting (the reason appears in the log).
 
 **Decision:** a missing `SUPABASE_URL` is logged as info, not as a critical error, because it means dev mode on purpose (that is how the tests and a fresh clone run). Everything else that stops the connection (a URL without a key, a refused key, no network) is logged as an error.
+
+### Connection pooling (US 1.2.4)
+
+The API reaches Postgres only through Supabase's REST API (PostgREST and its connection pool), never with a direct connection, so 500 concurrent students share a small fixed pool. Anything that does connect directly must use the pooler in transaction mode (port 6543). Configuration, sizing, failure handling and the 500-user load test (`loadtests/peak_load.py`): `docs/database/connection-pooling.md`.
 
 ### Timeouts and retries (US 3.2.3)
 

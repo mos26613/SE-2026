@@ -155,7 +155,10 @@ function loadContentScript({ moodle, domScraper, sendMessage, url = "https://moo
   };
   window.fetch = async () => ({ ok: true, json: async () => ({}) }); // jsdom has no fetch
   window.TaskHubMoodle = { ...RealMoodle, ...moodle };
-  window.TaskHubDomScraper = domScraper;
+  // A stub with only scrapeDom gets scrapeDomWithDiagnostics too (US 2.3.4), like the real file.
+  window.TaskHubDomScraper = domScraper && domScraper.scrapeDom && !domScraper.scrapeDomWithDiagnostics
+    ? { ...domScraper, scrapeDomWithDiagnostics: (doc, url) => ({ tasks: domScraper.scrapeDom(doc, url), diagnostics: { status: "OK" } }) }
+    : domScraper;
   window.eval(fs.readFileSync(path.join(EXTENSION_DIR, "messages.js"), "utf8"));
   window.eval(fs.readFileSync(path.join(EXTENSION_DIR, "content.js"), "utf8"));
   const ask = (message) =>
@@ -271,7 +274,65 @@ test("content.js: other Moodle errors still fall back to reading the page", asyn
   const page = loadContentScript({ moodle: failingMoodle, domScraper: { scrapeDom: () => [{ moodle_id: "dom-1" }] } });
   t.after(page.close);
   quiet(page);
-  assert.deepEqual(await page.ask({ type: M.MSG.FORCE_SCRAPE }), { tasks: [{ moodle_id: "dom-1" }], source: "dom" });
+  // With what reading the page found (US 2.3.4).
+  assert.deepEqual(await page.ask({ type: M.MSG.FORCE_SCRAPE }), {
+    tasks: [{ moodle_id: "dom-1" }],
+    source: "dom",
+    scrapeDiagnostics: { status: "OK" },
+  });
+});
+
+// --- Selector diagnostics (User Story 2.3.4, AB#481) ---
+
+test("SCRAPED_DATA: scrapeDiagnostics is optional and checked when present", () => {
+  const base = { type: M.MSG.SCRAPED_DATA, payload: [], token: "t" };
+  assert.equal(M.validate(base), null);
+  assert.equal(M.validate({ ...base, scrapeDiagnostics: { status: "NO_MATCH", matched: {}, missing: ["eventItem"], nodesScanned: 0 } }), null);
+  for (const status of M.SCRAPE_STATUSES) assert.equal(M.validate({ ...base, scrapeDiagnostics: { status } }), null, status);
+  assert.match(M.validate({ ...base, scrapeDiagnostics: "NO_MATCH" }), /must be an object/);
+  assert.match(M.validate({ ...base, scrapeDiagnostics: { status: "BROKEN" } }), /status must be one of/);
+  assert.match(M.validate({ ...base, scrapeDiagnostics: { status: "OK", missing: [1] } }), /missing must be a list/);
+  assert.match(M.validate({ ...base, scrapeDiagnostics: { status: "OK", matched: [] } }), /matched must be an object/);
+  assert.match(M.validate({ ...base, scrapeDiagnostics: { status: "OK", elapsedMs: -1 } }), /elapsedMs/);
+  // A bad sessionProblem is still reported first.
+  assert.match(M.validate({ ...base, sessionProblem: {}, scrapeDiagnostics: { status: "OK" } }), /sessionProblem/);
+});
+
+test("content.js: the page-load sync sends what reading the page found", async (t) => {
+  const sent = [];
+  const diagnostics = { status: "NO_MATCH", matched: {}, missing: ["eventItem"], nodesScanned: 0 };
+  const page = loadContentScript({
+    moodle: failingMoodle,
+    domScraper: { scrapeDomWithDiagnostics: () => ({ tasks: [], diagnostics }) },
+    sendMessage: async (message) => {
+      sent.push(message);
+      return message.type === M.MSG.SYNC_SLOT_REQUEST ? { granted: true, token: "slot-1" } : { success: true };
+    },
+  });
+  t.after(page.close);
+  quiet(page);
+  await page.runPageLoadSync();
+  const scraped = sent.find((m) => m.type === M.MSG.SCRAPED_DATA);
+  assert.deepEqual(scraped.scrapeDiagnostics, diagnostics);
+  assert.equal(scraped.token, "slot-1");
+  assert.equal(M.validate(scraped), null);
+});
+
+test("content.js: the calendar service working sends no scrapeDiagnostics", async (t) => {
+  const sent = [];
+  const page = loadContentScript({
+    moodle: { findSesskey: () => "key", fetchEventsFromMoodle: async () => [{ moodle_id: "1" }] },
+    domScraper: { scrapeDomWithDiagnostics: () => { throw new Error("should not read the page"); } },
+    sendMessage: async (message) => {
+      sent.push(message);
+      return message.type === M.MSG.SYNC_SLOT_REQUEST ? { granted: true, token: "slot-2" } : { success: true };
+    },
+  });
+  t.after(page.close);
+  quiet(page);
+  await page.runPageLoadSync();
+  const scraped = sent.find((m) => m.type === M.MSG.SCRAPED_DATA);
+  assert.equal("scrapeDiagnostics" in scraped, false);
 });
 
 test("content.js: the page-load sync sends the session problem with its slot token", async (t) => {

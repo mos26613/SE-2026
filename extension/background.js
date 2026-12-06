@@ -15,7 +15,7 @@ const API_BASE_URL = "http://localhost:8000/api";
 const MOODLE_URL = "https://moodle.jct.ac.il/";
 const MOODLE_HOST = new URL(MOODLE_URL).hostname;
 const Session = globalThis.TaskHubSession;
-const { MSG, validate, checkSessionProblem } = globalThis.TaskHubMessages;
+const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThis.TaskHubMessages;
 const LAST_FETCH_KEY = globalThis.TaskHubScheduler.KEYS.LAST_FETCH;
 
 // The two sync statuses for "not logged in to Moodle" (US 2.4.2, AB#483). Syncing is paused in
@@ -139,6 +139,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === MSG.SCRAPED_DATA) {
+    recordScrapeDiagnostics(message.scrapeDiagnostics, sender.tab?.url);
     handleScrapedData(message.payload, sender.tab?.url, message.isManual, message.token, message.sessionProblem)
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
@@ -399,6 +400,9 @@ async function triggerManualSync() {
           const problem = response.sessionProblem !== undefined && !checkSessionProblem(response.sessionProblem)
             ? response.sessionProblem
             : null;
+          if (response.scrapeDiagnostics !== undefined && !checkScrapeDiagnostics(response.scrapeDiagnostics)) {
+            recordScrapeDiagnostics(response.scrapeDiagnostics, activeTab.url);
+          }
           try {
             const syncRes = await handleScrapedData(response.tasks, activeTab.url, true, slot.token, problem);
             resolve(syncRes);
@@ -412,6 +416,31 @@ async function triggerManualSync() {
       }
     );
   });
+}
+
+// What reading the page found (US 2.3.4, AB#481): kept as lastScrapeDiagnostics, for debugging
+// a Moodle theme or version whose markup we don't know yet. When every selector strategy failed,
+// the page was cut short or the scan failed, it is also logged as a warning. Never throws.
+const SCRAPE_PROBLEMS = new Set(["NO_MATCH", "TRUNCATED", "ERROR"]);
+
+function recordScrapeDiagnostics(diagnostics, tabUrl) {
+  if (!diagnostics) return;
+  try {
+    let page = null;
+    try {
+      page = tabUrl ? new URL(tabUrl).pathname : null; // the path only: the query string can hold ids
+    } catch {
+      page = null;
+    }
+    const entry = { ...diagnostics, page, at: new Date().toISOString() };
+    if (SCRAPE_PROBLEMS.has(diagnostics.status)) {
+      console.warn("[TaskHub] Could not read the Moodle page with any known selector:", entry);
+    }
+    const saved = chrome.storage.local.set({ lastScrapeDiagnostics: entry });
+    if (saved && saved.catch) saved.catch(() => {});
+  } catch (error) {
+    console.error("[TaskHub] Could not record the scrape diagnostics:", error);
+  }
 }
 
 async function updateStatus(status) {
