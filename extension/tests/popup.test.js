@@ -211,3 +211,74 @@ test("Open Dashboard opens the dashboard in a new tab", async () => {
   p.doc.getElementById("openDashboardBtn").click();
   assert.deepEqual(p.opened, ["http://localhost:5173"]);
 });
+
+// --- Due dates to check on Moodle (US 2.3.3, AB#480) -------------------------------------------
+
+const reviewItem = (over = {}) => ({
+  moodleId: "1", url: "https://moodle.jct.ac.il/mod/assign/view.php?id=1", title: "תרגיל 1",
+  raw: "12 June, 11:59 PM", status: "AMBIGUOUS", reasons: ["MISSING_YEAR"], iso: "2027-06-12T20:59:00.000Z", ...over,
+});
+
+function reviewBox(doc) {
+  const box = doc.getElementById("dateReview");
+  return {
+    shown: box.style.display === "block",
+    heading: doc.getElementById("dateReviewText").textContent,
+    rows: [...doc.querySelectorAll("#dateReviewList li")].map((li) => ({
+      link: li.querySelector("a")?.textContent ?? null,
+      text: li.textContent,
+      why: li.querySelector(".why")?.textContent ?? null,
+    })),
+  };
+}
+
+test("no dates to check: no notice", async () => {
+  for (const stored of [{}, { dateReview: { items: [] } }]) {
+    const p = await openPopup(stored);
+    assert.equal(reviewBox(p.doc).shown, false);
+  }
+});
+
+test("dates to check: the count, a link to each on Moodle, and why", async () => {
+  const p = await openPopup({
+    dateReview: {
+      items: [
+        reviewItem(),
+        reviewItem({ moodleId: "2", title: "דוח 2", reasons: ["MISSING_TIME"] }),
+        reviewItem({ moodleId: "3", title: "בוחן", status: "UNPARSEABLE", reasons: ["NO_DATE"], iso: null }),
+      ],
+    },
+  });
+  const box = reviewBox(p.doc);
+  assert.equal(box.shown, true);
+  assert.equal(box.heading, "3 מועדי הגשה דורשים בדיקה ב-Moodle");
+  assert.deepEqual(box.rows.map((r) => [r.link, r.why]), [
+    ["תרגיל 1", "השנה לא הופיעה בתאריך"],
+    ["דוח 2", "השעה לא הופיעה (נקבע 23:59)"],
+    ["בוחן", "לא הצלחנו לקרוא את התאריך, והמטלה לא סונכרנה"],
+  ]);
+
+  p.doc.querySelector("#dateReviewList a").click();
+  assert.deepEqual(p.opened, ["https://moodle.jct.ac.il/mod/assign/view.php?id=1"]);
+});
+
+test("one date to check, and at most five rows", async () => {
+  const one = await openPopup({ dateReview: { items: [reviewItem()] } });
+  assert.equal(reviewBox(one.doc).heading, "מועד הגשה אחד דורש בדיקה ב-Moodle");
+
+  const many = await openPopup({ dateReview: { items: Array.from({ length: 8 }, (_, i) => reviewItem({ moodleId: String(i) })) } });
+  const box = reviewBox(many.doc);
+  assert.equal(box.heading, "8 מועדי הגשה דורשים בדיקה ב-Moodle");
+  assert.equal(box.rows.length, 6);
+  assert.equal(box.rows[5].text, "ועוד 3");
+});
+
+test("page text is shown as text, and only http(s) links open", async () => {
+  const p = await openPopup({
+    dateReview: { items: [reviewItem({ title: "<img src=x onerror=alert(1)>", url: "javascript:alert(1)" })] },
+  });
+  const box = reviewBox(p.doc);
+  assert.equal(box.rows[0].link, null, "not a link");
+  assert.match(box.rows[0].text, /<img src=x/);
+  assert.equal(p.doc.querySelector("#dateReviewList img"), null);
+});
