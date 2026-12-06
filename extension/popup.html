@@ -96,6 +96,21 @@
       border-top: 1px dashed #cbd5e1;
       padding-top: 10px;
     }
+    /* Due dates to check on Moodle (US 2.3.3) */
+    .review {
+      display: none;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+    .review ul { margin: 6px 0 0; padding-inline-start: 18px; }
+    .review li { margin-bottom: 4px; }
+    .review a { color: #78350f; font-weight: 600; }
+    .review .why { display: block; color: #a16207; font-size: 11px; }
     input {
       width: 100%;
       box-sizing: border-box;
@@ -124,6 +139,12 @@
   </div>
 
   <div id="errorAlert" class="alert"></div>
+
+  <!-- Due dates read with a guess, or not read at all (US 2.3.3): filled by popup.js. -->
+  <div id="dateReview" class="review" role="status">
+    <strong id="dateReviewText"></strong>
+    <ul id="dateReviewList"></ul>
+  </div>
 
   <div class="card">
     <div><strong>סטטוס סנכרון מול השרת</strong></div>

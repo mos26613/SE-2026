@@ -18,11 +18,10 @@
   // the activity-dates block (next to "נפתח:" / "Opened:", the opening date, which is ignored);
   // older pages and quizzes use the others.
   const DUE_LABELS = ["מסתיים", "מועד הגשה", "נסגר ב", "Due:", "Due date", "Closes", "Closed:"];
-  const DUE_LABEL_PREFIX = /^(?:מסתיים|מועד הגשה|נסגר ב|Due date|Due|Closes|Closed)[:\s-]*/i;
-  // 12-hour clock: Moodle in Hebrew still writes AM/PM after the time ("11:59 PM").
-  const TIME = /(\d{1,2}):(\d{2})(?:\s*(AM|PM|לפנה"צ|אחה"צ))?/i;
 
   const Moodle = root.TaskHubMoodle || (typeof require !== "undefined" ? require("./moodle.js") : null);
+  // Reads the date text in Israel time, and says how sure it is (US 2.3.3, date_parser.js).
+  const DateParser = root.TaskHubDateParser || (typeof require !== "undefined" ? require("./date_parser.js") : null);
   const cleanText = Moodle.cleanText;
   const extractActivityId = Moodle.extractActivityId;
 
@@ -30,6 +29,8 @@
   // goes past either is cut short and reported as truncated, rather than keeping the tab busy.
   const MAX_EVENT_NODES = 500;
   const TIME_BUDGET_MS = 250;
+  // At most this many dates to check are kept from one scan (US 2.3.3).
+  const MAX_DATE_ISSUES = 50;
 
   // The ordered strategies for every key element (Task 546). The first that matches wins.
   // Names say where each one comes from, and show up in the diagnostics.
@@ -148,6 +149,9 @@
   //              TRUNCATED (hit a limit) or ERROR (the scan itself failed)
   //   matched    for each element found, the strategy that found it
   //   missing    the key elements no strategy found
+  //   dateIssues the due dates read with a guess (AMBIGUOUS, sent) or not read at all (UNPARSEABLE,
+  //              not sent), for the popup's "check these on Moodle" list (US 2.3.3). They stay in
+  //              the extension: never logged, never sent to the server.
   function newDiagnostics(doc, now) {
     const bodyClass = String(doc.body?.className || "");
     return {
@@ -160,8 +164,25 @@
       elapsedMs: 0,
       theme: (bodyClass.match(/\btheme-([\w-]+)/) || [])[1] || null,
       layout: doc.querySelector("[data-region]") ? "moodle4" : "moodle3-or-classic",
+      dateIssues: [],
       startedAt: now(),
     };
+  }
+
+  // Keeps a date that needs the student's eye. OK and EMPTY (no date shown at all) are not kept.
+  function noteDate(diag, parsed, { moodleId, url, title, raw }) {
+    if (parsed.status !== DateParser.STATUS.AMBIGUOUS && parsed.status !== DateParser.STATUS.UNPARSEABLE) return;
+    if (!diag.dateIssues) diag.dateIssues = [];
+    if (diag.dateIssues.length >= MAX_DATE_ISSUES) return;
+    diag.dateIssues.push({
+      moodleId: moodleId || null,
+      url: url || null,
+      title: String(title || "").slice(0, 120),
+      raw: String(raw || "").slice(0, 80),
+      status: parsed.status,
+      reasons: parsed.reasons,
+      iso: parsed.iso,
+    });
   }
 
   function record(diag, target, strategy) {
@@ -169,9 +190,11 @@
   }
 
   // The tasks on the page and what the scan found (US 2.3.4). Never throws for a broken page or
-  // node: a failure is in diagnostics.status. `options` is for tests: now(), maxNodes, timeBudgetMs.
+  // node: a failure is in diagnostics.status. `options` is for tests: now(), maxNodes, timeBudgetMs,
+  // and today (ms): the wall-clock time that "Tomorrow" and dates without a year are read against.
   function scrapeDomWithDiagnostics(doc, pageUrl, options = {}) {
     const now = options.now || defaultNow;
+    const dates = dateOptions(options);
     const limits = {
       maxNodes: options.maxNodes ?? MAX_EVENT_NODES,
       timeBudgetMs: options.timeBudgetMs ?? TIME_BUDGET_MS,
@@ -181,9 +204,9 @@
     const isActivityPage = String(pageUrl || "").includes("/mod/");
 
     try {
-      extracted.push(...scrapeTimelineAndUpcoming(doc, { diag, now, limits }));
+      extracted.push(...scrapeTimelineAndUpcoming(doc, { diag, now, limits, dates }));
       if (isActivityPage) {
-        const singleTask = scrapeSingleActivityPage(doc, pageUrl, { diag });
+        const singleTask = scrapeSingleActivityPage(doc, pageUrl, { diag, dates });
         if (singleTask) extracted.push(singleTask);
       }
     } catch (e) {
@@ -218,7 +241,7 @@
 
   function summary(diag) {
     const { matched, missing, nodesScanned, nodeErrors, elapsedMs, theme, layout } = diag;
-    return { matched, missing, nodesScanned, nodeErrors, elapsedMs, theme, layout };
+    return { matched, missing, nodesScanned, nodeErrors, elapsedMs, theme, layout, dateIssues: (diag.dateIssues || []).length };
   }
 
   // Only the path: the query string can hold ids.
@@ -229,6 +252,10 @@
     } catch {
       return null;
     }
+  }
+
+  function dateOptions(options = {}) {
+    return options.today === undefined ? {} : { now: options.today };
   }
 
   function defaultNow() {
@@ -242,7 +269,7 @@
   }
 
   // Dashboard Timeline and Upcoming Events blocks (US 2.3.2)
-  function scrapeTimelineAndUpcoming(doc, { diag = newDiagnostics(doc, defaultNow), now = defaultNow, limits } = {}) {
+  function scrapeTimelineAndUpcoming(doc, { diag = newDiagnostics(doc, defaultNow), now = defaultNow, limits, dates = {} } = {}) {
     const results = [];
     const { maxNodes = MAX_EVENT_NODES, timeBudgetMs = TIME_BUDGET_MS } = limits || {};
     const started = now();
@@ -272,8 +299,11 @@
         const rawTitle = Moodle.cleanEventTitle(title.element.textContent);
         if (!rawTitle) continue; // Moodle renders empty placeholder items before the real list
         const courseName = course.element ? cleanText(course.element.textContent) : extractCourseFromBreadcrumbs(doc, diag);
-        const dueDate = parseMoodleDateToISO(date.element ? cleanText(date.element.textContent) : "");
-        if (!dueDate) continue;
+        const rawDate = date.element ? cleanText(date.element.textContent) : "";
+        const parsed = DateParser.parseMoodleDate(rawDate, dates);
+        noteDate(diag, parsed, { moodleId, url: moodleUrl, title: rawTitle, raw: rawDate });
+        const dueDate = parsed.iso;
+        if (!dueDate) continue; // no date, or one we can't read: not sent (kept in dateIssues)
 
         results.push({
           moodle_id: moodleId,
@@ -294,7 +324,7 @@
   }
 
   // A single assignment or quiz page (US 2.3.1)
-  function scrapeSingleActivityPage(doc, pageUrl, { diag = newDiagnostics(doc, defaultNow) } = {}) {
+  function scrapeSingleActivityPage(doc, pageUrl, { diag = newDiagnostics(doc, defaultNow), dates = {} } = {}) {
     try {
       const moodleUrl = String(pageUrl).split("#")[0];
       const moodleId = extractActivityId(moodleUrl);
@@ -304,23 +334,29 @@
       record(diag, "activityTitle", title.strategy);
       if (!title.element) return null;
 
-      let dueDate = null;
+      let due = null; // { parsed, raw } of the due row that was read
+      let unreadable = null; // the first due row we could not read
       const rows = queryAll(doc, "activityDueRows");
       for (const row of rows.elements) {
         try {
           const text = cleanText(row.textContent);
           if (DUE_LABELS.some((label) => text.includes(label))) {
-            const parsed = parseMoodleDateToISO(text);
-            if (parsed) {
-              dueDate = parsed;
+            const parsed = DateParser.parseMoodleDate(text, dates);
+            if (parsed.iso) {
+              due = { parsed, raw: text };
               record(diag, "activityDueRows", rows.strategies.find((name) => matchesStrategy(row, "activityDueRows", name)) || rows.strategies[0]);
+            } else if (!unreadable && parsed.status === DateParser.STATUS.UNPARSEABLE) {
+              unreadable = { parsed, raw: text };
             }
           }
         } catch (e) {
           diag.nodeErrors++;
         }
       }
-      if (!dueDate) return null;
+      const seen = due || unreadable;
+      if (seen) noteDate(diag, seen.parsed, { moodleId, url: moodleUrl, title: cleanText(title.element.textContent), raw: seen.raw });
+      if (!due) return null;
+      const dueDate = due.parsed.iso;
 
       const description = queryFirst(doc, "activityDescription");
       record(diag, "activityDescription", description.strategy);
@@ -351,56 +387,11 @@
     }
   }
 
-  // "11:59 PM" -> [23, 59]; "12:00 AM" -> [0, 0]; "18:00" -> [18, 0]. null if no time.
-  function readTime(str) {
-    const match = String(str).match(TIME);
-    if (!match) return null;
-    let hour = Number(match[1]);
-    const minute = Number(match[2]);
-    const half = (match[3] || "").toUpperCase();
-    if (half === "PM" || half === 'אחה"צ') hour = hour === 12 ? 12 : hour + 12;
-    if (half === "AM" || half === 'לפנה"צ') hour = hour === 12 ? 0 : hour;
-    return [hour, minute];
-  }
-
-  // Hebrew and English Moodle date strings -> ISO 8601 UTC (US 2.3.3).
-  // Dates without a time zone are read in the browser's local time (Israel for our students).
-  function parseMoodleDateToISO(rawStr) {
-    if (!rawStr) return null;
-
-    // DD/MM/YYYY or DD.MM.YYYY with HH:MM (optionally AM/PM)
-    const numericMatch = rawStr.match(/(\d{1,2})[./](\d{1,2})[./](\d{2,4})(.*)$/);
-    const numericTime = numericMatch && readTime(numericMatch[4]);
-    if (numericMatch && numericTime) {
-      let [, day, month, year] = numericMatch;
-      if (year.length === 2) year = "20" + year;
-      const dateObj = new Date(Number(year), Number(month) - 1, Number(day), ...numericTime);
-      if (!isNaN(dateObj.getTime())) return dateObj.toISOString();
-    }
-
-    // Hebrew month names
-    const hebrewMonths = {
-      "ינואר": 0, "פברואר": 1, "מרץ": 2, "מרס": 2, "אפריל": 3,
-      "מאי": 4, "יוני": 5, "יולי": 6, "אוגוסט": 7,
-      "ספטמבר": 8, "אוקטובר": 9, "נובמבר": 10, "דצמבר": 11,
-    };
-    const hebMatch = rawStr.match(/(\d{1,2})\s+ב?([א-ת]+)\s+(\d{4})(.*)$/);
-    const hebTime = hebMatch && readTime(hebMatch[4]);
-    if (hebMatch && hebTime) {
-      const [, day, monthWord, year] = hebMatch;
-      const monthIdx = hebrewMonths[monthWord];
-      if (monthIdx !== undefined) {
-        const dateObj = new Date(Number(year), monthIdx, Number(day), ...hebTime);
-        if (!isNaN(dateObj.getTime())) return dateObj.toISOString();
-      }
-    }
-
-    // English dates that Date() understands
-    const cleanedEng = rawStr.replace(DUE_LABEL_PREFIX, "").trim();
-    const fallbackDate = new Date(cleanedEng);
-    if (!isNaN(fallbackDate.getTime())) return fallbackDate.toISOString();
-
-    return null;
+  // A Moodle date string -> ISO 8601 UTC, or null (US 2.3.3). Read in Israel time by date_parser.js,
+  // whatever the browser's time zone. A date read with a guess still gives its best guess here;
+  // use DateParser.parseMoodleDate for the status.
+  function parseMoodleDateToISO(rawStr, options) {
+    return DateParser.parseMoodleDate(rawStr, options).iso;
   }
 
   function extractCourseFromBreadcrumbs(doc, diag) {
@@ -434,7 +425,7 @@
   }
 
   const api = {
-    SELECTORS, MAX_EVENT_NODES, TIME_BUDGET_MS,
+    SELECTORS, MAX_EVENT_NODES, TIME_BUDGET_MS, MAX_DATE_ISSUES,
     scrapeDom, scrapeDomWithDiagnostics, scrapeTimelineAndUpcoming, scrapeSingleActivityPage,
     parseMoodleDateToISO, queryFirst, queryAll,
   };

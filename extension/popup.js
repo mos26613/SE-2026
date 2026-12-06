@@ -18,6 +18,36 @@ const SESSION_TEXT = {
   },
 };
 
+// Why a due date needs checking (US 2.3.3): the reasons date_parser.js gives.
+const DATE_REASON_TEXT = {
+  MISSING_YEAR: "השנה לא הופיעה בתאריך",
+  MISSING_TIME: "השעה לא הופיעה (נקבע 23:59)",
+  MONTH_DAY_ORDER: "לא ברור מה היום ומה החודש",
+  DST_GAP: "השעה נופלת במעבר לשעון קיץ",
+  DST_OVERLAP: "השעה נופלת במעבר לשעון חורף",
+};
+const UNREADABLE_TEXT = "לא הצלחנו לקרוא את התאריך, והמטלה לא סונכרנה";
+const MAX_REVIEW_SHOWN = 5;
+
+// "מועד הגשה אחד דורש בדיקה ב-Moodle" / "3 מועדי הגשה דורשים בדיקה ב-Moodle"
+function dateReviewHeading(count) {
+  return count === 1 ? "מועד הגשה אחד דורש בדיקה ב-Moodle" : `${count} מועדי הגשה דורשים בדיקה ב-Moodle`;
+}
+
+function dateReviewWhy(item) {
+  if (item.status === "UNPARSEABLE") return UNREADABLE_TEXT;
+  return (item.reasons || []).map((r) => DATE_REASON_TEXT[r]).filter(Boolean).join("; ") || "התאריך נקרא בניחוש";
+}
+
+// Only Moodle pages open from the list: http(s) links, nothing else.
+function isWebLink(url) {
+  try {
+    return ["https:", "http:"].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   const statusBadge = document.getElementById("statusBadge");
   const statusText = document.getElementById("statusText");
@@ -30,11 +60,54 @@ document.addEventListener("DOMContentLoaded", async () => {
   const errorAlert = document.getElementById("errorAlert");
   const jwtInput = document.getElementById("jwtInput");
   const tokenHint = document.getElementById("tokenHint");
+  const dateReview = document.getElementById("dateReview");
+  const dateReviewText = document.getElementById("dateReviewText");
+  const dateReviewList = document.getElementById("dateReviewList");
+
+  // The due dates to check (US 2.3.3, saved by background.js as dateReview). Page text, so it is
+  // only ever set as textContent.
+  function showDateReview(review) {
+    const items = review && Array.isArray(review.items) ? review.items : [];
+    dateReviewList.replaceChildren();
+    if (items.length === 0) {
+      dateReview.style.display = "none";
+      return;
+    }
+    dateReviewText.textContent = dateReviewHeading(items.length);
+    for (const item of items.slice(0, MAX_REVIEW_SHOWN)) {
+      const li = document.createElement("li");
+      const name = item.title || item.raw || "מטלה";
+      if (isWebLink(item.url)) {
+        const link = document.createElement("a");
+        link.href = item.url;
+        link.textContent = name;
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          chrome.tabs.create({ url: item.url });
+        });
+        li.append(link);
+      } else {
+        li.append(document.createTextNode(name));
+      }
+      const why = document.createElement("span");
+      why.className = "why";
+      why.textContent = dateReviewWhy(item);
+      li.append(why);
+      dateReviewList.append(li);
+    }
+    if (items.length > MAX_REVIEW_SHOWN) {
+      const more = document.createElement("li");
+      more.textContent = `ועוד ${items.length - MAX_REVIEW_SHOWN}`;
+      dateReviewList.append(more);
+    }
+    dateReview.style.display = "block";
+  }
 
   // Load persisted sync state from chrome.storage.local
   async function refreshUI() {
-    const data = await chrome.storage.local.get(["syncStatus", "lastSyncTime", "jwtToken"]);
+    const data = await chrome.storage.local.get(["syncStatus", "lastSyncTime", "jwtToken", "dateReview"]);
     updateBadgeUI(data.syncStatus || "NOT_SYNCED");
+    showDateReview(data.dateReview);
 
     if (data.lastSyncTime) {
       const date = new Date(data.lastSyncTime);

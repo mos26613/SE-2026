@@ -13,8 +13,9 @@ function page(name, url) {
   return { doc: new JSDOM(html, { url }).window.document, url };
 }
 
-// Dates without a time zone are read in local time, like in the student's browser.
-const local = (y, m, d, h, min) => new Date(y, m - 1, d, h, min).toISOString();
+// Dates on Moodle pages are Israel time, whatever the machine's time zone (US 2.3.3). Israel wall
+// clock -> UTC: `offset` is 2 in winter and 3 in summer (27 March - 25 October 2026).
+const israel = (y, m, d, h, min, offset = 2) => new Date(Date.UTC(y, m - 1, d, h - offset, min)).toISOString();
 
 test("Timeline block: real items become tasks, placeholders and dateless items are skipped", () => {
   const { doc, url } = page("dashboard_timeline.html", "https://moodle.example.ac.il/my/");
@@ -27,13 +28,13 @@ test("Timeline block: real items become tasks, placeholders and dateless items a
     course_name: "קומפיילרים ומתרגמים",
     moodle_course_id: 78317,
     description: "",
-    due_date: local(2026, 11, 30, 23, 59),
+    due_date: israel(2026, 11, 30, 23, 59),
     moodle_url: "https://moodle.example.ac.il/mod/assign/view.php?id=971083",
   });
   assert.equal(tasks[1].moodle_id, "555");
   assert.equal(tasks[1].title, "Quiz 2");
   assert.equal(tasks[1].moodle_course_id, 78222);
-  assert.equal(tasks[1].due_date, local(2026, 12, 6, 9, 30));
+  assert.equal(tasks[1].due_date, israel(2026, 12, 6, 9, 30));
 });
 
 test("Upcoming events block in Hebrew: month name, course from the breadcrumbs", () => {
@@ -44,7 +45,7 @@ test("Upcoming events block in Hebrew: month name, course from the breadcrumbs",
   assert.equal(task.title, "דוח מעבדה 3");
   assert.equal(task.course_name, "מעבדה במבנה המחשב");
   assert.equal(task.moodle_course_id, 75107);
-  assert.equal(task.due_date, local(2026, 12, 7, 23, 59));
+  assert.equal(task.due_date, israel(2026, 12, 7, 23, 59));
 });
 
 test("Single assignment page: title, due date, course and description", () => {
@@ -58,7 +59,7 @@ test("Single assignment page: title, due date, course and description", () => {
       course_name: "קומפיילרים ומתרגמים",
       moodle_course_id: 78317,
       description: "יש להגיש קובץ PDF אחד.",
-      due_date: local(2026, 12, 13, 18, 0),
+      due_date: israel(2026, 12, 13, 18, 0),
       moodle_url: "https://moodle.example.ac.il/mod/assign/view.php?id=971099",
     },
   ]);
@@ -78,9 +79,9 @@ test("The same activity on the page twice is returned once", () => {
 });
 
 test("parseMoodleDateToISO reads numeric, Hebrew and English dates, and rejects junk", () => {
-  assert.equal(S.parseMoodleDateToISO("30/11/2026 23:59"), local(2026, 11, 30, 23, 59));
-  assert.equal(S.parseMoodleDateToISO("6.12.26, 09:30"), local(2026, 12, 6, 9, 30));
-  assert.equal(S.parseMoodleDateToISO("מועד הגשה: יום ראשון, 13 בדצמבר 2026, 18:00"), local(2026, 12, 13, 18, 0));
+  assert.equal(S.parseMoodleDateToISO("30/11/2026 23:59"), israel(2026, 11, 30, 23, 59));
+  assert.equal(S.parseMoodleDateToISO("6.12.26, 09:30"), israel(2026, 12, 6, 9, 30));
+  assert.equal(S.parseMoodleDateToISO("מועד הגשה: יום ראשון, 13 בדצמבר 2026, 18:00"), israel(2026, 12, 13, 18, 0));
   assert.equal(S.parseMoodleDateToISO("Due date: 2026-12-01T23:59:00+02:00"), "2026-12-01T21:59:00.000Z");
   assert.equal(S.parseMoodleDateToISO("לא נקבע"), null);
   assert.equal(S.parseMoodleDateToISO(""), null);
@@ -96,15 +97,15 @@ test("Real JCT assignment page: due date labelled מסתיים with a 12-hour ti
   assert.equal(task.course_name, "151131.5787 - קומפיילרים ומתרגמים");
   assert.equal(task.moodle_course_id, 78317);
   // The due date (מסתיים), not the opening date (נפתח) or the last-modified time
-  assert.equal(task.due_date, local(2026, 11, 18, 23, 59));
+  assert.equal(task.due_date, israel(2026, 11, 18, 23, 59));
 });
 
 test("12-hour times: PM adds 12 hours, 12 AM is midnight, 12 PM is noon", () => {
-  assert.equal(S.parseMoodleDateToISO("מסתיים: יום רביעי, 18 נובמבר 2026, 11:59 PM"), local(2026, 11, 18, 23, 59));
-  assert.equal(S.parseMoodleDateToISO("נפתח: יום שבת, 24 אוקטובר 2026, 12:00 AM"), local(2026, 10, 24, 0, 0));
-  assert.equal(S.parseMoodleDateToISO("18 בנובמבר 2026, 12:30 PM"), local(2026, 11, 18, 12, 30));
-  assert.equal(S.parseMoodleDateToISO("18/11/2026, 11:59 PM"), local(2026, 11, 18, 23, 59));
-  assert.equal(S.parseMoodleDateToISO("Due: Wednesday, 18 November 2026, 11:59 PM"), local(2026, 11, 18, 23, 59));
+  assert.equal(S.parseMoodleDateToISO("מסתיים: יום רביעי, 18 נובמבר 2026, 11:59 PM"), israel(2026, 11, 18, 23, 59));
+  assert.equal(S.parseMoodleDateToISO("נפתח: יום שבת, 24 אוקטובר 2026, 12:00 AM"), israel(2026, 10, 24, 0, 0, 3));
+  assert.equal(S.parseMoodleDateToISO("18 בנובמבר 2026, 12:30 PM"), israel(2026, 11, 18, 12, 30));
+  assert.equal(S.parseMoodleDateToISO("18/11/2026, 11:59 PM"), israel(2026, 11, 18, 23, 59));
+  assert.equal(S.parseMoodleDateToISO("Due: Wednesday, 18 November 2026, 11:59 PM"), israel(2026, 11, 18, 23, 59));
 });
 
 test("English Moodle page: Due: next to Opened:", () => {
@@ -116,5 +117,5 @@ test("English Moodle page: Due: next to Opened:", () => {
     </div></body></html>`;
   const doc = new JSDOM(html, { url: "https://moodle.example.ac.il/mod/assign/view.php?id=42" }).window.document;
   const [task] = S.scrapeDom(doc, "https://moodle.example.ac.il/mod/assign/view.php?id=42");
-  assert.equal(task.due_date, local(2026, 11, 18, 23, 59));
+  assert.equal(task.due_date, israel(2026, 11, 18, 23, 59));
 });

@@ -18,7 +18,9 @@ function page(name, url) {
   return { doc: new JSDOM(html, { url }).window.document, url };
 }
 const html = (body, url = "https://moodle.example.ac.il/my/") => ({ doc: new JSDOM(body, { url }).window.document, url });
-const local = (y, m, d, h, min) => new Date(y, m - 1, d, h, min).toISOString();
+// Dates on Moodle pages are Israel time, whatever the machine's time zone (US 2.3.3). Israel wall
+// clock -> UTC: `offset` is 2 in winter and 3 in summer (27 March - 25 October 2026).
+const israel = (y, m, d, h, min, offset = 2) => new Date(Date.UTC(y, m - 1, d, h - offset, min)).toISOString();
 
 // Collects console.warn calls for one test.
 function captureWarnings(t) {
@@ -107,10 +109,10 @@ test("Moodle 3.x Classic: the old fallback strategies find the tasks", () => {
     course_name: "Operating Systems",
     moodle_course_id: 3001,
     description: "",
-    due_date: local(2026, 12, 14, 23, 59),
+    due_date: israel(2026, 12, 14, 23, 59),
     moodle_url: "https://moodle.example.ac.il/mod/assign/view.php?id=3101",
   });
-  assert.equal(tasks[1].due_date, local(2026, 12, 16, 9, 0));
+  assert.equal(tasks[1].due_date, israel(2026, 12, 16, 9, 0));
   assert.equal(diagnostics.status, "OK");
   assert.equal(diagnostics.theme, "classic");
   assert.equal(diagnostics.layout, "moodle3-or-classic");
@@ -130,7 +132,7 @@ test("Moodle 4.x with a university's own theme: title from a fallback, course fr
   assert.equal(tasks[0].title, "פרויקט סיום - שלב א");
   assert.equal(tasks[0].course_name, "הנדסת תוכנה", "not the 'text-muted' line that comes first in the page");
   assert.equal(tasks[0].moodle_course_id, 4001);
-  assert.equal(tasks[0].due_date, local(2026, 12, 20, 23, 59));
+  assert.equal(tasks[0].due_date, israel(2026, 12, 20, 23, 59));
   assert.equal(tasks[1].course_name, "מבני נתונים");
   assert.equal(diagnostics.theme, "jctcustom");
   assert.equal(diagnostics.layout, "moodle4");
@@ -148,7 +150,7 @@ test("Moodle 3.x assignment page: title from h2, due date from the general table
   const { tasks, diagnostics } = S.scrapeDomWithDiagnostics(doc, url);
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0].title, "Assignment 7");
-  assert.equal(tasks[0].due_date, local(2026, 12, 18, 23, 0));
+  assert.equal(tasks[0].due_date, israel(2026, 12, 18, 23, 0));
   assert.equal(diagnostics.matched.activityTitle, "moodle3-h2");
   assert.equal(diagnostics.matched.activityDueRows, "generaltable-row");
   assert.equal(diagnostics.status, "OK");

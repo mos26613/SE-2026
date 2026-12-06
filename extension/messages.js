@@ -38,9 +38,13 @@
    *
    * @typedef {{ status: "OK"|"EMPTY"|"NO_MATCH"|"TRUNCATED"|"ERROR", matched?: object, missing?: string[],
    *   nodesScanned?: number, nodeErrors?: number, elapsedMs?: number, theme?: string|null,
-   *   layout?: string }} ScrapeDiagnostics
+   *   layout?: string, dateIssues?: DateIssue[] }} ScrapeDiagnostics
    *   What reading the page found (US 2.3.4): which selector strategy matched each element, and
    *   which key elements no strategy found. Sent only when the tasks come from the page itself.
+   * @typedef {{ status: "AMBIGUOUS"|"UNPARSEABLE", reasons: string[], moodleId?: string|null,
+   *   url?: string|null, title?: string, raw?: string, iso?: string|null }} DateIssue
+   *   A due date read with a guess (sent with it) or not read at all (not sent) (US 2.3.3).
+   *   Stays in the extension: the background keeps it as dateReview for the popup.
    * @typedef {{ state: "LOGGED_OUT"|"SESSION_EXPIRED", reason: string }} SessionProblem
    *   Built by moodle.js (sessionProblemFromPage / sessionProblemFromResponse / ...FromErrorCode).
    *
@@ -67,6 +71,20 @@
 
   // What dom_scraper.js found when it read the page (US 2.3.4). See scrapeDomWithDiagnostics there.
   const SCRAPE_STATUSES = ["OK", "EMPTY", "NO_MATCH", "TRUNCATED", "ERROR"];
+  // A due date that needs the student's eye (US 2.3.3, date_parser.js), and how many one scan keeps.
+  const DATE_ISSUE_STATUSES = ["AMBIGUOUS", "UNPARSEABLE"];
+  const MAX_DATE_ISSUES = 50;
+  const isOptionalString = (v) => v === undefined || v === null || isString(v);
+
+  function checkDateIssue(issue) {
+    if (!isObject(issue)) return "must be an object";
+    if (!DATE_ISSUE_STATUSES.includes(issue.status)) return `status must be one of ${DATE_ISSUE_STATUSES.join(", ")}`;
+    if (!Array.isArray(issue.reasons) || !issue.reasons.every(isString)) return "reasons must be a list of strings";
+    for (const key of ["moodleId", "url", "title", "raw", "iso"]) {
+      if (!isOptionalString(issue[key])) return `${key} must be a string`;
+    }
+    return null;
+  }
 
   function checkScrapeDiagnostics(d) {
     if (!isObject(d)) return "scrapeDiagnostics must be an object";
@@ -77,6 +95,14 @@
     }
     for (const key of ["nodesScanned", "nodeErrors", "elapsedMs"]) {
       if (d[key] !== undefined && !(Number.isFinite(d[key]) && d[key] >= 0)) return `scrapeDiagnostics.${key} must be a number >= 0`;
+    }
+    if (d.dateIssues !== undefined) {
+      if (!Array.isArray(d.dateIssues)) return "scrapeDiagnostics.dateIssues must be a list";
+      if (d.dateIssues.length > MAX_DATE_ISSUES) return `scrapeDiagnostics.dateIssues can hold at most ${MAX_DATE_ISSUES} dates`;
+      for (const issue of d.dateIssues) {
+        const problem = checkDateIssue(issue);
+        if (problem) return `every scrapeDiagnostics.dateIssues item: ${problem}`;
+      }
     }
     return null;
   }
@@ -133,7 +159,7 @@
     return text || "Unknown messaging error";
   }
 
-  const api = { MSG, SCRAPE_STATUSES, validate, isKnownType, describeSendError, checkSessionProblem, checkScrapeDiagnostics };
+  const api = { MSG, SCRAPE_STATUSES, DATE_ISSUE_STATUSES, MAX_DATE_ISSUES, validate, isKnownType, describeSendError, checkSessionProblem, checkScrapeDiagnostics };
   root.TaskHubMessages = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
