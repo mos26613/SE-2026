@@ -217,8 +217,9 @@ def test_supabase_store_sets_our_timeouts_and_turns_off_the_builtin_retry():
                  db_connect_timeout_seconds=3),
         "token",
     )
-    postgrest = store._client.postgrest
-    assert postgrest.session.timeout == httpx.Timeout(7, connect=3)  # instead of postgrest's 120 s
+    postgrest = store._client
+    # The timeouts live on the shared connection pool (US 1.2.4) instead of postgrest's 120 s.
+    assert postgrest.session.timeout == httpx.Timeout(7, connect=3)
     assert postgrest.retry_enabled is False
 
 

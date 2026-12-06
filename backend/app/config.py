@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # Supabase allows 30 sign-ins and sign-ups per 5 minutes per IP, and it sees one IP, this server's,
     # for all students. 5 per minute is plenty for a student who mistyped the password a few times.
     login_rate_limit_ip_per_minute: int = 5
+    # How many worker processes serve the API (the Docker image runs 4, US 1.2.4). uvicorn reads the same
+    # WEB_CONCURRENCY variable. The in-memory rate limits are divided by it, see rate_limit.per_worker().
+    web_concurrency: int = Field(1, ge=1, le=64)
     # The chat's quick-question buttons (US 5.3.5): no AI behind them, so only a generous ceiling.
     quick_question_rate_limit_per_minute: int = 30  # per student
 

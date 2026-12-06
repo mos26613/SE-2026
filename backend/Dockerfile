@@ -29,5 +29,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"
 
-# --reload is for local development only; production gets its own build (User Story 1.4.3)
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# Several worker processes (US 1.2.4, task AB#579): one process queued requests under load (median
+# 6 s with 500 students). WEB_CONCURRENCY sets how many; uvicorn reads it. 4 suits a 2-4 core host.
+# docker-compose.yml runs a single process with --reload instead, for local development.
+ENV WEB_CONCURRENCY=4
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY}"]

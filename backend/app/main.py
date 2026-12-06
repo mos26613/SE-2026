@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import ai_filter, export, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
+from . import ai_filter, export, supabase_http, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
@@ -58,6 +58,8 @@ async def lifespan(app: FastAPI):
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
     yield
+    # Close the shared HTTPS connections to Supabase (US 1.2.4, supabase_http.py).
+    supabase_http.close_all()
 
 
 app = FastAPI(
