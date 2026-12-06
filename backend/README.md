@@ -23,11 +23,11 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/main.py` | The endpoints |
 | `app/models.py` | Request/response shapes. Bad data is rejected automatically (422). Dates without a time zone are treated as Israel time |
 | `app/anonymizer.py` | Removes personal data (Israeli ID numbers so far) before anything is sent to Gemini, and puts it back in Gemini's answer. See "Anonymization" below |
-| `app/prompts.py`, `app/prompts/` | Versioned system prompts (US 5.1.4, AB#38): one file per prompt and version, `load(name, version)`, the active versions, `PROMPT_VERSIONS`. See `docs/prompts.md` |
 | `app/ai_gateway.py` | The AI Gateway (US 5.1.1, AB#35): the only module that talks to Gemini. Creates the client from `GEMINI_API_KEY`, retries once when Google is busy, logs each call without its content. Every AI feature calls Gemini through it; `tests/test_ai_gateway.py` fails if another module calls Gemini directly |
 | `app/sync_worker.py` | Runs the AI step of a sync in batches of 25 on a shared pool of 4 worker threads (US 3.3.4, AB#423): faster for big syncs, and one failed batch loses only its own AI fields. See `docs/performance/sync_workers.md` |
 | `app/google_oauth.py`, `app/google_store.py`, `app/routers/google.py` | Connecting a Google account (US 4.4.1, AB#31): the consent URL with PKCE and an encrypted state, the token exchange, the encrypted refresh token and where it is kept. See `docs/security/google-oauth.md` |
 | `app/ai_filter.py` | The Gemini step. Anonymizes the prompt first. Never blocks saving: if Gemini is missing, busy or fails, tasks are saved without AI fields (one automatic retry on 5xx) |
+| `app/prompts.py`, `app/prompts/` | Versioned system prompts (US 5.1.4, AB#38): one file per prompt and version, `load(name, version)`, the active versions, `PROMPT_VERSIONS`. See `docs/prompts.md` |
 | `app/db.py` | Saving and reading. `SupabaseStore` for the real database, `MemoryStore` for dev mode and tests. The only file to change if the table's columns differ |
 | `app/db_retry.py` | Retries database calls that fail for a passing reason (network drop, timeout, Supabase busy), with exponential backoff. See "Timeouts and retries" below |
 | `app/logging_config.py` | The log format (US 3.2.4, AB#402): a UTC timestamp on every line, `LOG_LEVEL` and `LOG_FORMAT` (text or JSON), with the privacy filter of `app/log_privacy.py`. See "Server logs" below |
