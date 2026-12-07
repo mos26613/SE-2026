@@ -1,6 +1,6 @@
 // User Story 4.2.4 (AB#26): urgent and overdue tasks are highlighted.
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskCard from '../components/TaskCard'
 import { urgencyOf } from '../tasks/urgency'
 
@@ -13,6 +13,16 @@ const dueIn = (hours, extra = {}) => ({
   status: 'open',
   due_date: new Date(NOW.getTime() + hours * HOUR).toISOString(),
   ...extra,
+})
+
+// The countdown on the card reads the real clock, not the `now` prop, so the clock is frozen at NOW.
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('urgencyOf: thresholds', () => {
