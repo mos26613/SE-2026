@@ -32,6 +32,8 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `app/logging_config.py` | The log format (US 3.2.4, AB#402): a UTC timestamp on every line, `LOG_LEVEL` and `LOG_FORMAT` (text or JSON), with the privacy filter of `app/log_privacy.py`. See "Server logs" below |
 | `app/auth.py` | Checks the student's Supabase login token |
 | `app/transport.py` | Secure transport (US 2.4.4, AB#485): HTTPS only with HSTS when `ENFORCE_HTTPS` is on, and which Chrome extensions CORS lets in (`EXTENSION_ORIGINS`). See "Secure transport" below |
+| `app/rate_limit.py` | Rate limits: 100 requests per minute per IP address for the whole API (US 1.3.3, AB#236), and lower ones for sync, sign-in and the AI endpoints. See "CORS and rate limiting" below |
+| `app/openapi_docs.py` | Adds the security policies and the 429 / 401 answers to `/docs` (US 1.3.3) |
 | `app/config.py` | Settings from the root `.env` |
 | `app/db_health.py` | Checks on startup that Supabase answers with our URL and key, and logs the result |
 | `tests/test_api.py` | End-to-end API tests with an in-memory store and a fake Gemini |
@@ -41,6 +43,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | `tests/test_db_health.py` | Connection diagnostics: connected, wrong key, wrong URL, no network, SSL error, timeout, dev mode (Supabase faked, no internet needed) |
 | `tests/test_db_retry.py` | Timeouts and retries: which errors are retried, the backoff, and simulated network failures against `SupabaseStore` and the API (no internet needed) |
 | `tests/test_transport.py` | Secure transport: CORS preflight from our extension, another extension and the dashboard, dev mode vs. production, a mistyped extension ID, and HTTPS only with HSTS (plain HTTP refused, `X-Forwarded-Proto`, `Host: localhost` behind a proxy still refused, only the direct Docker health check answered over HTTP) |
+| `tests/test_api_rate_limit.py` | US 1.3.3: the 101st request in a minute gets 429 on the real app, what the limit covers, which CORS origins are accepted, and the OpenAPI documentation |
 | `tests/test_sync_logging.py` | Sync logs: the summary line, the traceback and details of a database failure, no task content or tokens in them, the JSON format and `LOG_LEVEL` |
 
 ## Endpoints
@@ -196,6 +199,16 @@ The worst case for one database call is about 30 seconds (three tries of 10 seco
 - **The token:** every endpoint except `/`, `/health` and sign-in needs `Authorization: Bearer <Supabase access token>` (`app/auth.py`, US 1.1.4).
 - **Not covered by CORS:** Chrome does not apply CORS to an extension's background worker when the API's address is in the extension's `host_permissions`. CORS protects against other websites and extensions; what protects the data is the token.
 
+### CORS and rate limiting (US 1.3.3)
+
+- **Rate limit:** one IP address may send 100 requests per minute (`API_RATE_LIMIT_PER_MINUTE`), to all endpoints together, in a sliding window. Every endpoint is covered, also one that does not exist; only `/health` is not counted, and neither are CORS preflights. The lower limits (sync, sign-in, chat, appeals) come on top.
+- **Over the limit:** `429 {"detail": "Too many requests. Please wait 30 seconds and try again."}` with `Retry-After`. The request reaches neither the login check nor the database. Every counted answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`, and browsers may read them.
+- **Several workers:** each worker allows only its share, so with the image's 4 workers that is 25 per worker and a client may be refused before its 100th request ([docs/database/connection-pooling.md](../docs/database/connection-pooling.md)).
+- **Students on one network** (the campus Wi-Fi) share an IP address, and so the limit. Raise `API_RATE_LIMIT_PER_MINUTE` if that happens.
+- **Behind a proxy:** the app sees the proxy's address unless uvicorn trusts it. Set `FORWARDED_ALLOW_IPS` to the proxy's address, or all clients count as one.
+- **CORS origins:** `CORS_ORIGINS` takes exact addresses only. `*`, `https://*.example.com`, `null` or an address with a path stops the app at startup. Which extensions may call is under "Secure transport" above.
+- **Documentation:** `/docs` describes these policies and shows the 429 and 401 answers on the endpoints.
+
 ### Server logs (US 3.2.4)
 
 The backend logs to stdout only (`docker compose logs backend`). Every line starts with a UTC timestamp, to the millisecond:
@@ -243,4 +256,3 @@ The schema is owned by Epic 1 (project `dsclfcysdrjchhyynggt`). What the backend
 - **Real Supabase test (US 3.1.3, 3.2.1, 3.2.2):** the Supabase code matches Epic 1's schema and is unit-tested with fakes, but hasn't run against the real project yet.
 - **"Recently Modified" badge (Epic 3):** the backend sets `is_modified` (US 3.3.1), but nothing clears it yet. Clearing it after the student first views the task, and showing the red badge, belong to the dashboard.
 - **Large syncs:** all tasks go to Gemini in one request, and Gemini is called again on every re-sync. Fine for tens of tasks; batching the AI call, and not sending unchanged tasks to Gemini, would help once real extension data arrives. (Unchanged tasks are already not rewritten in the database, see `app/change_detection.py`.)
-- **Rate limiting (US 3.1.4)**.

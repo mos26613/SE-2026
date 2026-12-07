@@ -55,7 +55,8 @@ class Settings(BaseSettings):
     jwt_audience: str = "authenticated"  # the `aud` claim of Supabase access tokens
 
     # Which websites may call the API from a browser (the dashboard, the extension).
-    # Comma-separated, e.g. "http://localhost:5173,chrome-extension://abcdefg"
+    # Comma-separated exact origins, e.g. "http://localhost:5173,https://hub.example.com". "*" and other
+    # wildcards, "null" and addresses with a path are refused at startup (US 1.3.3, see transport.py).
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     # The Chrome extension IDs that may call the API (US 2.4.4, see transport.py). Comma-separated,
     # either the bare ID or "chrome-extension://<id>". Empty in dev mode = any extension (Load unpacked
@@ -76,6 +77,8 @@ class Settings(BaseSettings):
     # Safety limit on how many tasks one sync request may send.
     max_tasks_per_sync: int = 200
 
+    # Requests per minute from one IP address, to the whole API together (US 1.3.3, see rate_limit.py).
+    api_rate_limit_per_minute: int = Field(100, ge=1)
     # Rate limiting of the sync endpoint (US 3.1.4, see rate_limit.py). The extension syncs at most once
     # every 15 minutes by itself, so 10 per minute leaves room for the "sync now" button and retries.
     rate_limit_enabled: bool = True
@@ -129,13 +132,26 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        from .transport import trusted_origin
+
+        return [trusted_origin(o) for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def extension_origin_list(self) -> list[str]:
         from .transport import extension_origin
 
         return [extension_origin(o) for o in self.extension_origins.split(",") if o.strip()]
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _check_cors_origins(cls, value: str) -> str:
+        # "*" would open the API to every website, and an address with a path would never match.
+        from .transport import trusted_origin
+
+        for item in value.split(","):
+            if item.strip():
+                trusted_origin(item)
+        return value
 
     @field_validator("extension_origins")
     @classmethod

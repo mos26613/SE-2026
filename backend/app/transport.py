@@ -46,6 +46,25 @@ def extension_origin(value: str) -> str:
     return EXTENSION_SCHEME + ext_id
 
 
+# scheme://host or scheme://host:port, nothing after it. No "*", so no wildcards.
+_WEB_ORIGIN = re.compile(r"https?://([a-z0-9]([a-z0-9.-]*[a-z0-9])?|\[[0-9a-f:]+\])(:[0-9]{1,5})?")
+
+
+def trusted_origin(value: str) -> str:
+    """One entry of CORS_ORIGINS, as a browser sends it in the Origin header (US 1.3.3, AB#237).
+
+    A web origin (`https://hub.example.com`, `http://localhost:5173`) or a Chrome extension. Raises
+    ValueError for anything that would trust more than one exact origin ("*", "https://*.example.com",
+    "null") or never match one (an address with a path).
+    """
+    origin = value.strip().rstrip("/").lower()
+    if origin.startswith(EXTENSION_SCHEME):
+        return extension_origin(origin)
+    if not _WEB_ORIGIN.fullmatch(origin):
+        raise ValueError(f"not an exact origin: {value!r} (expected e.g. https://hub.example.com, no wildcard or path)")
+    return origin
+
+
 def cors_options(settings: Settings) -> dict:
     """The origins part of the CORS setup: the dashboard's origins and the allowed extensions."""
     extensions = settings.extension_origin_list
