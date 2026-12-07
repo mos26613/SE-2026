@@ -248,9 +248,9 @@ class FlakyStore(MemoryStore):
         self._maybe_fail()
         return super().upsert(user_id, rows)
 
-    def list_tasks(self, user_id, include_filtered):
+    def list_tasks(self, user_id, include_filtered, **date_range):
         self._maybe_fail()
-        return super().list_tasks(user_id, include_filtered)
+        return super().list_tasks(user_id, include_filtered, **date_range)
 
 
 @pytest.fixture
