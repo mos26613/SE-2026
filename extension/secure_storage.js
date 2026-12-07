@@ -12,6 +12,7 @@
 //
 // A value that cannot be decrypted (the key was deleted with the browser data, or the value was
 // changed) is removed and read as "no secret": the student pastes the token again, as on a new install.
+// A key store that cannot be read right now is different: that is an error, and nothing is removed.
 //
 // Only extension pages and the service worker load this file (popup.html, background.js), never the
 // content scripts on Moodle pages (Task 496). No chrome.* calls here: storage, the key store and
@@ -146,10 +147,13 @@
       if (!sealed || sealed.v !== FORMAT_VERSION || typeof sealed.iv !== "string" || typeof sealed.data !== "string") {
         return null;
       }
+      // Outside the try: a key store that fails for a moment (IndexedDB locked, the worker waking up)
+      // says nothing about the value, so the error is thrown and the stored secret is kept.
+      const key = await getKey();
       try {
         const plain = await crypto.decrypt(
           { name: "AES-GCM", iv: fromBase64(sealed.iv), additionalData: encoder.encode(name) },
-          await getKey(),
+          key,
           fromBase64(sealed.data)
         );
         return decoder.decode(plain);
@@ -174,6 +178,7 @@
     }
 
     // The secret as text, or null when there is none or it cannot be decrypted.
+    // Throws when the key store fails: the secret stays, and the next call tries again.
     async function getSecret(name) {
       const stored = await storage.get([PREFIX + name, name]);
       const sealed = stored[PREFIX + name];

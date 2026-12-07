@@ -113,6 +113,21 @@ test("a lost key (browser data cleared) reads as no token, so the student pastes
   assert.equal(await fresh.hasSecret("jwtToken"), false);
 });
 
+test("a key store that fails once does not delete the token: the error is thrown, and the next read works", async () => {
+  const { storage, keyStore, secrets, make } = setup();
+  await secrets.setSecret("jwtToken", TOKEN);
+  const before = structuredClone(storage.data);
+  const get = keyStore.get;
+  keyStore.get = async () => {
+    keyStore.get = get; // only the first read fails
+    throw new Error("IndexedDB is locked");
+  };
+  const woken = make(); // a worker that just started: the key is not in its memory yet
+  await assert.rejects(woken.getSecret("jwtToken"), /IndexedDB is locked/);
+  assert.deepEqual(storage.data, before, "the encrypted token is still there");
+  assert.equal(await woken.getSecret("jwtToken"), TOKEN);
+});
+
 test("a malformed stored value reads as no token", async () => {
   for (const bad of [{ v: 99, iv: "AAAA", data: "AAAA" }, { v: 1 }, "plain", 42]) {
     const { secrets } = setup({ [SEALED]: bad });

@@ -147,6 +147,32 @@ test("a token that can no longer be decrypted counts as no token: nothing is sen
   assert.ok(!(storageKey("jwtToken") in bg.storage.data), "the unreadable value is removed");
 });
 
+test("a key store that fails for a moment ends the sync in ERROR, keeps the token, and the next sync works", async (t) => {
+  const storage = await storageWithSavedToken();
+  const get = storage.keyStore.get;
+  storage.keyStore.get = async () => {
+    throw new Error("IndexedDB is locked");
+  };
+  const bg = await loadBackground({ storage });
+  t.after(bg.restore);
+  const original = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = original; });
+
+  const failed = await pageLoadSync(bg);
+  await flush();
+  assert.match(failed.error, /IndexedDB is locked/);
+  assert.equal(bg.fetches.length, 0);
+  assert.equal(bg.storage.data.syncStatus, "ERROR");
+  assert.ok(storageKey("jwtToken") in bg.storage.data, "the encrypted token is kept");
+
+  storage.keyStore.get = get;
+  bg.storage.data.lastMoodleFetch = 0; // the 15 minutes between syncs have passed
+  const answer = await pageLoadSync(bg);
+  assert.equal(answer.success, true);
+  assert.equal(bg.fetches[0].headers.Authorization, `Bearer ${JWT}`);
+});
+
 test("nothing logged during syncs, failures and rejected messages contains the token or a session secret", async (t) => {
   const logged = [];
   const original = { error: console.error, log: console.log, info: console.info, warn: console.warn };

@@ -160,6 +160,7 @@ The backend side (HTTPS with HSTS in production, CORS only for our extension's I
 - Every write uses a new random IV, and the secret's name is bound to the ciphertext (AES-GCM additional data), so a value copied under another name does not decrypt.
 - The worker decrypts the token only right before the request to the backend, and does not keep it.
 - A value that cannot be decrypted (browser data cleared, or the value was changed) is deleted and counts as no token: status `NO_TOKEN`, and the student pastes the token again.
+- If the key itself cannot be read for a moment (IndexedDB error), nothing is deleted: that sync ends in `ERROR` and the next one tries again.
 - A plain-text `jwtToken` saved by an older version is encrypted, and the plain copy deleted, when the extension updates or Chrome starts (or the first time it is read).
 - The popup never puts the saved token back in the field. It says "טוקן שמור (מוצפן)" instead, and still warns when the saved token is not a JWT. An empty field leaves the saved token as it is.
 
