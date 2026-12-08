@@ -62,6 +62,7 @@ RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/chat"): "ai_rate_limit_per_minute",
     ("POST", "/api/appeals/analyze"): "ai_rate_limit_per_minute",
     ("POST", "/api/appeals/letter"): "ai_rate_limit_per_minute",
+    ("POST", "/api/appeals/letter/stream"): "ai_rate_limit_per_minute",
     ("POST", "/api/appeals/analyze-with-pages"): "ai_rate_limit_per_minute",  # US 5.4.5 (AB#585)
     ("POST", "/api/tasks/calendar"): "calendar_export_rate_limit_per_minute",  # US 3.4.1 (AB#429)
 }

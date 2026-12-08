@@ -27,7 +27,7 @@ import random
 import threading
 import time
 from collections import Counter
-from typing import Any
+from typing import Any, Iterator
 
 from . import ai_quota
 from .config import Settings
@@ -172,29 +172,101 @@ def generate(
             response = call()
             break
         except Exception as e:
-            kind = error_kind(e)
-            delay = retry_delay * 2 ** (attempt - 1) * (1 + random.uniform(0, 0.25)) if retry_delay else 0.0
-            elapsed = time.perf_counter() - started
-            # Another attempt only if it can still finish within the request's time budget.
-            fits = elapsed + delay + settings.gemini_timeout_seconds <= settings.gemini_total_seconds
-            if kind in RETRIED_KINDS and attempt < settings.gemini_max_attempts and fits:
-                log.info("Gemini %s for %s (attempt %d), retrying in %.1fs", kind, purpose, attempt, delay)
-                time.sleep(delay)
-                continue
-            _count_error(kind)
-            log.warning(
-                "AI gateway: %s call to %s failed: kind=%s attempts=%d after %.0f ms: %s",
-                purpose, settings.gemini_model, kind, attempt, elapsed * 1000, str(e)[:200],
-            )
-            try:
-                e.ai_error_kind = kind
-            except AttributeError:  # an exception type that doesn't take new attributes
-                pass
-            raise
+            delay = _retry_delay_or_none(e, attempt, started, settings, retry_delay, purpose)
+            if delay is None:
+                _fail(e, attempt, started, settings, purpose)
+                raise
+            time.sleep(delay)
     # Token tracking for the daily quota (US 5.1.2): added to the meter of the request in progress, if any.
     ai_quota.record_call(response, settings.gemini_model)
+    _log_done(started, attempt, settings, purpose)
+    return response
+
+
+def generate_stream(
+    gemini: Any,
+    settings: Settings,
+    contents: Any,
+    config: Any,
+    *,
+    purpose: str,
+    retry_delay: float = DEFAULT_RETRY_DELAY_SECONDS,
+) -> Iterator[Any]:
+    """Like generate(), but yields the response chunks while Gemini writes them (US 5.4.3, AB#49).
+
+    The same retry rules apply until the first chunk arrives. After that the student is already
+    reading the answer, so an error is raised to the caller (with `ai_error_kind`), never retried.
+    The tokens of the whole answer (on its last chunk) go to the request's meter, as in generate().
+    """
+    started = time.perf_counter()
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            chunks = iter(gemini.models.generate_content_stream(
+                model=settings.gemini_model, contents=contents, config=config
+            ))
+            first = next(chunks, None)
+            break
+        except Exception as e:
+            delay = _retry_delay_or_none(e, attempt, started, settings, retry_delay, purpose)
+            if delay is None:
+                _fail(e, attempt, started, settings, purpose)
+                raise
+            time.sleep(delay)
+    # Each chunk's usage_metadata counts the whole answer so far, so the last one that has it is the
+    # total. It is recorded however the stream ends: a student who closes the page half way still
+    # used those tokens (the request itself then counts as failed, as for any other failure).
+    counted = first if getattr(first, "usage_metadata", None) else None
+    try:
+        if first is not None:
+            yield first
+        for chunk in chunks:
+            if getattr(chunk, "usage_metadata", None):
+                counted = chunk
+            yield chunk
+    except GeneratorExit:  # the caller stopped reading: not a failure
+        raise
+    except Exception as e:
+        _fail(e, attempt, started, settings, purpose)
+        raise
+    finally:
+        if counted is not None:
+            ai_quota.record_call(counted, settings.gemini_model)
+    _log_done(started, attempt, settings, purpose)
+
+
+def _retry_delay_or_none(
+    error: Exception, attempt: int, started: float, settings: Settings, retry_delay: float, purpose: str
+) -> float | None:
+    """How long to wait before the next attempt, or None when there is none (US 5.1.3)."""
+    kind = error_kind(error)
+    delay = retry_delay * 2 ** (attempt - 1) * (1 + random.uniform(0, 0.25)) if retry_delay else 0.0
+    elapsed = time.perf_counter() - started
+    # Another attempt only if it can still finish within the request's time budget.
+    fits = elapsed + delay + settings.gemini_timeout_seconds <= settings.gemini_total_seconds
+    if kind in RETRIED_KINDS and attempt < settings.gemini_max_attempts and fits:
+        log.info("Gemini %s for %s (attempt %d), retrying in %.1fs", kind, purpose, attempt, delay)
+        return delay
+    return None
+
+
+def _fail(error: Exception, attempt: int, started: float, settings: Settings, purpose: str) -> None:
+    """Count, log and mark a failed call; the caller re-raises the error."""
+    kind = error_kind(error)
+    _count_error(kind)
+    log.warning(
+        "AI gateway: %s call to %s failed: kind=%s attempts=%d after %.0f ms: %s",
+        purpose, settings.gemini_model, kind, attempt, (time.perf_counter() - started) * 1000, str(error)[:200],
+    )
+    try:
+        error.ai_error_kind = kind
+    except AttributeError:  # an exception type that doesn't take new attributes
+        pass
+
+
+def _log_done(started: float, attempt: int, settings: Settings, purpose: str) -> None:
     log.info(
         "AI gateway: %s call to %s took %.0f ms (%d attempt%s)", purpose, settings.gemini_model,
         (time.perf_counter() - started) * 1000, attempt, "" if attempt == 1 else "s",
     )
-    return response
