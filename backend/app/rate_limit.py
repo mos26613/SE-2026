@@ -52,12 +52,14 @@ RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/appeals/analyze"): "ai_rate_limit_per_minute",
     ("POST", "/api/appeals/letter"): "ai_rate_limit_per_minute",
     ("POST", "/api/appeals/analyze-with-pages"): "ai_rate_limit_per_minute",  # US 5.4.5 (AB#585)
+    ("POST", "/api/tasks/calendar"): "calendar_export_rate_limit_per_minute",  # US 3.4.1 (AB#429)
 }
 
 # (HTTP method, path) -> name of the Settings field holding the per-IP limit per minute, for endpoints
 # called before there is a logged-in student. Only the per-IP counter in the middleware applies to them.
 IP_ONLY_RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/auth/login"): "login_rate_limit_ip_per_minute",
+    ("POST", "/api/auth/signup"): "signup_rate_limit_ip_per_minute",  # US 1.1.5 (AB#580)
 }
 
 

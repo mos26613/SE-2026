@@ -41,6 +41,7 @@ Other states replace the list (AB#110):
 ```
 App (routes, session)
 ├── /login → LoginPage            placeholder until US 1.1.2 (AB#188)
+├── /signup → SignupPage         US 1.1.5: create account, then "Confirm your email"
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
              ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
