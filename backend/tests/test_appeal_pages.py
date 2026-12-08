@@ -133,3 +133,19 @@ def test_gemini_failure_is_a_friendly_503(client, fake):
     fake(RuntimeError("400 API key not valid"))
     r = post(client)
     assert r.status_code == 503 and "API key" not in r.json()["detail"]
+
+
+def test_all_pages_together_have_a_size_limit(client, fake, monkeypatch):
+    """Review of PR #88: a total limit, so 20 large pages can't fill the server's memory or pass Gemini's limit."""
+    gemini = fake("unused")
+    monkeypatch.setattr(appeal, "MAX_TOTAL_PAGE_BASE64_CHARS", len(b64(PAGE)) * 2)
+    assert post(client, pages=[b64(PAGE)] * 2).status_code == 200  # exactly at the limit
+
+    r = post(client, pages=[b64(PAGE)] * 3)
+    assert r.status_code == 422
+    assert r.json()["detail"] == appeal.TOO_MUCH_MESSAGE
+    assert len(gemini.calls) == 1  # only the first request reached Gemini
+
+
+def test_the_total_limit_is_well_under_geminis_inline_limit():
+    assert appeal.MAX_TOTAL_PAGE_BASE64_CHARS < 100 * 1024 * 1024

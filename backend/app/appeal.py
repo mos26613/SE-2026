@@ -39,6 +39,14 @@ PAGES_RULES = "\n\n" + prompts.load("appeal-pages").text
 
 # A flattened page is at most content_guard.MAX_IMAGE_BYTES; base64 makes it 4/3 as long.
 MAX_PAGE_BASE64_CHARS = (content_guard.MAX_IMAGE_BYTES + 2) // 3 * 4
+# All the pages of one request together (review of PR #88): 20 pages of 10 MB would be 270 MB of base64
+# in memory, and Gemini takes at most 100 MB of inline data per request
+# (https://ai.google.dev/gemini-api/docs/file-input-methods). A flattened exam page is usually 0.5-2 MB.
+MAX_TOTAL_PAGE_BYTES = 40 * 1024 * 1024
+MAX_TOTAL_PAGE_BASE64_CHARS = (MAX_TOTAL_PAGE_BYTES + 2) // 3 * 4
+TOO_MUCH_MESSAGE = (
+    f"All the pages together may be up to {MAX_TOTAL_PAGE_BYTES // (1024 * 1024)} MB. Attach fewer pages."
+)
 
 # How long to wait before the gateway's one retry when Google is busy (tests set it to 0).
 RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
@@ -165,6 +173,9 @@ def analyze_with_pages(req: AppealWithPagesRequest, settings: Settings) -> str:
     Raises content_guard.ContentRejected before any AI call when the pages may not be sent: no
     confirmation, not a flattened PNG, metadata, data after the image, too many or too large.
     """
+    content_guard.require_confirmation(req.confirmed)
+    if sum(len(page) for page in req.pages) > MAX_TOTAL_PAGE_BASE64_CHARS:
+        raise content_guard.ContentRejected(TOO_MUCH_MESSAGE)
     images = content_guard.confirmed_images(_decode_pages(req.pages), req.confirmed)
     count = len(images)
     intro = f"The student attached {count} exam {'page' if count == 1 else 'pages'}, in order:"

@@ -22,7 +22,7 @@ vi.mock('../redaction/flatten', async (importOriginal) => ({
 }))
 
 import AppealPage from '../pages/AppealPage'
-import { analyzeAppealWithPages, blobToBase64, NOT_CONFIRMED_MESSAGE } from '../api'
+import { analyzeAppealWithPages, blobToBase64, MAX_TOTAL_PAGE_BYTES, NOT_CONFIRMED_MESSAGE, TOO_MANY_PAGE_BYTES_MESSAGE } from '../api'
 
 const original = (n) => ({ url: `blob:orig-${n}`, width: 800, height: 1000 })
 const flat = (n) => ({ name: `page-0${n}.png`, type: 'image/png', blob: new Blob([`png-${n}`]), url: `blob:flat-${n}`, width: 800, height: 1000 })
@@ -165,6 +165,14 @@ describe('analyzeAppealWithPages', () => {
     const fn = vi.fn()
     vi.stubGlobal('fetch', fn)
     await expect(analyzeAppealWithPages('tok', { confirmed: false }, [flat(1)])).rejects.toThrow(NOT_CONFIRMED_MESSAGE)
+    expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('refuses pages over the total size limit before uploading anything', async () => {
+    const fn = vi.fn()
+    vi.stubGlobal('fetch', fn)
+    const big = { blob: { size: MAX_TOTAL_PAGE_BYTES / 2 + 1 } }
+    await expect(analyzeAppealWithPages('tok', { confirmed: true }, [big, big])).rejects.toThrow(TOO_MANY_PAGE_BYTES_MESSAGE)
     expect(fn).not.toHaveBeenCalled()
   })
 
