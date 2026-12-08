@@ -30,6 +30,9 @@ test("well-formed messages pass", () => {
     { type: M.MSG.SCRAPED_DATA, payload: [{ moodle_id: "1" }], isManual: true, token: null },
     { type: M.MSG.CHECK_SESSION, domain: "https://moodle.jct.ac.il/" },
     { type: M.MSG.AUTH_STATE_CHANGED, state: { state: "ACTIVE", active: true } },
+    { type: M.MSG.SIGN_IN, email: "a@b.co", password: "x" },
+    { type: M.MSG.SIGN_OUT },
+    { type: M.MSG.GET_SIGN_IN_STATE },
   ];
   for (const message of ok) assert.equal(M.validate(message), null, JSON.stringify(message));
 });
@@ -51,6 +54,8 @@ test("malformed messages are rejected with a reason", () => {
     [{ type: M.MSG.CHECK_SESSION }, /domain/],
     [{ type: M.MSG.CHECK_SESSION, domain: "" }, /domain/],
     [{ type: M.MSG.AUTH_STATE_CHANGED, state: "ACTIVE" }, /state/],
+    [{ type: M.MSG.SIGN_IN, password: "x" }, /email/],
+    [{ type: M.MSG.SIGN_IN, email: "a@b.co", password: "" }, /password/],
   ];
   for (const [message, reason] of bad) assert.match(M.validate(message), reason, JSON.stringify(message));
 });

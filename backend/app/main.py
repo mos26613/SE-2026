@@ -35,12 +35,14 @@ from .db_retry import RetryingStore, RetryPolicy, describe
 from .google_store import GoogleConnectionStore
 from .logging_config import configure_logging
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
+from .openapi_docs import document_security
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .search import MAX_QUERY_CHARS, MAX_RESULTS, search_terms
 from .routers import auth as auth_router
 from .routers import appeals as appeals_router
 from .routers import google as google_router
 from .routers import chat as chat_router
+from .routers import semester as semester_router
 from .summary import DashboardData, TaskSummary, summarize
 from .transport import HttpsOnlyMiddleware, cors_options
 
@@ -75,8 +77,9 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# The per-IP ceiling on the sync endpoint (US 3.1.4, see rate_limit.py); the per-student quota is the
-# dependency limit_per_student on the endpoint. Added before CORS, so CORS wraps it: a 429 answer still
+# The per-IP limits (see rate_limit.py): 100 requests per minute to the whole API (US 1.3.3), and lower
+# ones for the sync endpoint (US 3.1.4) and sign-in. The per-student quota is the dependency
+# limit_per_student on the endpoint. Added before CORS, so CORS wraps it: a 429 answer still
 # carries the CORS headers and the browser or the extension can read it.
 app.add_middleware(RateLimitMiddleware)
 
@@ -108,6 +111,10 @@ app.include_router(auth_router.router)
 app.include_router(chat_router.router)
 app.include_router(appeals_router.router)
 app.include_router(google_router.router)
+app.include_router(semester_router.router)
+
+# The security policies and the 429 / 401 answers in /docs (US 1.3.3, see openapi_docs.py).
+document_security(app, get_settings())
 
 # One shared in-memory store for dev mode.
 _memory_store = MemoryStore()

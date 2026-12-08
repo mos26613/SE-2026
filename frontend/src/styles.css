@@ -255,3 +255,12 @@ button:disabled { opacity: 0.6; cursor: default; }
 @media (prefers-color-scheme: dark) {
   .task-card mark { background: #854d0e; }
 }
+
+/* Semester dates (US 4.3.4) */
+.semester-settings { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
+.semester-settings p { margin: 0; }
+.semester-settings form { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: wrap; }
+.semester-settings label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
+.semester-settings .form-error { flex-basis: 100%; margin: 0; color: #c62828; }
+.calendar-day.outside-semester { opacity: 0.35; background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0, 0, 0, 0.04) 6px 12px); }
+.calendar-nav button:disabled { opacity: 0.4; cursor: not-allowed; }

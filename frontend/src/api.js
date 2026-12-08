@@ -301,24 +301,27 @@ async function postAppeal(path, accessToken, appeal, fallback) {
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(appeal),
   })
-  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
-  if (!response.ok) {
-    // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student,
-    // and so does a 422 for refused pages (content_guard, US 5.4.5). A 422 from field validation has
-    // a list as its detail, so the fallback is shown instead.
-    let detail = ''
-    if (response.status === 503 || response.status === 429 || response.status === 422) {
-      try {
-        detail = (await response.json()).detail
-      } catch {
-        // no JSON body
-      }
-    }
-    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
-      retryable: response.status === 503,
-    })
-  }
+  if (!response.ok) throw await appealError(response, fallback)
   return response.json()
+}
+
+/** The ApiError for a failed answer of an appeal endpoint. */
+async function appealError(response, fallback) {
+  if (response.status === 401) return new ApiError(401, 'Your session has expired. Please sign in again.')
+  // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student,
+  // and so does a 422 for refused pages (content_guard, US 5.4.5). A 422 from field validation has
+  // a list as its detail, so the fallback is shown instead.
+  let detail = ''
+  if (response.status === 503 || response.status === 429 || response.status === 422) {
+    try {
+      detail = (await response.json()).detail
+    } catch {
+      // no JSON body
+    }
+  }
+  return new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
+    retryable: response.status === 503,
+  })
 }
 
 /**
@@ -367,8 +370,79 @@ export async function blobToBase64(blob) {
  * plus the analysis. Returns { letter, blanks }: the letter has fixed blanks for the student's name,
  * ID, the lecturer's name and the date, which are filled in the browser and never sent.
  */
-export async function writeAppealLetter(accessToken, appeal) {
-  return postAppeal('letter', accessToken, appeal, 'The letter could not be written. Please try again.')
+const LETTER_FAILED_MESSAGE = 'The letter could not be written. Please try again.'
+
+/**
+ * POST /api/appeals/letter/stream (US 5.4.3, AB#49): the same letter, shown while it is written.
+ * `onPartial(text)` gets the letter so far (in its final frame) every time more arrives; the promise
+ * resolves with the finished { letter, blanks }, checked by the server exactly like POST /letter.
+ * The whole request, reading included, gives up after `timeoutMs`.
+ */
+export async function writeAppealLetter(accessToken, appeal, { onPartial = () => {}, timeoutMs = AI_TIMEOUT_MS } = {}) {
+  if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const lost = () =>
+    new ApiError(0, controller.signal.aborted ? AI_TIMEOUT_MESSAGE : NO_CONNECTION_MESSAGE, { retryable: true })
+  try {
+    let response
+    try {
+      response = await fetch(`${API_URL}/api/appeals/letter/stream`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(appeal),
+        signal: controller.signal,
+      })
+    } catch {
+      throw lost()
+    }
+    if (!response.ok) throw await appealError(response, LETTER_FAILED_MESSAGE)
+    if (!response.body?.getReader) return await response.json() // no streaming here: the whole answer at once
+
+    const reader = response.body.getReader()
+    controller.signal.addEventListener('abort', () => reader.cancel().catch(() => {}))
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      let chunk
+      try {
+        chunk = await reader.read()
+      } catch {
+        throw lost()
+      }
+      if (controller.signal.aborted) throw lost()
+      buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !chunk.done })
+      let end
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const event = parseServerEvent(buffer.slice(0, end))
+        buffer = buffer.slice(end + 2)
+        if (event?.name === 'partial') onPartial(event.data.letter)
+        else if (event?.name === 'done') return { letter: event.data.letter, blanks: event.data.blanks }
+        else if (event?.name === 'error') {
+          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, { retryable: event.data.retryable !== false })
+        }
+      }
+      if (chunk.done) throw new ApiError(503, LETTER_FAILED_MESSAGE, { retryable: true }) // ended without the letter
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** One Server-Sent Event ("event: name" and "data: {json}" lines) as { name, data }, or null. */
+export function parseServerEvent(block) {
+  let name = 'message'
+  const data = []
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) name = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+  }
+  if (!data.length) return null
+  try {
+    return { name, data: JSON.parse(data.join('\n')) }
+  } catch {
+    return null
+  }
 }
 
 /** Reads the `detail` of an error answer when it is a plain message written for the student. */
@@ -539,4 +613,53 @@ export function finishGoogleConnect(accessToken, code, state) {
 /** POST /api/google/disconnect: revoke the access at Google and forget it. */
 export function disconnectGoogle(accessToken) {
   return googleRequest(accessToken, 'disconnect', { method: 'POST' })
+}
+
+// --- Semester dates (US 4.3.4, AB#30) ---------------------------------------------------------
+
+async function semesterRequest(accessToken, method, body) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/semester`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError(0, NO_CONNECTION_MESSAGE, { retryable: true })
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = 'Could not save your semester dates. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+      // A 422 from FastAPI: [{ msg: 'Value error, The semester must end ...' }]
+      else if (Array.isArray(data?.detail) && typeof data.detail[0]?.msg === 'string') {
+        detail = data.detail[0].msg.replace(/^Value error, /, '')
+      }
+    } catch {
+      // keep the general message
+    }
+    throw new ApiError(response.status, detail)
+  }
+  return response.status === 204 ? null : response.json()
+}
+
+/** GET /api/semester: { start_date, end_date } or null when the student has not set them. */
+export function fetchSemester(accessToken) {
+  return semesterRequest(accessToken, 'GET')
+}
+
+/** PUT /api/semester: save the dates ('YYYY-MM-DD'). */
+export function saveSemester(accessToken, startDate, endDate) {
+  return semesterRequest(accessToken, 'PUT', { start_date: startDate, end_date: endDate })
+}
+
+/** DELETE /api/semester: forget the dates; the calendar shows every month again. */
+export function clearSemester(accessToken) {
+  return semesterRequest(accessToken, 'DELETE')
 }

@@ -1,4 +1,5 @@
 """Tests for rate limiting of the sync endpoint (User Story 3.1.4, AB#381) and of sign-in (task 1.1.2.5, AB#577).
+The limit on the whole API (US 1.3.3) is in test_api_rate_limit.py.
 
 The limiter is tested with a fake clock (no sleeping), the two counters (per-IP middleware and the
 per-student dependency) on a tiny app that has the same endpoint, and the real app once to see the sync
@@ -290,7 +291,7 @@ def test_the_429_answer_can_be_read_by_the_dashboard_and_the_extension(real_clie
     assert "Retry-After" in r.headers["access-control-expose-headers"]
 
 
-def test_reading_tasks_is_not_limited(real_client):
+def test_reading_tasks_has_no_lower_limit_of_its_own(real_client):
     for _ in range(5):
         assert real_client.get("/api/tasks").status_code == 200
 
@@ -359,7 +360,7 @@ def test_sign_in_and_sync_have_separate_ip_counters():
     assert client.post(SYNC).status_code == 200
 
 
-def test_token_refresh_is_not_limited():
+def test_token_refresh_has_no_lower_limit_of_its_own():
     client = from_ip(make_login_app(login_limit=1), "10.0.0.1")
     for _ in range(10):
         assert client.post("/api/auth/refresh").status_code == 200
