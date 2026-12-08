@@ -1,7 +1,7 @@
 -- US 3.4.3 (AB#439, task 440), step 2: the database refuses plain notes.
 --
 -- The plain notes column stays (older code reads it) but must be empty: the notes live in
--- notes_encrypted (20261208200000_encrypted_notes.sql). On 8 Dec 2026 no task had notes, so
+-- notes_encrypted (20261208203049_encrypted_notes.sql). On 8 Dec 2026 no task had notes, so
 -- nothing needs moving; if one ever had, save it again through the new backend first.
 --
 -- Run it only AFTER the backend of US 3.4.3 is deployed: an older backend saves notes in the plain

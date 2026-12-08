@@ -22,13 +22,13 @@ The plain `tasks.notes` column is kept only so that older code that reads it sti
 - **Fernet** from `cryptography`: AES-128-CBC with a new random IV for every value, plus HMAC-SHA256, so a changed value is detected and refused. The same note saved twice gives two different ciphertexts.
 - The encrypted text is `{"u": user id, "t": Moodle task id, "n": notes}`. When the notes are read, the ids are checked, so a value copied onto another task, or onto another student's task, is refused and logged.
 - `EncryptingStore` wraps the task store (like `RetryingStore`). It encrypts in `update_task`, decrypts in `list_tasks`, `search_tasks` and `existing_tasks`, and refuses a sync that tries to write notes. The rest of the code, and the dashboard, only ever see plain `notes`. `notes_encrypted` is never sent to the browser.
-- Migrations: `supabase/migrations/20261208200000_encrypted_notes.sql` adds the column, and `20261208210000_plain_notes_empty.sql` adds the check on the plain column. On 8 December 2026 no task had notes (a read-only count), so nothing needed moving. A legacy plain note would still be shown, and would move to the encrypted column the next time it is saved.
+- Migrations: `supabase/migrations/20261208203049_encrypted_notes.sql` adds the column, and `20261208210000_plain_notes_empty.sql` adds the check on the plain column. On 8 December 2026 no task had notes (a read-only count), so nothing needed moving. A legacy plain note would still be shown, and would move to the encrypted column the next time it is saved.
 
 ## Keys (task 441)
 
 | Rule | How |
 |---|---|
-| Outside the database | `DATA_ENCRYPTION_KEYS` is in the server's environment (`.env`, or the host's secret settings). It is never written to Supabase, to git or to the logs; a broken key is reported without echoing it |
+| Outside the database | The decision for task 441 ("external key vaults"): an environment variable on the server, not a cloud key vault. It meets the criterion (the key is not in the database) at no cost and with no new service for a student project; moving the same value into a vault (Azure Key Vault, AWS KMS) later changes only where the server reads it from. `DATA_ENCRYPTION_KEYS` is in the server's environment (`.env`, or the host's secret settings). It is never written to Supabase, to git or to the logs; a broken key is reported without echoing it |
 | Rotation | Comma-separated keys: the first encrypts, all of them decrypt (`MultiFernet`). To rotate: put a new key first and keep the old one after it. Each note moves to the new key when it is saved again. Remove the old key only when no note uses it |
 | Missing key | With a database and no key, saving a note answers 503 "Notes can't be saved right now" and nothing is stored plain. The tasks still load. In dev mode without a database and without a key, notes stay in memory as before |
 | Lost key | The notes encrypted with it can't be read again (they show as empty and the error is logged). Keep a copy of the key in the team's password manager |
@@ -72,5 +72,7 @@ Checked on 8 December 2026 with read-only queries and Supabase's security adviso
 ## Deploying
 
 1. Add `DATA_ENCRYPTION_KEYS` to the server's environment (and to your own `.env`).
-2. Before deploying this backend: `supabase/migrations/20261208200000_encrypted_notes.sql` (the new column; harmless for older backends). Applied on 8 Dec 2026.
+2. Before deploying this backend: `supabase/migrations/20261208203049_encrypted_notes.sql` (the new column; harmless for older backends). Applied on 8 Dec 2026; the file carries the version Supabase recorded for it, so `supabase db push` sees it as done.
 3. After deploying it: `supabase/migrations/20261208210000_plain_notes_empty.sql` (the database refuses plain notes). An older backend saves notes in the plain column, which this check refuses.
+
+If step 3 fails with "check constraint tasks_notes_plain_empty is violated", an older backend saved a plain note before the deploy. Find them with `select user_id, moodle_id from tasks where notes is not null;`. With the new backend running, each of those notes is still shown on the dashboard: ask the student to open it and save it again (it moves to `notes_encrypted`), or, if it is a test note, clear it with `update tasks set notes = null where ...`. Then run step 3 again.
