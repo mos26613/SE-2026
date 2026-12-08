@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { analyzeAppeal, fetchTasks, writeAppealLetter } from '../api'
+import { analyzeAppeal, analyzeAppealWithPages, fetchTasks, writeAppealLetter } from '../api'
 import AppealLetter from '../components/AppealLetter'
 import ConfirmSend from '../components/ConfirmSend'
 import TextMarker from '../components/TextMarker'
 import { LIMITS, validateAppeal } from '../appeal/validate'
+import { releaseFlattened } from '../redaction/flatten'
 import { redactText } from '../redaction/marks'
 import { supabase } from '../supabase'
 
@@ -22,7 +23,17 @@ import { supabase } from '../supabase'
  *   3. result  the possible grounds for an appeal, and on request the formal letter (US 5.4.2,
  *              AB#48), written from the same confirmed text. Its blanks for names, ID and date
  *              are filled in on the page and never sent.
+ *
+ * Exam pages (US 5.4.5, AB#585): on the form the student can also attach the pages of the exam.
+ * "Attach exam pages" opens the marking screen of Feature 5.2 inside this page (step 'attach'):
+ * the student blacks out personal details, the pages are flattened to plain PNGs (5.2.2) and the
+ * student confirms them (5.2.3). Only those confirmed images come back here, are shown again on the
+ * review step, and are sent with the texts to POST /api/appeals/analyze-with-pages. The letter uses
+ * the texts and the analysis only, so the pages are sent once.
  */
+// Loaded only when the student attaches pages: it brings pdf.js.
+const RedactionPage = lazy(() => import('./RedactionPage'))
+
 const EMPTY = { course: '', assignment: '', graderComments: '', myAnswer: '' }
 
 export default function AppealPage({ token }) {
@@ -39,6 +50,12 @@ export default function AppealPage({ token }) {
   const [letter, setLetter] = useState(null) // { letter, blanks }
   const [writing, setWriting] = useState(false)
   const [letterError, setLetterError] = useState('')
+  const [pages, setPages] = useState([]) // confirmed, flattened pages: [{ name, blob, url, width, height }]
+  const pagesRef = useRef(pages)
+  pagesRef.current = pages
+
+  // This page owns the confirmed page URLs: free them when it closes.
+  useEffect(() => () => releaseFlattened(pagesRef.current), [])
 
   // Suggestions from the student's synced tasks. Only a convenience: if this fails, the fields
   // are plain text boxes.
@@ -89,19 +106,34 @@ export default function AppealPage({ token }) {
     setStep('review')
   }
 
+  // The marking screen hands over the pages only after the student confirmed them.
+  function attachPages(result) {
+    if (result?.kind === 'file' && result.confirmed === true && result.pages.length > 0) {
+      releaseFlattened(pagesRef.current)
+      setPages(result.pages)
+    }
+    setStep('form')
+  }
+
+  function removePages() {
+    releaseFlattened(pagesRef.current)
+    setPages([])
+  }
+
   // Called by the confirm screen only after the responsibility statement was accepted.
   async function send({ confirmed }) {
     if (!confirmed || sending) return
     setSending(true)
     setSendError('')
     try {
-      const text = await analyzeAppeal(token, {
+      const appeal = {
         course: outgoing.course,
         assignment: outgoing.assignment,
         grader_comments: outgoing.graderComments,
         my_answer: outgoing.myAnswer,
         confirmed,
-      })
+      }
+      const text = pages.length > 0 ? await analyzeAppealWithPages(token, appeal, pages) : await analyzeAppeal(token, appeal)
       setAnalysis(text)
       setLetter(null)
       setLetterError('')
@@ -152,6 +184,7 @@ export default function AppealPage({ token }) {
     setAnalysis('')
     setLetter(null)
     setLetterError('')
+    removePages()
     setStep('form')
   }
 
@@ -225,6 +258,37 @@ export default function AppealPage({ token }) {
             onRangesChange={(r) => setRanges((all) => ({ ...all, myAnswer: r }))}
           />
 
+          <section className="appeal-field appeal-pages" aria-label="Exam pages">
+            <h2>Exam pages (optional)</h2>
+            {pages.length === 0 ? (
+              <>
+                <p className="hint">
+                  Attach the pages of your exam so the assistant can read your answer and the grader's marks. You
+                  black out your personal details first, and you confirm the pages before anything is sent.
+                </p>
+                <button type="button" onClick={() => setStep('attach')}>Attach exam pages</button>
+              </>
+            ) : (
+              <>
+                <p className="hint">
+                  {pages.length === 1 ? 'One page is attached' : `${pages.length} pages are attached`}, as plain images
+                  with your marks blacked out.
+                </p>
+                <ol className="sent-pages appeal-page-thumbs">
+                  {pages.map((page, i) => (
+                    <li key={page.url}>
+                      <img src={page.url} alt={`Attached page ${i + 1} of ${pages.length}`} />
+                    </li>
+                  ))}
+                </ol>
+                <div className="marker-footer">
+                  <button type="button" className="link-button" onClick={removePages}>Remove the pages</button>
+                  <button type="button" onClick={() => setStep('attach')}>Attach other pages</button>
+                </div>
+              </>
+            )}
+          </section>
+
           <div className="marker-footer">
             <span className="summary">Next: check exactly what will be sent.</span>
             <button type="submit">Review before sending</button>
@@ -232,9 +296,16 @@ export default function AppealPage({ token }) {
         </form>
       )}
 
+      {step === 'attach' && (
+        <Suspense fallback={<p className="status" role="status">Loading…</p>}>
+          <RedactionPage embedded onSend={attachPages} onCancel={() => setStep('form')} />
+        </Suspense>
+      )}
+
       {step === 'review' && (
         <ConfirmSend
           key={reviewKey}
+          content={pages.length > 0 ? { kind: 'file', pages } : undefined}
           sendLabel={sendError ? 'Try again' : 'Send for analysis'}
           sendingLabel="Analyzing…"
           cancelLabel="Back to edit"

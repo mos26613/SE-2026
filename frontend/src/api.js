@@ -232,9 +232,11 @@ async function postAppeal(path, accessToken, appeal, fallback) {
   })
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
   if (!response.ok) {
-    // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student.
+    // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student,
+    // and so does a 422 for refused pages (content_guard, US 5.4.5). A 422 from field validation has
+    // a list as its detail, so the fallback is shown instead.
     let detail = ''
-    if (response.status === 503 || response.status === 429) {
+    if (response.status === 503 || response.status === 429 || response.status === 422) {
       try {
         detail = (await response.json()).detail
       } catch {
@@ -255,6 +257,38 @@ async function postAppeal(path, accessToken, appeal, fallback) {
  */
 export async function analyzeAppeal(accessToken, appeal) {
   return (await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.')).analysis
+}
+
+/** All the attached exam pages together (US 5.4.5); keep in step with backend/app/appeal.py. */
+export const MAX_TOTAL_PAGE_BYTES = 40 * 1024 * 1024
+export const TOO_MANY_PAGE_BYTES_MESSAGE = 'All the pages together may be up to 40 MB. Attach fewer pages.'
+
+/**
+ * POST /api/appeals/analyze-with-pages (US 5.4.5, AB#585): the analysis with the exam pages
+ * attached. `pages` are the flattened PNG blobs the student confirmed on the marking screen
+ * (Feature 5.2); they are sent as base64, in order. Returns the analysis text.
+ */
+export async function analyzeAppealWithPages(accessToken, appeal, pages) {
+  if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
+  // The server's limit for all pages together (MAX_TOTAL_PAGE_BYTES in backend/app/appeal.py): say so
+  // before uploading them all.
+  if (pages.reduce((total, page) => total + (page.blob?.size ?? 0), 0) > MAX_TOTAL_PAGE_BYTES) {
+    throw new ApiError(0, TOO_MANY_PAGE_BYTES_MESSAGE)
+  }
+  const encoded = await Promise.all(pages.map((page) => blobToBase64(page.blob)))
+  return (
+    await postAppeal('analyze-with-pages', accessToken, { ...appeal, pages: encoded }, 'The analysis could not be done. Please try again.')
+  ).analysis
+}
+
+/** A Blob as plain base64 (no data: prefix). Built in slices, so a large page doesn't overflow the call stack. */
+export async function blobToBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
 }
 
 /**
