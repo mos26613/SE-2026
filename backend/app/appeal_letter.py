@@ -19,7 +19,7 @@ import logging
 
 from pydantic import BaseModel, Field, ValidationError
 
-from . import log_privacy
+from . import log_privacy, prompts
 from .appeal import HIDDEN_TEXT, AnalysisUnavailable, AppealRequest, _generate, _prompt
 from .config import Settings
 
@@ -41,29 +41,21 @@ UNAVAILABLE = "The letter could not be written right now. Please try again."
 
 # --- Task 167: the prompt ---
 
-LETTER_PROMPT = f"""You write a formal appeal letter for a university student, in Hebrew.
-You get the course, the assignment, the grader's comments, the student's answer and usually an
-earlier analysis of possible grounds for an appeal.
+# The instructions live in app/prompts/appeal-letter/ (US 5.1.4); this is the active version.
+LETTER_PROMPT = prompts.load(
+    "appeal-letter", hidden_text=HIDDEN_TEXT, blank_lecturer=BLANK_LECTURER, max_arguments=MAX_ARGUMENTS
+).text
 
-Return JSON with exactly these fields:
-- "opening": one or two sentences saying which assignment the student asks to be re-checked and why, in general.
-- "arguments": a list of 1 to {MAX_ARGUMENTS} arguments. Each one is a short paragraph that names the
-  question or section, quotes the relevant words of the grader's comment, and explains, quoting the
-  student's answer, why the answer deserves more credit.
-- "request": one or two sentences asking politely for a re-check of these points and, if found
-  justified, an updated grade.
 
-Rules:
-- Formal, respectful and calm. Never accuse or pressure the lecturer. No exaggeration.
-- Base every argument only on the texts given. Never invent course rules, grades, points, dates
-  or anything the lecturer said.
-- Argue only points with real grounds. Skip comments that look justified (the analysis lists them
-  as weak points).
-- Do not write a greeting, a closing, a signature, names, ID numbers or dates: they are added
-  around your text. If you must refer to the lecturer, write "{BLANK_LECTURER}".
-- "{HIDDEN_TEXT}" marks something the student hid on purpose. Never guess what it was, and leave
-  it out of the letter.
-- Plain text inside the fields, no Markdown symbols, no numbering (the arguments are numbered for you)."""
+def letter_prompt(settings: Settings) -> prompts.Prompt:
+    """The letter instructions at the active version, or the one PROMPT_VERSIONS picks."""
+    return prompts.load(
+        "appeal-letter",
+        overrides=settings.prompt_versions,
+        hidden_text=HIDDEN_TEXT,
+        blank_lecturer=BLANK_LECTURER,
+        max_arguments=MAX_ARGUMENTS,
+    )
 
 
 class LetterDraft(BaseModel):
@@ -146,7 +138,7 @@ def build_letter(req: AppealRequest, draft: LetterDraft) -> str:
 
 def write_letter(req: AppealLetterRequest, settings: Settings) -> AppealLetter:
     raw = _generate(
-        LETTER_PROMPT,
+        letter_prompt(settings),
         _letter_prompt(req),
         settings,
         UNAVAILABLE,

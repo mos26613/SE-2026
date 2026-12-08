@@ -9,6 +9,7 @@
 | [security/password-reset.md](security/password-reset.md) | Password reset flow, sign-out on all devices and its one-hour limit (US 1.1.3) |
 | [ui/appeal.md](ui/appeal.md) | Appeal page: grader comments and my answer, review and confirm before sending (US 5.4.1) |
 | [ui/chat.md](ui/chat.md) | Study assistant chat: what it answers, refusals, prompt injection, own data only (US 5.3.4), quick questions (US 5.3.5), the daily AI quota (US 5.1.2) |
+| [prompts.md](prompts.md) | The AI system prompts: versions, how to change one, the regression tests (US 5.1.4) |
 | [performance/indexing.md](performance/indexing.md) | Database indexes and query-plan benchmark |
 | [performance/dashboard_load.md](performance/dashboard_load.md) | Dashboard load time under 3 s: measurements before and after, the size budget (US 4.1.2) |
 
