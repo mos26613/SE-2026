@@ -105,6 +105,8 @@ class Settings(BaseSettings):
     ai_daily_request_limit: int = 30
     ai_daily_token_limit: int = 200_000  # a backstop: long chat histories cost more per request
     ai_rate_limit_per_minute: int = 6  # per student, on each AI endpoint
+    # Adding a deadline to Google Calendar (US 3.4.1): each one is a few calls to Google.
+    calendar_export_rate_limit_per_minute: int = 60  # per student
 
     # Connecting a Google account (US 4.4.1, see google_oauth.py and docs/security/google-oauth.md).
     # From the OAuth client in Google Cloud (Web application). All three empty = the feature is off.
