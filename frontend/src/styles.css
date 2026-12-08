@@ -335,3 +335,16 @@ a { color: var(--accent); }
   .calendar-day.busy { background: #3a2c12; }
   .calendar-event { background: #1e3a5f; color: #e7eaf0; }
 }
+
+/* Reminders and events from free text (US 5.3.3) */
+.chat-proposal { margin-top: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid var(--accent); border-radius: 10px; background: var(--card); color: var(--text); white-space: normal; }
+.chat-proposal p { margin: 0 0 0.35rem; }
+.proposal-note { color: var(--muted); font-size: 0.85rem; }
+.proposal-actions { display: flex; align-items: center; gap: 0.75rem; }
+.proposal-status { color: var(--ok); font-weight: 600; margin: 0; }
+.chat-proposal.state-cancelled { border-color: var(--border); }
+.chat-proposal.state-cancelled .proposal-status { color: var(--muted); font-weight: 400; }
+.proposal-error { color: var(--danger); margin: 0.35rem 0 0; }
+.calendar-event.personal { background: #ede7f6; color: #1d2330; }
+@media (prefers-color-scheme: dark) { .calendar-event.personal { background: #3b2d5c; color: #e7eaf0; } }
+

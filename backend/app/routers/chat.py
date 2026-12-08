@@ -48,7 +48,9 @@ def ask(
     try:
         # The daily AI quota and token tracking (US 5.1.2, AB#36).
         with ai_quota.metered(usage, user.id, settings, "chat", response):
-            return chat.ChatReply(reply=chat.answer(payload.messages, settings, load_tasks))
+            proposals = []  # US 5.3.3: reminders and events for the student to confirm
+            reply = chat.answer(payload.messages, settings, load_tasks, proposals=proposals)
+            return chat.ChatReply(reply=reply, proposals=proposals)
     except chat.AssistantUnavailable as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
 
