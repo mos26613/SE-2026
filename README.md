@@ -177,7 +177,7 @@ All settings and secrets live in one file at the repository root: `.env`. It is 
 | `SUPABASE_URL` | Address of the Supabase project | No |
 | `SUPABASE_KEY` | The **anon/public** key (never `service_role`) | Yes |
 | `GEMINI_API_KEY` | Google AI key. Empty = run without the AI step | Yes |
-| `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL`, `GEMINI_TIMEOUT_SECONDS` | Gemini behavior | No |
+| `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL`, `GEMINI_TIMEOUT_SECONDS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_TOTAL_SECONDS` | Gemini behavior. A call times out after `GEMINI_TIMEOUT_SECONDS` (20); timeouts and busy answers are retried up to `GEMINI_MAX_ATTEMPTS` calls (3) while another fits in `GEMINI_TOTAL_SECONDS` (45). Keep the timeout under half the total (minus the backoff), or a timed-out call is never retried | No |
 | `CORS_ORIGINS` | Browser addresses allowed to call the API | No |
 | `EXTENSION_ORIGINS` | Chrome extension IDs allowed to call the API (US 2.4.4). Empty in dev mode = any extension, empty in production = none | No |
 | `ENFORCE_HTTPS`, `HSTS_MAX_AGE_SECONDS` | HTTPS only, with HSTS, for production behind a TLS proxy (US 2.4.4) | No |

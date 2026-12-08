@@ -1,9 +1,35 @@
 import { API_URL } from './config'
 
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, { retryable = false } = {}) {
     super(message)
     this.status = status
+    // true when the same request may well work if the student tries again (US 5.1.3): no
+    // connection, a timeout, or the assistant was busy or slow (503).
+    this.retryable = retryable
+  }
+}
+
+/**
+ * How long the dashboard waits for an AI answer (US 5.1.3, AB#37). The server gives up on Gemini
+ * after GEMINI_TOTAL_SECONDS (45 s by default) and answers 503; this is a little longer, for a slow
+ * network, so the student never waits on a spinner forever.
+ */
+export const AI_TIMEOUT_MS = 60_000
+export const AI_TIMEOUT_MESSAGE = 'The assistant is taking too long to answer. Please try again.'
+const NO_CONNECTION_MESSAGE = 'Could not reach the server. Check your connection and try again.'
+
+/** fetch() for the AI endpoints: gives up after AI_TIMEOUT_MS with a clear, retryable error. */
+async function fetchAi(url, init, timeoutMs = AI_TIMEOUT_MS) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } catch {
+    const timedOut = controller.signal.aborted
+    throw new ApiError(0, timedOut ? AI_TIMEOUT_MESSAGE : NO_CONNECTION_MESSAGE, { retryable: true })
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -163,16 +189,11 @@ export function aiRequestsLeft(response) {
  * `onRequestsLeft` (optional) gets the AI requests left today (US 5.1.2), or null when unknown.
  */
 export async function sendChat(accessToken, messages, { onRequestsLeft } = {}) {
-  let response
-  try {
-    response = await fetch(`${API_URL}/api/chat`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages }),
-    })
-  } catch {
-    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
-  }
+  const response = await fetchAi(`${API_URL}/api/chat`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages }),
+  })
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
   // Over the daily quota the 429 says 0 requests left; the per-minute 429 doesn't say.
   if (response.status === 429 && aiRequestsLeft(response) === 0) onRequestsLeft?.(0)
@@ -187,7 +208,9 @@ export async function sendChat(accessToken, messages, { onRequestsLeft } = {}) {
         // no JSON body
       }
     }
-    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The assistant could not answer. Please try again.')
+    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The assistant could not answer. Please try again.', {
+      retryable: response.status === 503,
+    })
   }
   const body = await response.json()
   onRequestsLeft?.(aiRequestsLeft(response))
@@ -202,16 +225,11 @@ async function postAppeal(path, accessToken, appeal, fallback) {
   // The confirmation flag comes from the confirm screen (components/ConfirmSend.jsx). Without it
   // nothing leaves the browser; the backend refuses such a request too (422).
   if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
-  let response
-  try {
-    response = await fetch(`${API_URL}/api/appeals/${path}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(appeal),
-    })
-  } catch {
-    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
-  }
+  const response = await fetchAi(`${API_URL}/api/appeals/${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(appeal),
+  })
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
   if (!response.ok) {
     // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student,
@@ -225,7 +243,9 @@ async function postAppeal(path, accessToken, appeal, fallback) {
         // no JSON body
       }
     }
-    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback)
+    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
+      retryable: response.status === 503,
+    })
   }
   return response.json()
 }
