@@ -4,6 +4,7 @@ import "./messages.js"; // message types and their validation (US 2.1.4); sets g
 import "./api.js"; // HTTPS, the login token and timeouts for backend calls (US 2.4.4); sets globalThis.TaskHubApi
 import "./redact.js"; // log lines without tokens or cookies (US 2.4.3); sets globalThis.TaskHubRedact
 import "./secure_storage.js"; // the login token encrypted at rest (US 2.4.3); sets globalThis.TaskHubSecureStorage
+import "./sync_queue.js"; // scraped tasks saved until the backend has them (US 2.2.4); sets globalThis.TaskHubQueue
 
 // Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
 // starts it again for the next event, so:
@@ -67,6 +68,34 @@ function statusForCookie(state) {
 // 15 minutes, and never two at once (US 2.2.3, see sync_scheduler.js).
 const Scheduler = globalThis.TaskHubScheduler.createScheduler({ storage: chrome.storage.local });
 
+// The offline queue (US 2.2.4, AB#477): scraped tasks are saved before they are sent, and an alarm
+// sends again what could not be sent, also after Chrome stopped this worker (see sync_queue.js).
+const RETRY_ALARM = globalThis.TaskHubQueue.ALARM;
+const Queue = globalThis.TaskHubQueue.createQueue({
+  storage: chrome.storage.local,
+  send: sendTasks,
+  alarm: {
+    // A failure to set the alarm must not stop the sync itself.
+    set: async (minutes) => {
+      try {
+        await chrome.alarms.create(RETRY_ALARM, { delayInMinutes: minutes });
+      } catch (error) {
+        Log.error("[TaskHub] Could not schedule the next try:", error);
+      }
+    },
+    clear: async () => {
+      try {
+        await chrome.alarms.clear(RETRY_ALARM);
+      } catch (error) {
+        Log.error("[TaskHub] Could not cancel the next try:", error);
+      }
+    },
+  },
+});
+// How many syncs this worker is running right now. Only about this moment, so losing it when the
+// worker stops is right: then none is running.
+let syncsRunning = 0;
+
 // The state a fresh install starts with.
 const DEFAULT_STATE = {
   syncStatus: "NOT_SYNCED",
@@ -86,6 +115,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   }
   await refreshSessionState();
   await restoreBadge();
+  await retryQueue();
 });
 
 async function initializeState(reason) {
@@ -125,6 +155,12 @@ chrome.runtime.onStartup.addListener(async () => {
   await secureStorageArea();
   await refreshSessionState();
   await restoreBadge();
+  await retryQueue();
+});
+
+// Time to try again to send what is in the offline queue (US 2.2.4).
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === RETRY_ALARM) await retryQueue();
 });
 
 // Fire an authentication state update whenever the MoodleSession cookie is added or removed (US 2.4.1).
@@ -305,7 +341,16 @@ async function checkMoodleSession(url) {
 // `sessionProblem` (US 2.4.2): the page or Moodle said the student is not logged in. Then
 // nothing is sent, the status becomes LOGGED_OUT or SESSION_EXPIRED, and the 15-minute window
 // is given back, so the first page load after logging in again syncs right away.
-async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, sessionProblem = null) {
+async function handleScrapedData(...args) {
+  syncsRunning++;
+  try {
+    return await runSync(...args);
+  } finally {
+    syncsRunning--;
+  }
+}
+
+async function runSync(tasks, tabUrl, isManual = false, token = null, sessionProblem = null) {
   if (!(await Scheduler.holds(token))) {
     // No slot, or one that expired and was given to another sync: don't send a duplicate.
     Log.log("[TaskHub] Sync without a valid slot. Skipping.");
@@ -345,10 +390,7 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
     await updateStatus("SYNCING");
 
     try {
-      // Decrypted only here, just before the request, and never kept or logged (US 2.4.3).
-      const loginToken = await Secrets.getSecret(TOKEN);
-      // HTTPS, the Authorization header, a 15-second timeout and the error messages (US 2.4.4, api.js).
-      const result = await Api.authorizedFetch("/tasks/sync", { body: { tasks }, token: loginToken });
+      const result = await queueAndSend(tasks);
       // Saved by Scheduler.finish() below, together with freeing the lock.
       finalState = { syncStatus: "CONNECTED", lastSyncTime: new Date().toISOString() };
       await sessionConfirmed(tabUrl);
@@ -369,6 +411,58 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
     }
   } finally {
     await Scheduler.finish(token, finalState);
+  }
+}
+
+// One request with tasks to the backend.
+async function sendTasks(tasks) {
+  // Decrypted only here, just before the request, and never kept or logged (US 2.4.3).
+  const loginToken = await Secrets.getSecret(TOKEN);
+  // HTTPS, the Authorization header, a 15-second timeout and the error messages (US 2.4.4, api.js).
+  return Api.authorizedFetch("/tasks/sync", { body: { tasks }, token: loginToken });
+}
+
+// Saves the tasks in the offline queue, then sends everything in it (US 2.2.4).
+async function queueAndSend(tasks) {
+  try {
+    await Queue.enqueue(tasks);
+  } catch (error) {
+    // For example the storage is full: sync as if there were no queue.
+    Log.error("[TaskHub] Could not save the tasks in the offline queue:", error);
+    return sendTasks(tasks);
+  }
+  const result = await Queue.flush();
+  if (result) return result;
+  // Nothing was left to send. Either a retry that was already running has just sent these tasks, or
+  // the backend refused every one of them before and none has changed since.
+  const { SYNCED } = globalThis.TaskHubQueue.STATUS;
+  const items = await Queue.items();
+  if (items.some((i) => i.rejected) && !items.some((i) => i.status === SYNCED)) throw new Api.ApiError(Api.CODES.HTTP);
+  return { syncedCount: 0 };
+}
+
+// Sends what is left in the offline queue, without a Moodle page (the alarm, or Chrome starting), and
+// saves how it went. Never throws.
+async function retryQueue() {
+  try {
+    let update = null;
+    try {
+      if (await Queue.flush()) update = { syncStatus: "CONNECTED", lastSyncTime: new Date().toISOString() };
+    } catch (error) {
+      Log.warn("[TaskHub] Could not send the offline queue:", error.code || error.name, error.message);
+      update = { syncStatus: error.status || "ERROR" };
+    }
+    if (!update || syncsRunning > 0) return; // a running sync saves its own status
+    const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
+    if (SESSION_STATUSES.has(syncStatus)) {
+      // The student still has to log in to Moodle: keep saying so.
+      if (!update.lastSyncTime) return;
+      delete update.syncStatus;
+    }
+    await chrome.storage.local.set(update);
+    if (update.syncStatus) await showBadge(update.syncStatus);
+  } catch (error) {
+    Log.error("[TaskHub] Could not retry the offline queue:", error);
   }
 }
 
