@@ -50,6 +50,8 @@ export default function AppealPage({ token }) {
   const [letter, setLetter] = useState(null) // { letter, blanks }
   const [writing, setWriting] = useState(false)
   const [letterError, setLetterError] = useState('')
+  const [draft, setDraft] = useState('') // the letter while it is written (US 5.4.3)
+  const [seconds, setSeconds] = useState(0)
   const [pages, setPages] = useState([]) // confirmed, flattened pages: [{ name, blob, url, width, height }]
   const pagesRef = useRef(pages)
   pagesRef.current = pages
@@ -146,26 +148,42 @@ export default function AppealPage({ token }) {
     }
   }
 
+  // The seconds since the letter was asked for, shown while it is written (US 5.4.3).
+  useEffect(() => {
+    if (!writing) return undefined
+    setSeconds(0)
+    const started = Date.now()
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [writing])
+
   // The same confirmed text as the analysis, plus the analysis, so the letter argues the same grounds.
+  // The letter is shown while it is written; only the finished one, checked by the server, can be edited.
   async function writeLetter() {
     if (writing) return
     setWriting(true)
     setLetterError('')
+    setDraft('')
     try {
       setLetter(
-        await writeAppealLetter(token, {
-          course: outgoing.course,
-          assignment: outgoing.assignment,
-          grader_comments: outgoing.graderComments,
-          my_answer: outgoing.myAnswer,
-          analysis,
-          confirmed: true, // the same text the student confirmed for the analysis
-        }),
+        await writeAppealLetter(
+          token,
+          {
+            course: outgoing.course,
+            assignment: outgoing.assignment,
+            grader_comments: outgoing.graderComments,
+            my_answer: outgoing.myAnswer,
+            analysis,
+            confirmed: true, // the same text the student confirmed for the analysis
+          },
+          { onPartial: setDraft },
+        ),
       )
     } catch (err) {
       if (await signOutIfExpired(err)) return
       setLetterError(err.message)
     } finally {
+      setDraft('')
       setWriting(false)
     }
   }
@@ -346,7 +364,20 @@ export default function AppealPage({ token }) {
               </button>
             )}
           </div>
-          {writing && <p className="status" role="status">Writing a formal letter from the same text…</p>}
+          {writing && (
+            <p className="status" role="status">
+              Writing the letter…<span aria-hidden="true"> {seconds} s</span>
+            </p>
+          )}
+        </section>
+      )}
+
+      {step === 'result' && writing && draft && (
+        <section aria-label="Letter being written" className="appeal-letter">
+          <h2>Appeal letter</h2>
+          <div dir="auto" className="sent-text letter-preview" aria-busy="true">
+            {draft}
+          </div>
         </section>
       )}
 
