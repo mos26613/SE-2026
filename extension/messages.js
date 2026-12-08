@@ -8,9 +8,8 @@
 //
 // Who sends what:
 //   content.js -> background   SYNC_SLOT_REQUEST, SCRAPED_DATA
-//   popup.js   -> background   MANUAL_SYNC_TRIGGER
+//   popup.js   -> background   MANUAL_SYNC_TRIGGER, CHECK_SESSION
 //   popup_signin.js -> background   SIGN_IN, SIGN_OUT, GET_SIGN_IN_STATE
-//   (any)      -> background   CHECK_SESSION
 //   background -> content.js   FORCE_SCRAPE
 //   background -> popup.js     AUTH_STATE_CHANGED
 //
@@ -56,7 +55,7 @@
    *   Answer: {@link Result}.
    *
    * @typedef {{ type: "CHECK_SESSION", domain: string }} CheckSession
-   *   domain: the Moodle URL to check. Answer: { isValid: boolean }.
+   *   domain: the Moodle URL to check. Moodle itself is asked (AB#595). Answer: { isValid: boolean }.
    *
    * @typedef {{ type: "SIGN_IN", email: string, password: string }} SignIn
    * @typedef {{ type: "SIGN_OUT" }} SignOut

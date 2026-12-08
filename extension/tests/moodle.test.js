@@ -28,7 +28,7 @@ const EVENTS = [
 function fakeFetch(pages) {
   const calls = [];
   const fn = async (url, options) => {
-    calls.push({ url, body: JSON.parse(options.body) });
+    calls.push({ url, body: JSON.parse(options.body), redirect: options.redirect });
     const page = pages.shift();
     if (page instanceof Error) throw page;
     return {
@@ -46,6 +46,12 @@ function fakeFetch(pages) {
 
 const ok = (events) => ({ body: [{ error: false, data: { events } }] });
 const NOW = Date.UTC(2026, 10, 23, 12, 0, 0);
+
+test("the calendar request does not follow redirects, so one to Microsoft's sign-in is seen (AB#595)", async () => {
+  const fetchFn = fakeFetch([ok([])]);
+  await M.fetchEventsFromMoodle({ baseUrl: "https://moodle.jct.ac.il", sesskey: "abc123XYZ", fetchFn, now: NOW });
+  assert.equal(fetchFn.calls[0].redirect, "manual");
+});
 
 test("cleanText removes extra whitespace and invisible RTL characters", () => {
   assert.equal(M.cleanText("  ‏הגשת‫   תרגיל\n1‎ "), "הגשת תרגיל 1");

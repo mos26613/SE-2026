@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     # How much the model "thinks" before answering: minimal / low / medium / high.
     # Sorting assignments is simple, so "minimal" keeps it fast. Empty = model default.
     gemini_thinking_level: str = "minimal"
+    # Versioned system prompts (US 5.1.4, see app/prompts.py): try another version of a prompt
+    # without changing code, e.g. "chat:v2,appeal-analysis:v1". Empty = the versions in prompts.ACTIVE.
+    prompt_versions: str = ""
     # The AI step of a sync runs in batches on a shared worker pool (US 3.3.4, see sync_worker.py).
     # 25 tasks keep each prompt small; 4 workers classify a full 200-task sync in 2 rounds while
     # staying well inside Gemini's per-minute limits when several students sync at once.
