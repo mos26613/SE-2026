@@ -226,6 +226,10 @@ button:disabled { opacity: 0.6; cursor: default; }
 .sent-pages figure { margin: 0; display: grid; gap: 0.35rem; }
 .sent-pages img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
 .sent-pages figcaption { font-size: 0.8rem; color: var(--muted); }
+/* Exam pages attached to an appeal (US 5.4.5): small thumbnails on the form. */
+.appeal-pages h2 { font-size: 1rem; margin: 0; }
+.appeal-page-thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
+.redaction.embedded { margin-top: 1rem; }
 
 /* Free-text search (US 4.3.1, AB#27) */
 .search-bar { position: relative; margin: 1rem 0 0.5rem; }

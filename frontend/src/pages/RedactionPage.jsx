@@ -21,8 +21,11 @@ import { FlattenError, flattenPages, releaseFlattened } from '../redaction/flatt
  *   { kind: 'text', text, confirmed: true }
  * The marks and the file name are never passed on. The receiver owns the page URLs and frees
  * them with releaseFlattened() when it is done.
+ *
+ * `embedded` (the appeal page, US 5.4.5, AB#585): shown inside another page, files only, without
+ * the page header; `onCancel` adds a Cancel button that goes back without handing anything on.
  */
-export default function RedactionPage({ onSend }) {
+export default function RedactionPage({ onSend, embedded = false, onCancel }) {
   const [mode, setMode] = useState('file')
   const [pages, setPages] = useState([])
   const [marks, setMarks] = useState({}) // page index -> [{ id, x, y, w, h }]
@@ -144,11 +147,15 @@ export default function RedactionPage({ onSend }) {
   }
 
   return (
-    <div className="dashboard redaction">
-      <header className="dashboard-header">
-        <h1>Hide personal information</h1>
-        <Link to="/">Back to my tasks</Link>
-      </header>
+    <div className={embedded ? 'redaction embedded' : 'dashboard redaction'}>
+      {embedded ? (
+        <h2>Attach exam pages</h2>
+      ) : (
+        <header className="dashboard-header">
+          <h1>Hide personal information</h1>
+          <Link to="/">Back to my tasks</Link>
+        </header>
+      )}
 
       <p className="summary">
         Mark everything that must not be sent to the AI: your name, ID number and email, and those of
@@ -156,14 +163,14 @@ export default function RedactionPage({ onSend }) {
         confirm.
       </p>
 
-      <div role="tablist" className="tabs">
+      {!embedded && <div role="tablist" className="tabs">
         <button type="button" role="tab" aria-selected={mode === 'file'} disabled={preparing || Boolean(review)} onClick={() => { setMode('file'); setConfirmedResult(null) }}>
           File
         </button>
         <button type="button" role="tab" aria-selected={mode === 'text'} disabled={preparing || Boolean(review)} onClick={() => { setMode('text'); setConfirmedResult(null) }}>
           Paste text
         </button>
-      </div>
+      </div>}
 
       {review && (
         <ConfirmSend
@@ -217,6 +224,9 @@ export default function RedactionPage({ onSend }) {
               ? `${markCount} ${markCount === 1 ? 'area' : 'areas'} marked`
               : `${ranges.length} ${ranges.length === 1 ? 'part' : 'parts'} hidden`}
           </span>
+          {onCancel && (
+            <button type="button" className="link-button" onClick={onCancel} disabled={preparing}>Cancel</button>
+          )}
           <button type="button" onClick={handOver} disabled={!canContinue}>
             {preparing ? 'Preparing pages…' : 'Continue'}
           </button>
