@@ -153,6 +153,77 @@ export async function downloadExport(accessToken, format) {
 }
 
 /**
+ * POST /api/tasks/calendar (US 3.4.1, AB#429): add one deadline to the student's Google Calendar, in
+ * the app's own "Moodle deadlines" calendar, or update it if it is already there.
+ * Returns { moodle_id, status: 'created' | 'updated' }. A 409 means no Google account is connected or
+ * its access expired (the message says to connect again); the card can offer downloadTaskIcs() instead.
+ */
+export async function exportTaskToGoogle(accessToken, moodleId) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/calendar`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moodle_id: moodleId }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 429) throw new ApiError(429, 'Too many at once. Please wait a moment and try again.')
+  if (!response.ok) {
+    // 409, 422, 502 and 503 carry a message for the student (google_calendar.py).
+    let detail = ''
+    try {
+      detail = (await response.json()).detail
+    } catch {
+      // no JSON body
+    }
+    throw new ApiError(
+      response.status,
+      typeof detail === 'string' && detail ? detail : 'Could not add the deadline to Google Calendar. Please try again.',
+    )
+  }
+  return response.json()
+}
+
+/**
+ * GET /api/tasks/calendar (US 3.4.1): the tasks already added to Google Calendar, as
+ * [{ moodle_id, exported_at }], for the "In calendar" badge (US 4.4.2).
+ */
+export async function fetchTasksInCalendar(accessToken) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/calendar`, { headers: { Authorization: `Bearer ${accessToken}` } })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not check which deadlines are in your calendar.')
+  return response.json()
+}
+
+/**
+ * GET /api/tasks/export?format=ics&moodle_id=... (US 3.4.1): one deadline as a calendar file, for a
+ * student without Google connected. Returns { blob, filename } like downloadExport().
+ */
+export async function downloadTaskIcs(accessToken, moodleId) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/export?format=ics&moodle_id=${encodeURIComponent(moodleId)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 404) throw new ApiError(404, 'This task has no deadline to add to a calendar.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not download the deadline. Please try again.')
+  const match = /filename="([^"]+)"/.exec(response.headers?.get?.('Content-Disposition') || '')
+  return { blob: await response.blob(), filename: match ? match[1] : 'deadline.ics' }
+}
+
+/**
  * GET /api/chat/quick?q=next|week|month|overdue: a quick-question button (US 5.3.5, AB#572).
  * Answered by the backend from the student's own tasks, without AI and without using the AI quota.
  * Returns { question, reply, count }.
@@ -230,24 +301,27 @@ async function postAppeal(path, accessToken, appeal, fallback) {
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(appeal),
   })
-  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
-  if (!response.ok) {
-    // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student,
-    // and so does a 422 for refused pages (content_guard, US 5.4.5). A 422 from field validation has
-    // a list as its detail, so the fallback is shown instead.
-    let detail = ''
-    if (response.status === 503 || response.status === 429 || response.status === 422) {
-      try {
-        detail = (await response.json()).detail
-      } catch {
-        // no JSON body
-      }
-    }
-    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
-      retryable: response.status === 503,
-    })
-  }
+  if (!response.ok) throw await appealError(response, fallback)
   return response.json()
+}
+
+/** The ApiError for a failed answer of an appeal endpoint. */
+async function appealError(response, fallback) {
+  if (response.status === 401) return new ApiError(401, 'Your session has expired. Please sign in again.')
+  // 503 and 429 (the daily AI quota or the per-minute limit, US 5.1.2) carry a message for the student,
+  // and so does a 422 for refused pages (content_guard, US 5.4.5). A 422 from field validation has
+  // a list as its detail, so the fallback is shown instead.
+  let detail = ''
+  if (response.status === 503 || response.status === 429 || response.status === 422) {
+    try {
+      detail = (await response.json()).detail
+    } catch {
+      // no JSON body
+    }
+  }
+  return new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
+    retryable: response.status === 503,
+  })
 }
 
 /**
@@ -296,8 +370,79 @@ export async function blobToBase64(blob) {
  * plus the analysis. Returns { letter, blanks }: the letter has fixed blanks for the student's name,
  * ID, the lecturer's name and the date, which are filled in the browser and never sent.
  */
-export async function writeAppealLetter(accessToken, appeal) {
-  return postAppeal('letter', accessToken, appeal, 'The letter could not be written. Please try again.')
+const LETTER_FAILED_MESSAGE = 'The letter could not be written. Please try again.'
+
+/**
+ * POST /api/appeals/letter/stream (US 5.4.3, AB#49): the same letter, shown while it is written.
+ * `onPartial(text)` gets the letter so far (in its final frame) every time more arrives; the promise
+ * resolves with the finished { letter, blanks }, checked by the server exactly like POST /letter.
+ * The whole request, reading included, gives up after `timeoutMs`.
+ */
+export async function writeAppealLetter(accessToken, appeal, { onPartial = () => {}, timeoutMs = AI_TIMEOUT_MS } = {}) {
+  if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const lost = () =>
+    new ApiError(0, controller.signal.aborted ? AI_TIMEOUT_MESSAGE : NO_CONNECTION_MESSAGE, { retryable: true })
+  try {
+    let response
+    try {
+      response = await fetch(`${API_URL}/api/appeals/letter/stream`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(appeal),
+        signal: controller.signal,
+      })
+    } catch {
+      throw lost()
+    }
+    if (!response.ok) throw await appealError(response, LETTER_FAILED_MESSAGE)
+    if (!response.body?.getReader) return await response.json() // no streaming here: the whole answer at once
+
+    const reader = response.body.getReader()
+    controller.signal.addEventListener('abort', () => reader.cancel().catch(() => {}))
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      let chunk
+      try {
+        chunk = await reader.read()
+      } catch {
+        throw lost()
+      }
+      if (controller.signal.aborted) throw lost()
+      buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !chunk.done })
+      let end
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const event = parseServerEvent(buffer.slice(0, end))
+        buffer = buffer.slice(end + 2)
+        if (event?.name === 'partial') onPartial(event.data.letter)
+        else if (event?.name === 'done') return { letter: event.data.letter, blanks: event.data.blanks }
+        else if (event?.name === 'error') {
+          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, { retryable: event.data.retryable !== false })
+        }
+      }
+      if (chunk.done) throw new ApiError(503, LETTER_FAILED_MESSAGE, { retryable: true }) // ended without the letter
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** One Server-Sent Event ("event: name" and "data: {json}" lines) as { name, data }, or null. */
+export function parseServerEvent(block) {
+  let name = 'message'
+  const data = []
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event:')) name = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+  }
+  if (!data.length) return null
+  try {
+    return { name, data: JSON.parse(data.join('\n')) }
+  } catch {
+    return null
+  }
 }
 
 /** Reads the `detail` of an error answer when it is a plain message written for the student. */
@@ -357,6 +502,65 @@ export async function confirmPasswordReset(accessToken, password) {
 
 export const PASSWORD_RULES = 'Password must be at least 8 characters and contain at least one uppercase letter and one digit'
 
+// --- Sign-up (US 1.1.5, AB#580) ---------------------------------------------------------------
+
+const EMAIL_MESSAGE = 'Please enter a valid email address.'
+const SIGNUP_FAILED_MESSAGE = 'Could not create the account. Please try again later.'
+
+/** The browser's check of the email before sign-up: '' when it looks valid, else the message. */
+export function emailProblem(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? '' : EMAIL_MESSAGE
+}
+
+/**
+ * The browser's check of a new password, with the same rules as the server (routers/auth.py):
+ * at least 8 characters, an uppercase letter and a digit, and at most 72 bytes (Supabase's limit).
+ * '' when it passes, else the message.
+ */
+export function passwordProblem(password) {
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/\d/.test(password)) return PASSWORD_RULES
+  if (new TextEncoder().encode(password).length > 72) return 'Password must be at most 72 bytes long'
+  return ''
+}
+
+/** Which field a 422 answer from FastAPI is about: the message for it, or the fallback. */
+async function validationMessage(response) {
+  try {
+    const { detail } = await response.json()
+    const fields = Array.isArray(detail) ? detail.map((item) => item?.loc?.at(-1)) : []
+    if (fields.includes('email')) return EMAIL_MESSAGE
+    if (fields.includes('password')) return PASSWORD_RULES
+  } catch {
+    // no JSON body
+  }
+  return SIGNUP_FAILED_MESSAGE
+}
+
+/**
+ * POST /api/auth/signup (US 1.1.1): create the student's account. Supabase then emails a link to
+ * confirm the address. Returns { message, email }. Errors carry the server's message for a weak
+ * password, an email that is already registered or too many attempts.
+ */
+export async function signUp(email, password) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), password }),
+    })
+  } catch {
+    throw new ApiError(0, NO_CONNECTION_MESSAGE)
+  }
+  if (response.status === 422) throw new ApiError(422, await validationMessage(response))
+  if (response.status === 400 || response.status === 429) {
+    throw new ApiError(response.status, await errorDetail(response, SIGNUP_FAILED_MESSAGE))
+  }
+  if (!response.ok) throw new ApiError(response.status, SIGNUP_FAILED_MESSAGE)
+  const body = await response.json()
+  return { message: body.message, email: body.email }
+}
+
 // --- Google account (US 4.4.1, AB#31) ---------------------------------------------------------
 // The flow is described in docs/security/google-oauth.md. Every call needs the student's login.
 
@@ -409,4 +613,53 @@ export function finishGoogleConnect(accessToken, code, state) {
 /** POST /api/google/disconnect: revoke the access at Google and forget it. */
 export function disconnectGoogle(accessToken) {
   return googleRequest(accessToken, 'disconnect', { method: 'POST' })
+}
+
+// --- Semester dates (US 4.3.4, AB#30) ---------------------------------------------------------
+
+async function semesterRequest(accessToken, method, body) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/semester`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError(0, NO_CONNECTION_MESSAGE, { retryable: true })
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = 'Could not save your semester dates. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+      // A 422 from FastAPI: [{ msg: 'Value error, The semester must end ...' }]
+      else if (Array.isArray(data?.detail) && typeof data.detail[0]?.msg === 'string') {
+        detail = data.detail[0].msg.replace(/^Value error, /, '')
+      }
+    } catch {
+      // keep the general message
+    }
+    throw new ApiError(response.status, detail)
+  }
+  return response.status === 204 ? null : response.json()
+}
+
+/** GET /api/semester: { start_date, end_date } or null when the student has not set them. */
+export function fetchSemester(accessToken) {
+  return semesterRequest(accessToken, 'GET')
+}
+
+/** PUT /api/semester: save the dates ('YYYY-MM-DD'). */
+export function saveSemester(accessToken, startDate, endDate) {
+  return semesterRequest(accessToken, 'PUT', { start_date: startDate, end_date: endDate })
+}
+
+/** DELETE /api/semester: forget the dates; the calendar shows every month again. */
+export function clearSemester(accessToken) {
+  return semesterRequest(accessToken, 'DELETE')
 }

@@ -33,7 +33,7 @@ test("no web page or other extension can reach into the extension", () => {
 });
 
 test("content scripts never load the secret-handling files", () => {
-  for (const file of ["secure_storage.js", "api.js", "background.js", "popup.js"]) {
+  for (const file of ["secure_storage.js", "auth.js", "api.js", "background.js", "popup.js", "popup_signin.js"]) {
     assert.ok(!CONTENT_SCRIPTS.includes(file), `${file} runs on Moodle pages`);
   }
 });
@@ -63,12 +63,15 @@ test("every log line goes through the redacting Log, never console.* directly", 
   }
 });
 
-test("redact.js loads before any content script that logs, and the popup loads the secure storage", () => {
+test("redact.js loads before any content script that logs, and the popup handles no secrets", () => {
   assert.equal(CONTENT_SCRIPTS[0], "redact.js");
   const popup = read("popup.html");
-  const order = ["redact.js", "secure_storage.js", "popup.js"].map((f) => popup.indexOf(`src="${f}"`));
-  assert.ok(order.every((i) => i >= 0), "popup.html loads redact.js, secure_storage.js and popup.js");
+  const order = ["redact.js", "popup_signin.js", "popup.js"].map((f) => popup.indexOf(`src="${f}"`));
+  assert.ok(order.every((i) => i >= 0), "popup.html loads redact.js, popup_signin.js and popup.js");
   assert.deepEqual([...order].sort((a, b) => a - b), order, "in that order");
+  // Only the background worker reads the tokens (US 2.4.5).
+  for (const file of ["secure_storage.js", "auth.js"]) assert.ok(!popup.includes(file), `the popup loads ${file}`);
+  for (const file of ["popup.js", "popup_signin.js"]) assert.ok(!code(file).includes("TaskHubSecureStorage"), file);
 });
 
 // --- Part 2: background.js ---

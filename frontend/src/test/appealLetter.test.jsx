@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../supabase', () => ({ supabase: { auth: { signOut: vi.fn().mockResolvedValue({}) } } }))
 
 import AppealPage from '../pages/AppealPage'
+import { AI_TIMEOUT_MESSAGE, parseServerEvent, writeAppealLetter } from '../api'
 import { fillBlanks, remainingBlanks, todayForLetter } from '../appeal/letter'
 
 const BLANKS = ['[שם המרצה]', '[תאריך]', '[שם הסטודנט]', '[מספר זהות]']
@@ -41,7 +42,7 @@ function mockApi({ letterStatus = 200, letterBody } = {}) {
     })
   })
   vi.stubGlobal('fetch', fn)
-  return { letterCalls: () => fn.mock.calls.filter(([url]) => url.endsWith('/api/appeals/letter')) }
+  return { letterCalls: () => fn.mock.calls.filter(([url]) => url.endsWith('/api/appeals/letter/stream')) }
 }
 
 function renderPage() {
@@ -164,5 +165,98 @@ describe('AppealPage letter (US 5.4.2)', () => {
     await reachResult(user)
     await user.click(screen.getByRole('button', { name: 'Write the appeal letter' }))
     expect(await screen.findByText('Login page')).toBeInTheDocument()
+  })
+})
+
+// US 5.4.3 (AB#49): the letter streams in, with a progress line, and only the finished one is editable.
+function sseBody(blocks, { hold } = {}) {
+  const encoder = new TextEncoder()
+  let release
+  const held = new Promise((resolve) => (release = resolve))
+  const stream = new ReadableStream({
+    async start(controller) {
+      for (const [i, block] of blocks.entries()) {
+        if (hold && i === hold) await held
+        controller.enqueue(encoder.encode(block))
+      }
+      controller.close()
+    },
+  })
+  return { stream, release }
+}
+
+const event = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
+const BODY = { course: 'c', assignment: 'a', grader_comments: 'g', my_answer: 'm', confirmed: true }
+
+describe('writeAppealLetter streaming (US 5.4.3)', () => {
+  it('reports each part and resolves with the finished letter, even when events are split across reads', async () => {
+    const whole = event('partial', { letter: 'L1' }) + event('partial', { letter: 'L12' }) + event('done', { letter: LETTER, blanks: BLANKS })
+    const { stream } = sseBody([whole.slice(0, 15), whole.slice(15, 40), whole.slice(40)])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream }))
+    const parts = []
+    const result = await writeAppealLetter('tok', BODY, { onPartial: (t) => parts.push(t) })
+    expect(parts).toEqual(['L1', 'L12'])
+    expect(result).toEqual({ letter: LETTER, blanks: BLANKS })
+    expect(fetch.mock.calls[0][0]).toMatch(/\/api\/appeals\/letter\/stream$/)
+  })
+
+  it('an error event becomes a retryable error with the server message', async () => {
+    const { stream } = sseBody([event('partial', { letter: 'L' }), event('error', { detail: 'Busy.', retryable: true })])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream }))
+    await expect(writeAppealLetter('tok', BODY)).rejects.toMatchObject({ message: 'Busy.', retryable: true })
+  })
+
+  it('a stream that ends without the letter is a retryable error', async () => {
+    const { stream } = sseBody([event('partial', { letter: 'L' })])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream }))
+    await expect(writeAppealLetter('tok', BODY)).rejects.toMatchObject({ retryable: true })
+  })
+
+  it('gives up after the time limit, reading included', async () => {
+    const { stream } = sseBody([event('partial', { letter: 'L' }), 'never'], { hold: 1 })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream }))
+    await expect(writeAppealLetter('tok', BODY, { timeoutMs: 20 })).rejects.toMatchObject({
+      message: AI_TIMEOUT_MESSAGE,
+      retryable: true,
+    })
+  })
+
+  it('a 429 before the stream keeps its message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 429, json: async () => ({ detail: 'Daily limit.' }) }))
+    await expect(writeAppealLetter('tok', BODY)).rejects.toMatchObject({ status: 429, message: 'Daily limit.' })
+  })
+
+  it('reads one event', () => {
+    expect(parseServerEvent('event: done\ndata: {"a":1}')).toEqual({ name: 'done', data: { a: 1 } })
+    expect(parseServerEvent(': comment')).toBeNull()
+  })
+})
+
+describe('AppealPage letter progress (US 5.4.3)', () => {
+  it('shows the seconds and the letter filling in, then the editable letter', async () => {
+    const { stream, release } = sseBody(
+      [event('partial', { letter: 'שלום רב, אני מבקש' }), event('done', { letter: LETTER, blanks: BLANKS })],
+      { hold: 1 },
+    )
+    const fn = vi.fn((url) => {
+      if (url.endsWith('/api/tasks')) return Promise.resolve({ ok: true, status: 200, json: async () => [] })
+      if (url.endsWith('/api/appeals/analyze')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ analysis: ANALYSIS }) })
+      return Promise.resolve({ ok: true, status: 200, body: stream })
+    })
+    vi.stubGlobal('fetch', fn)
+    const user = userEvent.setup()
+    renderPage()
+    await reachResult(user)
+    await user.click(screen.getByRole('button', { name: 'Write the appeal letter' }))
+
+    expect(screen.getByText('Writing the letter…').closest('p')).toHaveTextContent(/Writing the letter… \d+ s/)
+    const preview = await screen.findByRole('region', { name: 'Letter being written' })
+    expect(preview).toHaveTextContent('שלום רב, אני מבקש')
+    expect(screen.queryByLabelText('Letter text')).not.toBeInTheDocument() // not editable yet
+
+    release()
+    expect(await screen.findByLabelText('Letter text')).toHaveValue(LETTER)
+    expect(screen.queryByRole('region', { name: 'Letter being written' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Writing the letter…')).not.toBeInTheDocument()
   })
 })

@@ -41,13 +41,16 @@ Other states replace the list (AB#110):
 ```
 App (routes, session)
 ├── /login → LoginPage            placeholder until US 1.1.2 (AB#188)
+├── /signup → SignupPage         US 1.1.5: create account, then "Confirm your email"
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
+             ├── "Last update from Moodle"  US 3.3.2: the newest synced_at of the tasks
              ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
              ├── DeadlineFilter    US 4.2.2: All / Today / This week / This month / Custom (From, To)
              ├── SearchResults     US 4.3.1: the matching tasks while the box has text (filtered by the range too)
              └── TaskCard × n      title, course, deadline, status, AI summary,
                                    the student's notes and the "deadline changed" notice (US 3.3.3),
+                                   "Updated on Moodle <time>" on a changed task (US 3.3.2),
                                    the searched words marked (US 4.3.1)
 ```
 
@@ -166,10 +169,10 @@ Moodle owns the title, the description and the deadline: every sync overwrites t
 
 A **Course** dropdown under the deadline filter: "All courses" and each of the student's courses with its number of tasks, sorted by name ("No course" last). Choosing a course shows only its tasks; "Show all courses" clears it.
 
-- **Remembered between sessions** (the acceptance criterion): the chosen course is kept in this browser's `localStorage` (`taskhub.courseFilter`), so it is still chosen after closing the tab, a reload or signing in again. If that course has no tasks any more, the dashboard shows all courses instead of an empty list.
+- **Remembered between sessions** (the acceptance criterion): the chosen course is kept in this browser's `localStorage` under a key for each student (`taskhub.courseFilter.<user id>`, the id read from the access token), so it is still chosen after closing the tab, a reload or signing in again, and another student who signs in on the same browser does not get it. If that course has no tasks any more, the dashboard shows all courses instead of an empty list.
 - **Combines** with the deadline filter and with the search: the line above the list says both ("2 of 9 tasks due this week in Algorithms").
 - A course is identified by Moodle's course id when the task has one, else by its name (`frontend/src/tasks/courseFilter.js`, the same rule as `backend/app/courses.py`).
-- The list is built from the tasks the dashboard already has, so the page still loads with one request (US 4.1.2) and the filter works on the saved tasks offline. `GET /api/courses` returns the same list for other clients.
+- The list is built from the tasks the dashboard already has, so the page still loads with one request (US 4.1.2) and the filter works on the saved tasks offline. `GET /api/courses` returns the same list, in the same order (case-insensitive, by character code, like the server's `casefold()` sort), for other clients.
 - Hidden when all the tasks are from one course.
 - Tests: `frontend/src/test/courseFilter.test.jsx`, `backend/tests/test_courses.py`.
 

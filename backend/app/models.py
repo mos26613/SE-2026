@@ -76,6 +76,9 @@ class TaskOut(BaseModel):
     deadline_change_pending: bool = Field(
         False, description="Moodle moved the deadline of a task with notes, and the student has not acknowledged it yet"
     )
+    synced_at: Optional[datetime] = Field(
+        None, description="When the sync last saved Moodle's details of this task (US 3.3.2). Not changed by notes"
+    )
 
 
 class CourseOut(BaseModel):
@@ -133,3 +136,9 @@ class SyncResponse(BaseModel):
     unchanged: int = Field(0, description="Saved tasks that came back identical; not rewritten")
     filtered_out: int = Field(..., description="Tasks Gemini marked as not relevant (still saved, hidden by default)")
     ai_applied: bool = Field(..., description="False if Gemini was skipped or failed; tasks were saved anyway")
+    calendar_updated: int = Field(
+        0, description="Google Calendar events updated because their task changed on Moodle (US 3.3.2)"
+    )
+    calendar_failed: int = Field(
+        0, description="Events still out of date after this sync (Google busy or not connected); the next sync retries"
+    )

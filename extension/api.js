@@ -1,6 +1,7 @@
 // Secure calls from the extension to the Task Hub backend (User Story 2.4.4, AB#485).
 //
-// Every request to our backend goes through authorizedFetch(), which makes sure that:
+// Every request to our backend goes through authorizedFetch(), or publicFetch() for signing in and
+// refreshing the login (US 2.4.5, auth.js), which make sure that:
 //   - the address is HTTPS. Plain http:// is allowed only for localhost, while developing (Task 498);
 //   - the student's Task Hub login token goes in the Authorization header. Without a token nothing is
 //     sent at all, instead of a request the server can only refuse (Task 499);
@@ -28,16 +29,25 @@
     NETWORK: "NETWORK",
     SERVER: "SERVER",
     HTTP: "HTTP",
+    // Signing in (US 2.4.5)
+    BAD_CREDENTIALS: "BAD_CREDENTIALS",
+    EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
+    INVALID_EMAIL: "INVALID_EMAIL",
+    TOO_MANY_ATTEMPTS: "TOO_MANY_ATTEMPTS",
   };
   const MESSAGES = {
     INSECURE_URL: "החיבור לשרת Task Hub אינו מאובטח (HTTPS), ולכן הנתונים לא נשלחו.",
-    NO_TOKEN: "לא מחובר/ת ל-Task Hub. הדבק/י את טוקן ההתחברות למטה ואז סנכרן/י שוב.",
-    BAD_TOKEN: "טוקן ההתחברות ל-Task Hub אינו תקין. הדבק/י אותו מחדש למטה.",
-    AUTH_EXPIRED: "ההתחברות ל-Task Hub פגה. הדבק/י טוקן חדש למטה.",
-    TIMEOUT: "שרת Task Hub לא ענה בזמן (15 שניות). נסה/י לסנכרן שוב בעוד רגע.",
+    NO_TOKEN: "לא מחובר/ת ל-Task Hub. התחבר/י למטה ואז סנכרן/י שוב.",
+    BAD_TOKEN: "ההתחברות ל-Task Hub אינה תקינה. התחבר/י שוב למטה.",
+    AUTH_EXPIRED: "ההתחברות ל-Task Hub פגה. התחבר/י שוב למטה.",
+    TIMEOUT: "שרת Task Hub לא ענה בזמן (15 שניות). נסה/י שוב בעוד רגע.",
     NETWORK: "אין חיבור לשרת Task Hub. בדוק/בדקי את החיבור לאינטרנט ונסה/י שוב.",
-    SERVER: "שרת Task Hub נתקל בשגיאה. נסה/י לסנכרן שוב מאוחר יותר.",
+    SERVER: "שרת Task Hub נתקל בשגיאה. נסה/י שוב מאוחר יותר.",
     HTTP: "שרת Task Hub דחה את הבקשה",
+    BAD_CREDENTIALS: "האימייל או הסיסמה שגויים.",
+    EMAIL_NOT_VERIFIED: "האימייל עדיין לא אומת. לחץ/י על הקישור ששלחנו אליך בהרשמה.",
+    INVALID_EMAIL: "כתובת האימייל אינה תקינה.",
+    TOO_MANY_ATTEMPTS: "יותר מדי ניסיונות. המתן/י דקה ונסה/י שוב.",
   };
   const STATUS_FOR_CODE = {
     NO_TOKEN: STATUS.NO_TOKEN,
@@ -72,6 +82,13 @@
     return typeof token === "string" && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token);
   }
 
+  // May this token be sent to `url`? A JWT; or, only to a backend on this computer, the token it gives
+  // out when it runs without Supabase ("dev-access-...", backend/app/routers/auth.py).
+  function isUsableToken(token, url) {
+    if (looksLikeJwt(token)) return true;
+    return typeof token === "string" && /^dev-access-[A-Za-z0-9_-]+$/.test(token) && LOCAL_HOSTS.has(new URL(url).hostname);
+  }
+
   async function readDetail(response) {
     try {
       const body = await response.json();
@@ -82,23 +99,8 @@
   }
 
   // Sends one request to the backend and returns its JSON answer. Throws ApiError.
-  //   path       "/tasks/sync"
-  //   token      the student's Task Hub login token (chrome.storage.local jwtToken)
-  //   body       sent as JSON
-  //   fetchImpl, baseUrl, timeoutMs   for tests
-  async function authorizedFetch(path, {
-    method = "POST",
-    body,
-    token,
-    fetchImpl = root.fetch,
-    baseUrl = API_BASE_URL,
-    timeoutMs = REQUEST_TIMEOUT_MS,
-  } = {}) {
-    const url = `${baseUrl}${path}`;
-    if (!isSecureApiUrl(url)) throw new ApiError(CODES.INSECURE_URL);
-    if (!token) throw new ApiError(CODES.NO_TOKEN);
-    if (!looksLikeJwt(token)) throw new ApiError(CODES.BAD_TOKEN);
-
+  //   refusals   { httpStatus: error code } for the answers that mean something for this request
+  async function send(url, { method, headers, body, refusals, fetchImpl, timeoutMs }) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -106,28 +108,25 @@
       try {
         response = await fetchImpl(url, {
           method,
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json", ...headers },
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: controller.signal,
           credentials: "omit", // the token is the only credential; never send cookies to the API
-          redirect: "error", // a redirect could move the token to another address
+          redirect: "error", // a redirect could move the token or password to another address
         });
       } catch (error) {
         throw new ApiError(controller.signal.aborted ? CODES.TIMEOUT : CODES.NETWORK);
       }
 
-      if (response.status === 401) throw new ApiError(CODES.AUTH_EXPIRED, { httpStatus: 401 });
-      if (response.status === 403) {
-        // Our login was refused, unless the server refused plain HTTP (ENFORCE_HTTPS).
-        const detail = await readDetail(response);
-        throw new ApiError(detail === HTTPS_REQUIRED ? CODES.INSECURE_URL : CODES.AUTH_EXPIRED, { httpStatus: 403 });
+      const httpStatus = response.status;
+      // The server refused plain HTTP (ENFORCE_HTTPS): nothing to do with the login.
+      if (httpStatus === 403 && (await readDetail(response)) === HTTPS_REQUIRED) {
+        throw new ApiError(CODES.INSECURE_URL, { httpStatus });
       }
-      if (response.status >= 500) throw new ApiError(CODES.SERVER, { httpStatus: response.status });
+      if (refusals[httpStatus]) throw new ApiError(refusals[httpStatus], { httpStatus });
+      if (httpStatus >= 500) throw new ApiError(CODES.SERVER, { httpStatus });
       if (!response.ok) {
-        throw new ApiError(CODES.HTTP, {
-          httpStatus: response.status,
-          message: `${MESSAGES.HTTP} (${response.status}).`,
-        });
+        throw new ApiError(CODES.HTTP, { httpStatus, message: `${MESSAGES.HTTP} (${httpStatus}).` });
       }
 
       try {
@@ -141,9 +140,49 @@
     }
   }
 
+  // A request with the student's login.
+  //   path       "/tasks/sync"
+  //   token      the student's Task Hub access token
+  //   body       sent as JSON
+  //   fetchImpl, baseUrl, timeoutMs   for tests
+  async function authorizedFetch(path, {
+    method = "POST",
+    body,
+    token,
+    fetchImpl = root.fetch,
+    baseUrl = API_BASE_URL,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  } = {}) {
+    const url = `${baseUrl}${path}`;
+    if (!isSecureApiUrl(url)) throw new ApiError(CODES.INSECURE_URL);
+    if (!token) throw new ApiError(CODES.NO_TOKEN);
+    if (!isUsableToken(token, url)) throw new ApiError(CODES.BAD_TOKEN);
+    return send(url, {
+      method,
+      headers: { Authorization: `Bearer ${token}` },
+      body,
+      refusals: { 401: CODES.AUTH_EXPIRED, 403: CODES.AUTH_EXPIRED },
+      fetchImpl,
+      timeoutMs,
+    });
+  }
+
+  // A POST before there is a login: signing in, and refreshing the login (US 2.4.5).
+  async function publicFetch(path, {
+    body,
+    refusals = {},
+    fetchImpl = root.fetch,
+    baseUrl = API_BASE_URL,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  } = {}) {
+    const url = `${baseUrl}${path}`;
+    if (!isSecureApiUrl(url)) throw new ApiError(CODES.INSECURE_URL);
+    return send(url, { method: "POST", headers: {}, body, refusals, fetchImpl, timeoutMs });
+  }
+
   const api = {
     API_BASE_URL, REQUEST_TIMEOUT_MS, HTTPS_REQUIRED, STATUS, CODES, MESSAGES,
-    ApiError, isSecureApiUrl, looksLikeJwt, authorizedFetch,
+    ApiError, isSecureApiUrl, looksLikeJwt, isUsableToken, authorizedFetch, publicFetch,
   };
   root.TaskHubApi = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

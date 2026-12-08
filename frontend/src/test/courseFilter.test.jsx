@@ -10,7 +10,7 @@ vi.mock('../supabase', () => ({
 
 import DashboardPage from '../pages/DashboardPage'
 import { SEARCH_DELAY_MS } from '../components/SearchBar'
-import { coursesFromTasks, courseKey, filterByCourse } from '../tasks/courseFilter'
+import { coursesFromTasks, courseKey, filterByCourse, userIdFromToken } from '../tasks/courseFilter'
 
 const NOW = new Date('2026-12-09T10:00:00+02:00')
 const TASKS = [
@@ -32,11 +32,17 @@ function mockApi(tasks = TASKS) {
   return fn
 }
 
-function renderDashboard() {
+// A Supabase access token is a JWT; the dashboard reads only the student id (`sub`) from it.
+const tokenFor = (sub) => `header.${btoa(JSON.stringify({ sub, role: 'authenticated' })).replace(/=+$/, '')}.signature`
+const ALICE = 'aaaaaaaa-1111-4111-8111-111111111111'
+const BOB = 'bbbbbbbb-2222-4222-8222-222222222222'
+const ALICE_KEY = `taskhub.courseFilter.${ALICE}`
+
+function renderDashboard(token = tokenFor(ALICE)) {
   return render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
-        <Route path="/" element={<DashboardPage token="student-token" />} />
+        <Route path="/" element={<DashboardPage token={token} />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -78,6 +84,19 @@ describe('course list and filtering (tasks/courseFilter.js)', () => {
       ['Physics', 1],
       ['No course', 1],
     ])
+  })
+
+  it('sorts like the server: ignoring case, by character code, English before Hebrew', () => {
+    const names = coursesFromTasks([
+      { course_name: 'מבני נתונים' }, { course_name: 'calculus' }, { course_name: 'Algorithms' }, { course_name: 'אלגברה' },
+    ]).map((c) => c.name)
+    expect(names).toEqual(['Algorithms', 'calculus', 'אלגברה', 'מבני נתונים'])
+  })
+
+  it('reads the student id from the access token', () => {
+    expect(userIdFromToken(tokenFor(ALICE))).toBe(ALICE)
+    expect(userIdFromToken('not-a-token')).toBe('')
+    expect(userIdFromToken(undefined)).toBe('')
   })
 
   it('keeps only the tasks of the chosen course, or all of them', () => {
@@ -148,14 +167,38 @@ describe('Remembered between sessions (task 81, the acceptance criterion)', () =
   })
 
   it('remembers "All courses" too, by clearing the saved course', async () => {
-    localStorage.setItem('taskhub.courseFilter', 'id:22')
+    localStorage.setItem(ALICE_KEY, 'id:22')
     await open()
     fireEvent.change(courseSelect(), { target: { value: '' } })
-    expect(localStorage.getItem('taskhub.courseFilter')).toBeNull()
+    expect(localStorage.getItem(ALICE_KEY)).toBeNull()
+  })
+
+  it("another student signing in on the same browser does not get the first student's choice", async () => {
+    const first = renderDashboard(tokenFor(ALICE))
+    await screen.findByRole('combobox', { name: /Course/ })
+    fireEvent.change(courseSelect(), { target: { value: 'id:33' } })
+    first.unmount()
+
+    const second = renderDashboard(tokenFor(BOB))
+    await screen.findByRole('combobox', { name: /Course/ })
+    expect(courseSelect()).toHaveValue('')
+    expect(shownTitles()).toHaveLength(4)
+    second.unmount()
+
+    await open() // Alice again
+    expect(courseSelect()).toHaveValue('id:33')
+  })
+
+  it('remembers nothing when the student id cannot be read', async () => {
+    renderDashboard('not-a-jwt')
+    await screen.findByRole('combobox', { name: /Course/ })
+    fireEvent.change(courseSelect(), { target: { value: 'id:22' } })
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('taskhub.courseFilter'))).toEqual([])
+    expect(shownTitles()).toEqual(['Homework this week', 'Homework this month'])
   })
 
   it('shows every task when the remembered course has no tasks any more', async () => {
-    localStorage.setItem('taskhub.courseFilter', 'id:999')
+    localStorage.setItem(ALICE_KEY, 'id:999')
     await open()
     expect(courseSelect()).toHaveValue('')
     expect(shownTitles()).toHaveLength(4)

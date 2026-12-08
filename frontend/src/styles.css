@@ -70,6 +70,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .task-title { margin: 0; font-size: 1.05rem; grid-column: 1; }
 .task-title a { color: inherit; }
 .task-course, .task-deadline, .task-summary { margin: 0; color: var(--muted); grid-column: 1; }
+.task-updated { margin: 0; color: var(--muted); grid-column: 1; font-size: 0.85rem; }
 /* The student's notes and the deadline-change notice (US 3.3.3) span the whole card. */
 .deadline-notice, .task-notes, .task-notes-form, .task-card > .link-button, .task-save-error { grid-column: 1 / -1; }
 .deadline-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.5rem; padding: 0.6rem 0.8rem; border: 1px solid #f9a825; border-left-width: 4px; border-radius: 8px; }
@@ -258,3 +259,12 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Course filter (US 4.3.2) */
 .course-filter { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
 .course-filter select { margin-inline-start: 0.4rem; max-width: 100%; }
+
+/* Semester dates (US 4.3.4) */
+.semester-settings { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
+.semester-settings p { margin: 0; }
+.semester-settings form { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: wrap; }
+.semester-settings label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
+.semester-settings .form-error { flex-basis: 100%; margin: 0; color: #c62828; }
+.calendar-day.outside-semester { opacity: 0.35; background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0, 0, 0, 0.04) 6px 12px); }
+.calendar-nav button:disabled { opacity: 0.4; cursor: not-allowed; }

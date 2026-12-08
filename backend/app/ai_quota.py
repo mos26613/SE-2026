@@ -188,13 +188,20 @@ def check(store: UsageStore, user_id: str, settings: Settings, now: Optional[dat
 
 @contextmanager
 def metered(
-    store: UsageStore, user_id: str, settings: Settings, purpose: str, response: Optional[Response] = None
+    store: UsageStore,
+    user_id: str,
+    settings: Settings,
+    purpose: str,
+    response: Optional[Response] = None,
+    *,
+    check_quota: bool = True,
 ) -> Iterator[Meter]:
     """Wrap one AI request: check the quota, meter the Gemini calls inside, save one usage row.
 
     On success, `response` gets the X-AI-Requests-Remaining header (the requests left after this one).
+    check_quota=False when the caller already called check() (a streamed answer checks before it starts).
     """
-    left = check(store, user_id, settings)
+    left = check(store, user_id, settings) if check_quota else None
     meter = Meter(purpose=purpose)
     token = _current.set(meter)
     succeeded = False

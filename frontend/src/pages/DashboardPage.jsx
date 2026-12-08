@@ -10,10 +10,12 @@ import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 import { useNow } from '../tasks/countdown'
-import { ALL_COURSES, coursesFromTasks, filterByCourse, readSavedCourse, saveCourse } from '../tasks/courseFilter'
+import { ALL_COURSES, coursesFromTasks, filterByCourse, readSavedCourse, saveCourse, userIdFromToken } from '../tasks/courseFilter'
+import { formatDeadline } from '../format'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
 import { groupIntoSections } from '../tasks/sections'
+import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
@@ -63,12 +65,13 @@ export default function DashboardPage({ token }) {
     [setSearchParams],
   )
 
-  // The course filter (US 4.3.2) is remembered between sessions (tasks/courseFilter.js).
-  const [course, setCourseState] = useState(readSavedCourse)
+  // The course filter (US 4.3.2) is remembered between sessions, for each student (tasks/courseFilter.js).
+  const userId = userIdFromToken(token)
+  const [course, setCourseState] = useState(() => readSavedCourse(userId))
   const setCourse = useCallback((key) => {
     setCourseState(key)
-    saveCourse(key)
-  }, [])
+    saveCourse(userId, key)
+  }, [userId])
 
   const signOut = useCallback(async () => {
     clearChatHistory() // the conversation belongs to this login session (US 5.3.1)
@@ -156,6 +159,8 @@ export default function DashboardPage({ token }) {
     setFilter(NO_FILTER)
     setCourse(ALL_COURSES)
   }
+  // US 3.3.2: the newest change the sync saved from Moodle, so the student sees how fresh the list is.
+  const syncedAt = lastSyncedAt(state.tasks)
 
   return (
     <div className="dashboard">
@@ -172,6 +177,12 @@ export default function DashboardPage({ token }) {
       </header>
 
       {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}
+
+      {state.status === 'ready' && syncedAt && (
+        <p className="hint last-synced">
+          Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+        </p>
+      )}
 
       <main>
         {state.status === 'loading' && (

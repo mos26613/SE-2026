@@ -13,7 +13,7 @@ import { containsMatch, highlight, snippet } from '../tasks/highlight'
  * The student's own notes, and the "deadline changed" notice (US 3.3.3, AB#418). The title, the
  * description and the deadline always come from Moodle; the student writes only the notes. When
  * Moodle moves the deadline of a task with notes, the card says from when to when, until the
- * student presses "Got it".
+ * student presses "Got it". A task that changed on Moodle says when it was updated (US 3.3.2, AB#413).
  *
  * `onSave(changes)` saves { notes } or { acknowledge_deadline_change: true } and throws an error
  * with a message for the student when it fails. Without it the card is read-only.
@@ -103,6 +103,12 @@ export default function TaskCard({ task, now, onSave, highlight: query = '' }) {
             </button>
           )}
         </div>
+      )}
+
+      {task.is_modified && task.synced_at && (
+        <p className="task-updated">
+          Updated on Moodle <time dateTime={task.synced_at}>{formatDeadline(task.synced_at)}</time>
+        </p>
       )}
 
       {task.ai_summary && <p className="task-summary" dir="auto">{highlight(task.ai_summary, query)}</p>}

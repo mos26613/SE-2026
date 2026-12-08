@@ -6,13 +6,27 @@
 //   "none"                   for tasks without a course
 // ALL_COURSES ("") means no course filter.
 //
-// The chosen course is remembered in this browser between sessions (task AB#81): it is kept in
-// localStorage, so it is still selected after closing the tab, a reload or signing in again. If that
-// course has no tasks any more, the dashboard shows all courses instead of an empty list.
+// The chosen course is remembered between sessions (task AB#81): it is kept in localStorage under a
+// key of its own for each student (`taskhub.courseFilter.<user id>`), so it is still selected after
+// closing the tab, a reload or signing in again, and another student signing in on the same browser
+// does not get it. If that course has no tasks any more, the dashboard shows all courses instead.
 
 export const ALL_COURSES = ''
 export const NO_COURSE_KEY = 'none'
-const STORAGE_KEY = 'taskhub.courseFilter'
+const STORAGE_PREFIX = 'taskhub.courseFilter'
+
+/** The student's id (`sub`) from their Supabase access token, or '' when it cannot be read. */
+export function userIdFromToken(token) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const sub = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, '='))).sub
+    return typeof sub === 'string' ? sub : ''
+  } catch {
+    return ''
+  }
+}
+
+const storageKey = (userId) => `${STORAGE_PREFIX}.${userId}`
 
 export function courseKey(task) {
   if (task?.moodle_course_id !== null && task?.moodle_course_id !== undefined) return `id:${task.moodle_course_id}`
@@ -27,8 +41,10 @@ export function filterByCourse(tasks, key) {
 }
 
 /**
- * The course list built from the tasks, the same list as GET /api/courses: [{ key, name, task_count }],
- * sorted by name, "No course" last. The dashboard builds it from the tasks it already has, so it
+ * The course list built from the tasks, the same list in the same order as GET /api/courses:
+ * [{ key, name, task_count }], sorted by name ignoring case, by character code like the server's
+ * casefold() sort (not by locale, which could order mixed Hebrew and English names differently),
+ * "No course" last. The dashboard builds it from the tasks it already has, so it
  * still loads with one request (US 4.1.2) and the list also works with the saved tasks offline.
  */
 export function coursesFromTasks(tasks) {
@@ -41,24 +57,35 @@ export function coursesFromTasks(tasks) {
     course.task_count += 1
     byKey.set(key, course)
   }
-  return [...byKey.values()].sort((a, b) =>
-    a.key === NO_COURSE_KEY ? 1 : b.key === NO_COURSE_KEY ? -1 : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
-  )
+  const order = (c) => [c.key === NO_COURSE_KEY ? 1 : 0, c.name.toLowerCase(), c.key]
+  return [...byKey.values()].sort((a, b) => {
+    const [x, y] = [order(a), order(b)]
+    for (let i = 0; i < x.length; i += 1) {
+      if (x[i] < y[i]) return -1
+      if (x[i] > y[i]) return 1
+    }
+    return 0
+  })
 }
 
-/** The remembered course, or ALL_COURSES. Storage can be blocked (private mode): then nothing is remembered. */
-export function readSavedCourse() {
+/**
+ * The course this student chose last, or ALL_COURSES. Nothing is remembered without a student id, or
+ * when storage is blocked (private mode).
+ */
+export function readSavedCourse(userId) {
+  if (!userId) return ALL_COURSES
   try {
-    return window.localStorage.getItem(STORAGE_KEY) ?? ALL_COURSES
+    return window.localStorage.getItem(storageKey(userId)) ?? ALL_COURSES
   } catch {
     return ALL_COURSES
   }
 }
 
-export function saveCourse(key) {
+export function saveCourse(userId, key) {
+  if (!userId) return
   try {
-    if (key) window.localStorage.setItem(STORAGE_KEY, key)
-    else window.localStorage.removeItem(STORAGE_KEY)
+    if (key) window.localStorage.setItem(storageKey(userId), key)
+    else window.localStorage.removeItem(storageKey(userId))
   } catch {
     // Storage blocked: the filter still works for this visit.
   }
