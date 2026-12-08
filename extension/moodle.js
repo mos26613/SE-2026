@@ -157,6 +157,9 @@
       const response = await fetchFn(endpoint, {
         method: "POST",
         credentials: "same-origin",
+        // A redirect to Microsoft's sign-in can't be followed from here: it would fail like a network
+        // error and hide that the login is gone. Unfollowed, it is an "opaqueredirect" (AB#595).
+        redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify([{ index: 0, methodname: "core_calendar_get_action_events_by_timesort", args }]),
       });
