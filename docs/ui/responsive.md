@@ -36,8 +36,8 @@ filters can be reached with Tab.
 
 ## Screen sizes (task 57)
 
-The tests check the stylesheet's rules for each breakpoint; jsdom cannot measure a layout. Checked by
-hand in the browser's device toolbar (Chrome DevTools, light and dark mode) at:
+The tests check the stylesheet's rules for each breakpoint; jsdom cannot measure a layout, so the
+layout itself is checked by hand in the browser's device toolbar (Chrome DevTools, light and dark mode) at:
 
 | Size | Device | Check |
 |---|---|---|
