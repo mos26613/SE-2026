@@ -63,7 +63,8 @@ class Settings(BaseSettings):
     jwt_audience: str = "authenticated"  # the `aud` claim of Supabase access tokens
 
     # Which websites may call the API from a browser (the dashboard, the extension).
-    # Comma-separated, e.g. "http://localhost:5173,chrome-extension://abcdefg"
+    # Comma-separated exact origins, e.g. "http://localhost:5173,https://hub.example.com". "*" and other
+    # wildcards, "null" and addresses with a path are refused at startup (US 1.3.3, see transport.py).
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     # The Chrome extension IDs that may call the API (US 2.4.4, see transport.py). Comma-separated,
     # either the bare ID or "chrome-extension://<id>". Empty in dev mode = any extension (Load unpacked
@@ -84,6 +85,8 @@ class Settings(BaseSettings):
     # Safety limit on how many tasks one sync request may send.
     max_tasks_per_sync: int = 200
 
+    # Requests per minute from one IP address, to the whole API together (US 1.3.3, see rate_limit.py).
+    api_rate_limit_per_minute: int = Field(100, ge=1)
     # Rate limiting of the sync endpoint (US 3.1.4, see rate_limit.py). The extension syncs at most once
     # every 15 minutes by itself, so 10 per minute leaves room for the "sync now" button and retries.
     rate_limit_enabled: bool = True
@@ -93,6 +96,10 @@ class Settings(BaseSettings):
     # Supabase allows 30 sign-ins and sign-ups per 5 minutes per IP, and it sees one IP, this server's,
     # for all students. 5 per minute is plenty for a student who mistyped the password a few times.
     login_rate_limit_ip_per_minute: int = 5
+    # Sign-ups per minute from one IP address (US 1.1.5, AB#580). Each one makes Supabase send an email,
+    # and Supabase's own email limit is small and shared by every student, so a script must not be able
+    # to use it up. A student signs up once; 3 leaves room for a typo in the email.
+    signup_rate_limit_ip_per_minute: int = 3
     # How many worker processes serve the API (the Docker image runs 4, US 1.2.4). uvicorn reads the same
     # WEB_CONCURRENCY variable. The in-memory rate limits are divided by it, see rate_limit.per_worker().
     web_concurrency: int = Field(1, ge=1, le=64)
@@ -105,6 +112,8 @@ class Settings(BaseSettings):
     ai_daily_request_limit: int = 30
     ai_daily_token_limit: int = 200_000  # a backstop: long chat histories cost more per request
     ai_rate_limit_per_minute: int = 6  # per student, on each AI endpoint
+    # Adding a deadline to Google Calendar (US 3.4.1): each one is a few calls to Google.
+    calendar_export_rate_limit_per_minute: int = 60  # per student
 
     # Connecting a Google account (US 4.4.1, see google_oauth.py and docs/security/google-oauth.md).
     # From the OAuth client in Google Cloud (Web application). All three empty = the feature is off.
@@ -137,13 +146,26 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        from .transport import trusted_origin
+
+        return [trusted_origin(o) for o in self.cors_origins.split(",") if o.strip()]
 
     @property
     def extension_origin_list(self) -> list[str]:
         from .transport import extension_origin
 
         return [extension_origin(o) for o in self.extension_origins.split(",") if o.strip()]
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _check_cors_origins(cls, value: str) -> str:
+        # "*" would open the API to every website, and an address with a path would never match.
+        from .transport import trusted_origin
+
+        for item in value.split(","):
+            if item.strip():
+                trusted_origin(item)
+        return value
 
     @field_validator("extension_origins")
     @classmethod

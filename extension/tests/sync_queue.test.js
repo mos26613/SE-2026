@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const Q = require("../sync_queue.js");
-const { fakeStorage, loadBackground, TEST_JWT } = require("./helpers/background_harness.js");
+const { fakeStorage, loadBackground, flush, TEST_JWT } = require("./helpers/background_harness.js");
 
 const task = (id, extra = {}) => ({
   moodle_id: String(id), title: `HW ${id}`, course_name: "Algorithms", moodle_course_id: "10", ...extra,
@@ -328,15 +328,147 @@ for (const status of ["LOGGED_OUT", "SESSION_EXPIRED"]) {
   });
 }
 
-test("background: no login token keeps the tasks, and they go out with the first sync after signing in", async (t) => {
-  const bg = await start(t, { storage: fakeStorage() });
-  await sync(bg, [task(1)]);
-  assert.equal(bg.storage.data.syncStatus, "NO_TOKEN");
-  assert.equal(bg.fetches.length, 0);
-  assert.deepEqual(bg.alarms, {});
-  await bg.secrets.setSecret("jwtToken", TEST_JWT);
-  await sync(bg, [task(2)]);
-  assert.deepEqual(bg.fetches[0].body.tasks.map((x) => x.moodle_id), ["1", "2"]);
+// Signing in and out (US 2.4.5): one student's tasks are never sent with another's login.
+const ANNA = "anna@example.com";
+const BEN = "ben@example.com";
+const tokenOf = (email) => ["accessheader", `${email.split("@")[0]}payload`, "accesssignature"].join(".");
+const json = (status, body = {}) => ({ ok: status < 400, status, json: async () => body });
+
+// A backend with sign-in. `world.sync` answers /tasks/sync and `world.refresh` /auth/refresh.
+async function students(t, storage = fakeStorage()) {
+  const world = { sync: ok, refresh: () => json(401) };
+  const bg = await start(t, {
+    storage,
+    answer: (url, init) => {
+      if (url.endsWith("/auth/login")) {
+        const { email } = JSON.parse(init.body);
+        return json(200, { access_token: tokenOf(email), refresh_token: "r", email });
+      }
+      return url.endsWith("/auth/refresh") ? world.refresh() : world.sync(url, init);
+    },
+  });
+  const popup = (message) => new Promise((resolve) => bg.listeners.message(message, { url: "chrome-extension://id/popup.html" }, resolve));
+  Object.assign(world, {
+    bg,
+    signIn: async (email) => {
+      assert.equal((await popup({ type: "SIGN_IN", email, password: "x" })).success, true);
+      // Signing in sends the queue without waiting for it: wait until nothing happens any more.
+      for (let before = -1; before !== bg.storage.writes.length;) {
+        before = bg.storage.writes.length;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    },
+    signOut: async () => assert.equal((await popup({ type: "SIGN_OUT" })).success, true),
+    // Every task the backend was sent, as "whose token: task id".
+    sent: () => bg.fetches.filter((f) => f.url.endsWith("/tasks/sync")).flatMap((f) =>
+      f.body.tasks.map((x) => `${f.headers.Authorization.includes("anna") ? "anna" : "ben"}: ${x.moodle_id}`)),
+    ids: () => ((bg.storage.data.syncQueue || {}).items || []).map((i) => i.id),
+  });
+  return world;
+}
+
+test("signing out empties the queue and cancels the retry", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  w.sync = down;
+  await sync(w.bg);
+  assert.deepEqual(w.ids(), ["1"]);
+  assert.deepEqual(w.bg.alarms, { [Q.ALARM]: 1 });
+  await w.signOut();
+  assert.deepEqual(w.ids(), []);
+  assert.deepEqual(w.bg.alarms, {});
+  w.sync = ok;
+  await w.signIn(BEN);
+  assert.ok(!w.sent().some((s) => s.startsWith("ben")));
+});
+
+test("signing out works even when the queue can't be emptied, and the next student still gets nothing", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  w.sync = down;
+  await sync(w.bg);
+  const { set } = w.bg.storage;
+  w.bg.storage.set = async (items) => { if ("syncQueue" in items) throw new Error("storage"); return set(items); };
+  await w.signOut();
+  w.bg.storage.set = set;
+  w.sync = ok;
+  await w.signIn(BEN);
+  assert.ok(!w.sent().some((s) => s.startsWith("ben")));
+  assert.deepEqual(w.ids(), []);
+});
+
+test("a login that expired: the same student signs in again, and the queue is sent at once", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  w.sync = () => json(401);
+  await sync(w.bg);
+  assert.equal(w.bg.storage.data.syncStatus, "AUTH_EXPIRED");
+  assert.deepEqual(w.ids(), ["1"]);
+  assert.deepEqual(w.bg.alarms, {});
+  w.sync = ok;
+  await w.signIn(ANNA.toUpperCase());
+  assert.equal(w.sent().length, 2);
+  assert.equal(w.bg.storage.data.syncStatus, "CONNECTED");
+});
+
+test("a login that expired: another student signs in, and gets none of the first one's tasks", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  w.sync = () => json(401);
+  await sync(w.bg);
+  w.sync = ok;
+  await w.signIn(BEN);
+  assert.deepEqual(w.ids(), []);
+  await sync(w.bg, [task(2)]);
+  assert.deepEqual(w.sent(), ["anna: 1", "ben: 2"]);
+});
+
+test("nobody signed in: nothing is saved or sent, so the next student gets nothing", async (t) => {
+  const w = await students(t);
+  await sync(w.bg);
+  assert.equal(w.bg.storage.data.syncStatus, "NO_TOKEN");
+  assert.deepEqual(w.ids(), []);
+  await w.signIn(BEN);
+  assert.deepEqual(w.sent(), []);
+});
+
+test("another student signs in while a request is being sent: the rest of the queue is not sent as them", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  let switched = null;
+  w.sync = () => {
+    if (!switched) switched = w.signOut();
+    return switched.then(ok);
+  };
+  await sync(w.bg, many(450));
+  await w.signIn(BEN);
+  assert.equal(w.sent().length, 200);
+  assert.ok(w.sent().every((s) => s.startsWith("anna")));
+});
+
+test("another student signs in while the login is refreshed: the request is not sent again as them", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  w.sync = (url, init) => (init.headers.Authorization.includes("anna") ? json(401) : ok());
+  let signedIn;
+  w.refresh = async () => {
+    await w.signOut();
+    signedIn = w.signIn(BEN); // its retry waits behind this sync
+    while (!w.bg.fetches.some((f) => f.url.endsWith("/auth/login") && f.body.email === BEN)) await new Promise(setImmediate);
+    await flush();
+    return json(200, { access_token: tokenOf(ANNA), refresh_token: "r2", email: ANNA });
+  };
+  await sync(w.bg);
+  await signedIn;
+  assert.deepEqual(w.sent(), ["anna: 1"]);
+});
+
+test("the queue's owner is not readable in storage", async (t) => {
+  const w = await students(t);
+  w.sync = down;
+  await w.signIn(ANNA);
+  await sync(w.bg);
+  assert.ok(!JSON.stringify(w.bg.storage.data).includes(ANNA));
 });
 
 test("background: storage that can't hold the queue does not stop the sync", async (t) => {

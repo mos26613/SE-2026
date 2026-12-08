@@ -13,6 +13,7 @@ const GoogleCallbackPage = lazy(() => import('./pages/GoogleCallbackPage'))
 const RedactionPage = lazy(() => import('./pages/RedactionPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
+const SignupPage = lazy(() => import('./pages/SignupPage'))
 
 function Later({ children }) {
   return <Suspense fallback={null}>{children}</Suspense>
@@ -35,6 +36,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={session ? <Navigate to="/" replace /> : <LoginPage />} />
+      {/* Sign-up (US 1.1.5): a signed-in student has an account already. */}
+      <Route path="/signup" element={session ? <Navigate to="/" replace /> : <Later><SignupPage /></Later>} />
       {/* Password reset (US 1.1.3): open to everyone. The email link signs the student in with a recovery session. */}
       <Route path="/forgot-password" element={<Later><ForgotPasswordPage /></Later>} />
       <Route path="/reset-password" element={<Later><ResetPasswordPage /></Later>} />

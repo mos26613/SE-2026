@@ -13,7 +13,7 @@ The dashboard never reads the database directly: it only calls our backend, with
 
 | Path | What it does |
 |---|---|
-| `src/App.jsx` | Routes: `/` dashboard (signed-in only), `/login` sign-in, `/redact` marking screen (signed-in only) |
+| `src/App.jsx` | Routes: `/` dashboard (signed-in only), `/login` sign-in, `/signup` create account (signed-out only), `/redact` marking screen (signed-in only) |
 | `src/pages/DashboardPage.jsx` | Loads the tasks and shows the loading, error, empty or list state |
 | `src/components/TaskCard.jsx` | One task: title (links to Moodle), course, deadline in Israel time, status |
 | `src/pages/RedactionPage.jsx` | Marking screen: the student marks what must not be sent to the AI (US 5.2.1, AB#552). See [docs/ui/redaction.md](../docs/ui/redaction.md) |
@@ -21,6 +21,7 @@ The dashboard never reads the database directly: it only calls our backend, with
 | `src/components/TextMarker.jsx` | Pasted text; selected parts become `[הוסתר]` |
 | `src/redaction/` | `loadPages.js` draws PDF/JPG/PNG pages in the browser (pdf.js), `marks.js` holds the mark rules |
 | `src/pages/LoginPage.jsx` | **Placeholder** email/password sign-in until US 1.1.2 (AB#188) |
+| `src/pages/SignupPage.jsx` | Create account (US 1.1.5, AB#580): email and password checked in the browser with the server's rules, `POST /api/auth/signup`, then "Confirm your email" with a link back to sign in |
 | `src/api.js` | Calls the backend |
 | `src/supabase.js` | Supabase client, used only for sign-in |
 | `src/config.js` | Settings from the root `.env` |
@@ -73,7 +74,8 @@ npm test
 | `config.test.js` | `.env` placeholders count as not set; the Supabase Auth client settings and its sign-in request (US 4.1.2) |
 | `summaryWidgets.test.jsx` | Widget counts, 0 vs dash, Overdue highlight, `fetchSummary` request and errors (US 4.1.3) |
 | `taskCard.test.jsx` | Card fields, Israel-time deadline, Moodle link, missing course/deadline, done status, Hebrew titles |
-| `app.test.jsx` | Signed-out → sign-in page, signed-in → dashboard |
+| `app.test.jsx` | Signed-out → sign-in page, signed-in → dashboard, `/signup` only when signed out |
+| `signup.test.jsx` | Sign-up (US 1.1.5): linked from sign-in, success → confirm-your-email screen, weak password / bad email / passwords that differ caught in the browser, the server's message for a weak password, an existing email and too many attempts, server error and no connection, the browser rules match the server's |
 | `redaction.test.jsx` | Marking screen (US 5.2.1): pages and page navigation, a drag draws a black mark, a click does not, × removes a mark, marks per page, Continue flattens the pages and hands over only the flattened images (US 5.2.2), "Preparing pages…" and flattening errors, unsupported files, pasted text → `[הוסתר]`, showing a part again, editing clears marks |
 | `flatten.test.js` | Flattening (US 5.2.2): every pixel under a mark becomes opaque black and nothing else changes (AB#561), marks rounded outward at any page size, PNG text/EXIF/time/ICC chunks and trailing bytes dropped (AB#559), neutral names (AB#560), shrinking a page over 10 MB, the 20-page limit |
 | `marks.test.js` | Mark rules: rectangles in any drag direction and inside the page, merging text ranges, `[הוסתר]` in Hebrew and English text |
@@ -83,4 +85,4 @@ npm test
 - After flattening, the confirm screen (US 5.2.3, AB#562, `components/ConfirmSend.jsx`) shows exactly the images or text and asks for the responsibility statement; the appeal page uses the same screen. The AI Gateway check (US 5.2.4, AB#567) enforces it again on the server.
 
 - Date sections (US 4.2.1, AB#23). The list already comes sorted by deadline from the backend.
-- Real sign-in, sign-up and password reset (US 1.1.2, AB#188).
+- Real sign-in (US 1.1.2, AB#188). Sign-up (US 1.1.5) and password reset (US 1.1.3) are done.

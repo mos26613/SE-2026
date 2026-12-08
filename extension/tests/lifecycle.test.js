@@ -24,7 +24,7 @@ test("every listener is registered at the top level when the worker starts", asy
 test("webNavigation wakes the worker only for Moodle pages", async (t) => {
   const bg = await loadBackground();
   t.after(bg.restore);
-  assert.deepEqual(bg.listeners.navigationFilter, { url: [{ hostEquals: "moodle.jct.ac.il" }] });
+  assert.deepEqual(bg.listeners.navigationFilter, { url: [{ hostEquals: "moodle.jct.ac.il" }, { hostEquals: "login.microsoftonline.com" }] });
 });
 
 test("a Moodle page load re-reads the login: an expired cookie shows Session Expired", async (t) => {

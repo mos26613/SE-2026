@@ -14,13 +14,17 @@ grounds.
 
 Nothing is stored on the server.
 """
+import itertools
 import json
 import logging
+import re
+import time
+from typing import Iterator
 
 from pydantic import BaseModel, Field, ValidationError
 
-from . import log_privacy, prompts
-from .appeal import HIDDEN_TEXT, AnalysisUnavailable, AppealRequest, _generate, _prompt
+from . import ai_gateway, appeal, log_privacy, prompts
+from .appeal import HIDDEN_TEXT, AnalysisUnavailable, AppealRequest, _generate, _prompt, appeal_config
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -136,13 +140,110 @@ def build_letter(req: AppealRequest, draft: LetterDraft) -> str:
     ])
 
 
+# --- US 5.4.3 (AB#49): plain text with markers, so the letter can be streamed ---
+
+# appeal-letter v2 writes "OPENING:", one "ARGUMENT:" per argument and "REQUEST:", each alone on a line.
+# Lenient: "**OPENING:**" or text on the same line after the marker is accepted too.
+_MARKER = re.compile(r"^[ \t*#]*(OPENING|ARGUMENT|REQUEST)[ \t*]*:[ \t*]*", re.M)
+# While streaming, the last line may be a marker that is still being written ("ARGU").
+_HALF_MARKER = re.compile(r"\n[ \t*#]*[A-Z]{1,8}$")
+LETTER_MAX_OUTPUT_TOKENS = 1500  # a letter is about 300-600 words; a cap stops a runaway answer
+
+
+def _sections(text: str) -> tuple[str, list[str], str]:
+    """The opening, arguments and request found so far in `text` (cleaned; parts not reached yet are empty)."""
+    opening, arguments, request = "", [], ""
+    marks = list(_MARKER.finditer(text))
+    for i, mark in enumerate(marks):
+        body = _clean(text[mark.end():marks[i + 1].start() if i + 1 < len(marks) else len(text)])
+        kind = mark.group(1)
+        if kind == "OPENING":
+            opening = opening or body
+        elif kind == "ARGUMENT":
+            if body:
+                arguments.append(body)
+        else:
+            request = request or body
+    return opening, arguments[:MAX_ARGUMENTS], request
+
+
+def parse_sections(text: str) -> LetterDraft:
+    """The finished v2 answer, checked like parse_draft(): an opening, 1 to 6 arguments and a request."""
+    opening, arguments, request = _sections(text)
+    if not (opening and arguments and request):
+        log.warning(
+            "Gemini letter is missing a part (opening=%s, arguments=%d, request=%s)",
+            bool(opening), len(arguments), bool(request),
+        )
+        raise AnalysisUnavailable(UNAVAILABLE)
+    return LetterDraft(opening=opening, arguments=arguments, request=request)
+
+
+def partial_letter(req: AppealRequest, text_so_far: str) -> str:
+    """The letter as far as Gemini has written it, in the same frame as the finished one (for streaming)."""
+    opening, arguments, request = _sections(_HALF_MARKER.sub("", text_so_far))
+    return build_letter(req, LetterDraft(opening=opening, arguments=arguments, request=request))
+
+
 def write_letter(req: AppealLetterRequest, settings: Settings) -> AppealLetter:
-    raw = _generate(
-        letter_prompt(settings),
-        _letter_prompt(req),
-        settings,
-        UNAVAILABLE,
-        response_mime_type="application/json",
-        response_schema=LetterDraft,
-    )
-    return AppealLetter(letter=build_letter(req, parse_draft(raw)), blanks=BLANKS)
+    prompt = letter_prompt(settings)
+    if prompt.version == "v1":  # PROMPT_VERSIONS=appeal-letter:v1: the JSON version
+        raw = _generate(
+            prompt, _letter_prompt(req), settings, UNAVAILABLE,
+            response_mime_type="application/json", response_schema=LetterDraft,
+        )
+        return AppealLetter(letter=build_letter(req, parse_draft(raw)), blanks=BLANKS)
+    raw = _generate(prompt, _letter_prompt(req), settings, UNAVAILABLE, max_output_tokens=LETTER_MAX_OUTPUT_TOKENS)
+    return AppealLetter(letter=build_letter(req, parse_sections(raw)), blanks=BLANKS)
+
+
+class LetterTooSlow(TimeoutError):
+    """The stream went on past GEMINI_TOTAL_SECONDS (its message holds "timed out", so it counts as a timeout)."""
+
+
+def stream_letter(req: AppealLetterRequest, settings: Settings) -> Iterator[str | AppealLetter]:
+    """The letter while Gemini writes it: yields the letter so far (str) after each piece, and last the
+    finished, checked AppealLetter. Raises AnalysisUnavailable (with a message for the student) on failure.
+
+    The fixed frame is yielded first, before Gemini answers, so the student sees the letter start at once.
+    The whole letter must arrive within GEMINI_TOTAL_SECONDS, as for a call that is not streamed.
+    """
+    prompt = letter_prompt(settings)
+    if prompt.version == "v1":  # the JSON version can't be shown in parts: write it in one go
+        yield write_letter(req, settings)
+        return
+    if not settings.gemini_api_key:
+        raise AnalysisUnavailable("The appeal assistant is not available right now.")
+    yield partial_letter(req, "")
+    text = ""
+    started = time.perf_counter()
+    try:
+        client = ai_gateway.client(settings)
+
+        def chunks(thinking_level: str):
+            config = appeal_config(prompt, thinking_level, max_output_tokens=LETTER_MAX_OUTPUT_TOKENS)
+            return ai_gateway.generate_stream(
+                client, settings, _letter_prompt(req), config,
+                purpose=f"appeal [{prompt.id}] stream", retry_delay=appeal.RETRY_DELAY_SECONDS,
+            )
+
+        try:
+            stream = chunks(settings.gemini_thinking_level)
+            first = next(stream, None)
+        except Exception as e:  # a model without thinking levels: the same fallback as _generate()
+            if not settings.gemini_thinking_level or "thinking" not in str(e).lower():
+                raise
+            stream = chunks("")
+            first = next(stream, None)
+        for chunk in itertools.chain([first] if first is not None else [], stream):
+            if time.perf_counter() - started > settings.gemini_total_seconds:
+                stream.close()  # stops reading from Gemini
+                raise LetterTooSlow(f"letter stream timed out after {settings.gemini_total_seconds:.0f} s")
+            piece = getattr(chunk, "text", None) or ""
+            if piece:
+                text += piece
+                yield partial_letter(req, text)
+    except Exception as e:
+        log.warning("Gemini letter stream failed: %s", e)
+        raise AnalysisUnavailable(ai_gateway.student_message(e, UNAVAILABLE)) from e
+    yield AppealLetter(letter=build_letter(req, parse_sections(text)), blanks=BLANKS)
