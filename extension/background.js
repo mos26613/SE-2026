@@ -23,6 +23,9 @@ const TOKEN = "jwtToken";
 // The Moodle site whose login cookie we watch (same host as host_permissions in manifest.json).
 const MOODLE_URL = "https://moodle.jct.ac.il/";
 const MOODLE_HOST = new URL(MOODLE_URL).hostname;
+// Where JCT's Moodle sends a student who is not signed in (AB#595). The extension has no access to
+// this site and reads nothing there; it only notices that the page was opened.
+const SSO_HOST = "login.microsoftonline.com";
 const Session = globalThis.TaskHubSession;
 const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThis.TaskHubMessages;
 const LAST_FETCH_KEY = globalThis.TaskHubScheduler.KEYS.LAST_FETCH;
@@ -84,8 +87,8 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   } catch (error) {
     Log.error("[TaskHub] Could not initialize the extension state:", error);
   }
-  await refreshSessionState();
   await restoreBadge();
+  await refreshSessionState();
 });
 
 async function initializeState(reason) {
@@ -123,23 +126,27 @@ async function secureStorageArea() {
 // Chrome does not keep the icon badge across restarts, so it is drawn again from the saved status.
 chrome.runtime.onStartup.addListener(async () => {
   await secureStorageArea();
-  await refreshSessionState();
   await restoreBadge();
+  await refreshSessionState();
 });
 
 // Fire an authentication state update whenever the MoodleSession cookie is added or removed (US 2.4.1).
 // Registered at the top level, as Manifest V3 service workers require.
-chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE_URL, applySessionState));
+chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE_URL, (state, change) =>
+  // A new cookie is not a login yet: Moodle gives visitors one too, also right after signing out (AB#595).
+  state.active ? refreshSessionState("cookie") : applySessionState(state, change)
+));
 
 // A Moodle page finished loading in a tab (top frame only): read the login cookie again, so the
 // popup shows the right state even if the worker was asleep when the cookie changed (Task 518).
-// The filter means Chrome wakes the worker only for Moodle pages, not for every page.
+// Microsoft's sign-in page opened: perhaps Moodle sent the student there, so ask Moodle (AB#595).
+// The filter means Chrome wakes the worker only for these two sites, not for every page.
 chrome.webNavigation.onCompleted.addListener(
   (details) => {
     if (details.frameId !== 0) return;
-    refreshSessionState();
+    refreshSessionState(hostOf(details.url) === SSO_HOST ? "sso" : "page");
   },
-  { url: [{ hostEquals: MOODLE_HOST }] }
+  { url: [{ hostEquals: MOODLE_HOST }, { hostEquals: SSO_HOST }] }
 );
 
 // Last line of defence: a promise that nobody awaited is logged instead of failing silently.
@@ -187,31 +194,120 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === MSG.CHECK_SESSION) {
-    checkMoodleSession(message.domain)
+    isSignedIn(message.domain)
       .then((isValid) => sendResponse({ isValid }))
       .catch(() => sendResponse({ isValid: false }));
     return true;
   }
 });
 
-// Read the Moodle login cookie and store the result (US 2.4.1).
-async function refreshSessionState() {
+function hostOf(url) {
   try {
-    await applySessionState(await Session.readSessionState(chrome, MOODLE_URL));
-  } catch (error) {
-    Log.error("[TaskHub] Could not read the Moodle session cookie:", error);
+    return new URL(url).hostname;
+  } catch {
+    return null;
   }
+}
+
+// Read the Moodle login and store the result (US 2.4.1). No usable cookie: not logged in. With a
+// cookie, Moodle itself is asked whether it is a signed-in one (AB#595). `trigger` is why:
+//   "start"   the extension or Chrome started
+//   "cookie"  the session cookie was set
+//   "page"    a Moodle page loaded. Asks only when the login is not known to work: otherwise
+//             content.js's own sync on that page finds out.
+//   "sso"     Microsoft's sign-in page opened
+//   "popup"   the popup opened, or Sync Now away from Moodle
+//
+// Only one check runs at a time, and the same cookie is asked about at most once in 30 seconds.
+// Logging in always changes the cookie's value, so no login is missed. This memory is lost when
+// Chrome stops the worker, which costs one more request. The value is never saved or logged.
+const RECHECK_MS = 30 * 1000;
+let sessionCheck = null; // the check running now
+let lastAsked = { value: null, at: 0 };
+
+function refreshSessionState(trigger = "start") {
+  if (!sessionCheck) {
+    sessionCheck = checkSession(trigger)
+      .catch((error) => Log.error("[TaskHub] Could not read the Moodle session cookie:", error))
+      .finally(() => {
+        sessionCheck = null;
+      });
+  }
+  return sessionCheck;
+}
+
+async function readCookie() {
+  return Session.findSessionCookie(await chrome.cookies.getAll({ url: MOODLE_URL }));
+}
+
+async function checkSession(trigger) {
+  let cookie = await readCookie();
+  let state = Session.describeSession(cookie);
+  if (!state.active) {
+    await applySessionState(state);
+    return;
+  }
+
+  const { moodleSession } = await chrome.storage.local.get(["moodleSession"]);
+  const known = Boolean(moodleSession && moodleSession.active);
+  const sameCookie = cookie.value === lastAsked.value;
+  const recent = sameCookie && Date.now() - lastAsked.at < RECHECK_MS;
+  // The same cookie set again (also by our own request) says nothing new.
+  if (recent || (trigger === "cookie" && sameCookie) || (trigger === "page" && known)) {
+    if (known) await applySessionState(state); // perhaps a new expiry date
+    return;
+  }
+
+  // If the cookie changed while we asked (a login, or Moodle's answer set one), ask once more.
+  let answer;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const asked = cookie.value;
+    answer = await Session.askMoodle({ url: MOODLE_URL, fetchFn: (url, init) => fetch(url, init) });
+    cookie = await readCookie();
+    state = Session.describeSession(cookie);
+    if (!state.active) {
+      await applySessionState(state);
+      return;
+    }
+    if (cookie.value === asked) break;
+  }
+
+  if (answer.signedIn === null) {
+    Log.info("[TaskHub] Could not ask Moodle about the login:", answer.reason);
+    return; // unknown: keep what we knew
+  }
+  lastAsked = { value: cookie.value, at: Date.now() };
+  if (answer.signedIn) await applySessionState(state, { kind: "asked" });
+  else await pauseForSession({ state: SESSION_EXPIRED, reason: answer.reason });
+}
+
+// Moodle says the student is not signed in: show it now, without waiting for a sync (AB#595).
+// The 15-minute window is given back, as after a sync that found it (US 2.4.2).
+async function pauseForSession(problem) {
+  const { moodleSession, syncStatus } = await chrome.storage.local.get(["moodleSession", "syncStatus"]);
+  // A problem Moodle's page already reported stays as it is, so the text doesn't flip.
+  if (moodleSession && moodleSession.source === "moodle" && SESSION_STATUSES.has(syncStatus)) return;
+  await chrome.storage.local.set({ syncStatus: problem.state, [LAST_FETCH_KEY]: 0 });
+  await recordSessionProblem(problem); // last: it tells the popup to read the status
+  await showBadge(problem.state);
+}
+
+// The answer to CHECK_SESSION.
+async function isSignedIn(url) {
+  if (hostOf(url) !== MOODLE_HOST) return false;
+  await refreshSessionState("popup");
+  const { moodleSession } = await chrome.storage.local.get(["moodleSession"]);
+  return Boolean(moodleSession && moodleSession.active);
 }
 
 // Save the authentication state (`moodleSession`: ACTIVE / MISSING / EXPIRED and the expiry date)
 // and tell the rest of the extension. Does nothing when nothing changed, so a cookie that is
 // renewed with the same expiry does not cause noise.
 //
-// `proof` says the state comes from a real change: a cookie change event (session.js passes
-// it), or a sync that worked. A problem that Moodle itself reported (US 2.4.2, source "moodle")
+// `proof` says the state comes from a real change: a removed cookie, Moodle's own answer
+// (checkSession), or a sync that worked. A problem that Moodle itself reported (US 2.4.2, source "moodle")
 // is cleared only by such proof: the cookie was there all along, so reading the same cookie
-// again on the next page load says nothing about whether the student logged in again. Logging
-// in to Moodle sets a new session cookie, which is a cookie change.
+// again says nothing about whether the student logged in again.
 async function applySessionState(state, proof = null) {
   const stored = await chrome.storage.local.get(["moodleSession", "syncStatus"]);
   const previous = stored.moodleSession;
@@ -385,7 +481,15 @@ async function sessionConfirmed(tabUrl) {
 async function triggerManualSync() {
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
-  if (!activeTab || !activeTab.url || !activeTab.url.includes("moodle")) {
+  // The host, not the whole address: Microsoft's sign-in page has Moodle's address inside its own.
+  if (!activeTab || hostOf(activeTab.url) !== MOODLE_HOST) {
+    // Perhaps because Moodle sent the student to sign in (AB#595): then say that instead. The popup
+    // shows the status and the login link.
+    await refreshSessionState("popup");
+    const { syncStatus, moodleSession } = await chrome.storage.local.get(["syncStatus", "moodleSession"]);
+    if (SESSION_STATUSES.has(syncStatus)) {
+      return { syncedCount: 0, sessionProblem: { state: syncStatus, reason: (moodleSession && moodleSession.reason) || "NO_COOKIE" } };
+    }
     throw new Error("Please navigate to a Moodle page first.");
   }
 
