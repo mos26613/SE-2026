@@ -335,4 +335,3 @@ class TaskTools:
         if not proposal.time_given:
             result["time_assumed"] = "No time was given, so 09:00 was assumed. Mention it."
         return result
-
