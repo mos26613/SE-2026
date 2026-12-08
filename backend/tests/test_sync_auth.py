@@ -17,6 +17,8 @@ from app import ai_filter, auth, main
 from app.auth import JwksCache, LocalVerifier
 from app.config import Settings, get_settings
 from app.db import MemoryStore
+from app.google_store import MemoryGoogleStore
+from app.routers import google as google_router
 from tests.test_auth_jwks import ISSUER, URL, USER, FakeSupabase, Signer
 
 SETTINGS = Settings(_env_file=None, supabase_url=URL, supabase_key="anon-key", gemini_api_key="")
@@ -45,6 +47,8 @@ def api(monkeypatch):
 
     main.app.dependency_overrides[get_settings] = lambda: SETTINGS
     main.app.dependency_overrides[main.get_store] = lambda: store
+    # Nothing is in Google Calendar here (US 3.3.2): no Supabase call for the exported tasks either.
+    main.app.dependency_overrides[google_router.get_google_store] = lambda: MemoryGoogleStore()
     try:
         yield TestClient(main.app), signer, store, asked_supabase
     finally:

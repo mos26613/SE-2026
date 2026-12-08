@@ -10,9 +10,11 @@ The student connected a Google account in US 4.4.1 (google_oauth.py). Exporting 
    can never read or change the student's other calendars.
 3. The deadline becomes an event with an id derived from the task (`event_id()`), so exporting it again
    updates the same event instead of adding a second one: PUT on that id, and only if Google does not
-   know it yet, POST to create it. Story 3.3.2 uses the same id to update or remove the event when
-   Moodle changes. If the student deleted the calendar itself, it is made again once.
+   know it yet, POST to create it. If the student deleted the calendar itself, it is made again once.
 4. The task is recorded in `google_calendar_events`, so the dashboard can show "In calendar" (US 4.4.2).
+
+After every sync (US 3.3.2), refresh_exported() updates the events of exported tasks that Moodle
+changed since they were exported, with the same id: see its docstring.
 
 The event holds the same details as the ICS export of US 3.4.2 (export.py): the title with the
 course, the deadline as the start, half an hour long, the AI summary and the Moodle link, and a
@@ -25,8 +27,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import Callable, Protocol
 from urllib.parse import quote
 
 import httpx
@@ -186,6 +190,118 @@ def _put_or_insert(client: CalendarClient, access: str, calendar_id: str, body: 
         except (NotFound, Conflict):
             raise CalendarError(FAILED_MESSAGE, 502) from None
         return "updated"
+
+
+# --- keeping exported events up to date (US 3.3.2, AB#413) --------------------------------------
+
+# At most this many events are updated after one sync, and only for this long, so the extension's sync
+# never waits long for Google. The rest stay out of date and are picked up by the next sync.
+MAX_UPDATES_PER_SYNC = 50
+UPDATE_TIME_BUDGET_SECONDS = 15.0
+
+
+@dataclass
+class RefreshResult:
+    updated: int = 0  # events brought up to date
+    failed: int = 0  # events that are still out of date (the next sync tries again)
+
+
+def stale_tasks(tasks: list[TaskOut], exported: dict[str, datetime]) -> list[TaskOut]:
+    """The exported tasks that the sync saved from Moodle after their event was last written.
+
+    `synced_at` is set by the sync whenever it saves Moodle's data for a task (main.sync_tasks), and
+    `exported_at` whenever the event is written, so an event is out of date when synced_at is later.
+    A task without a deadline is left out: its event keeps the last deadline it had.
+    """
+    stale = [
+        t for t in tasks
+        if t.moodle_id in exported and t.synced_at is not None and t.due_date is not None
+        and _utc(t.synced_at) > _utc(exported[t.moodle_id])
+    ]
+    return sorted(stale, key=lambda t: _utc(t.synced_at))  # the oldest change first
+
+
+def refresh_exported(
+    user_id: str,
+    load_tasks: Callable[[], list[TaskOut]],
+    store: GoogleConnectionStore,
+    client: CalendarClient,
+    settings: Settings,
+    clock: Callable[[], float] = time.monotonic,
+) -> RefreshResult:
+    """Update the Google events of the exported tasks that changed on Moodle (US 3.3.2). Never raises.
+
+    Called after a sync has saved the tasks. The same event id is written again (PUT), so an event is
+    updated, never duplicated. The sync itself has already succeeded: a failure here is only logged, and
+    the event stays out of date until the next sync, which tries again (it is still stale then).
+    - Nothing exported, or nothing changed: no call to Google at all.
+    - No connection, or Google refused the token (the student removed the access): nothing is updated;
+      the dashboard asks the student to connect again when they next export.
+    - The app's calendar was deleted: it is not made again here (the student may have meant it); the
+      next export from the dashboard makes it again.
+    - Google busy: stop, and leave the rest for the next sync.
+    """
+    result = RefreshResult()
+    try:
+        exported = store.exported(user_id)
+        if not exported:
+            return result
+        stale = stale_tasks(load_tasks(), exported)
+    except Exception as e:
+        log.warning("Calendar refresh after sync: could not read the exported tasks (%s)", type(e).__name__)
+        return result
+    if not stale:
+        return result
+
+    try:
+        connection = store.get(user_id)
+        if connection is None or connection.calendar_id is None:
+            log.info("Calendar refresh after sync: %d stale events, but no calendar connected", len(stale))
+            result.failed = len(stale)
+            return result
+        refresh_token = google_oauth.decrypt_token(connection.refresh_token_encrypted, settings)
+        access = client.access_token(refresh_token)
+    except (CalendarError, google_oauth.GoogleOAuthError) as e:
+        log.warning("Calendar refresh after sync: no access to Google (%s)", getattr(e, "status_code", "token"))
+        result.failed = len(stale)
+        return result
+    except Exception as e:
+        log.warning("Calendar refresh after sync: reading the connection failed (%s)", type(e).__name__)
+        result.failed = len(stale)
+        return result
+
+    started = clock()
+    for index, task in enumerate(stale):
+        if index >= MAX_UPDATES_PER_SYNC or clock() - started > UPDATE_TIME_BUDGET_SECONDS:
+            result.failed += len(stale) - index
+            log.info("Calendar refresh after sync: %d events left for the next sync", len(stale) - index)
+            break
+        try:
+            body = event_body(task)
+            _put_or_insert(client, access, connection.calendar_id, body)
+            store.save_exported(user_id, task.moodle_id, body["id"], datetime.now(timezone.utc))
+            result.updated += 1
+        except NotFound:
+            log.warning("Calendar refresh after sync: the app's calendar is gone; the next export makes it again")
+            result.failed += len(stale) - index
+            break
+        except CalendarError as e:
+            result.failed += 1
+            if e.status_code == 503:  # Google is busy: the next sync tries again
+                result.failed += len(stale) - index - 1
+                log.warning("Calendar refresh after sync: Google busy, %d events left", len(stale) - index)
+                break
+            log.warning("Calendar refresh after sync: one event failed (%d)", e.status_code)
+        except Exception as e:
+            result.failed += 1
+            log.warning("Calendar refresh after sync: one event failed (%s)", type(e).__name__)
+    if result.updated or result.failed:
+        log.info("Calendar refresh after sync: updated=%d failed=%d", result.updated, result.failed)
+    return result
+
+
+def _utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 # --- the real client --------------------------------------------------------------------------

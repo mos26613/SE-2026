@@ -21,8 +21,8 @@ on the task card is US 4.4.2, the bulk screen US 4.4.3.
 3. **The event.** Its id is derived from the task (`event_id()`: a SHA-256 of the task's Moodle id, in
    the characters Google accepts). The backend first updates the event with that id (`PUT`); only if
    Google does not have it yet does it create it (`POST`). So exporting the same deadline again updates
-   the event and never adds a second one. Story 3.3.2 uses the same id to update or remove the event
-   when Moodle changes the deadline.
+   the event and never adds a second one. The sync uses the same id to update the event when Moodle
+   changes the task (US 3.3.2, below).
 4. **The record.** The task is saved in `google_calendar_events` (task, event id, when), so the
    dashboard can show "In calendar" (`GET /api/tasks/calendar`, US 4.4.2).
 
@@ -45,6 +45,38 @@ Each export writes one event, so a failure never leaves part of an event behind.
 contents and Google's answers are never logged; only Google's short error reason is (for example
 `accessNotConfigured`).
 
+## When Moodle changes an exported task (US 3.3.2, AB#413)
+
+The sync (`POST /api/tasks/sync`) sets `tasks.synced_at` on every task it saves from Moodle: a new task,
+a changed title, description or deadline, a new link or course, a first AI summary. The student's own
+changes (notes, done) do not move it. After saving, `google_calendar.refresh_exported()`:
+
+1. Reads the exported tasks (`google_calendar_events`). Nothing exported: stops, no call to Google.
+2. Picks the exported tasks whose `synced_at` is later than their `exported_at`: their event is out of
+   date. None: stops, no call to Google.
+3. Gets one access token, then writes each event again with the same id (`PUT`), so it is updated, never
+   duplicated, and saves the new `exported_at`. The oldest change goes first.
+
+The sync has already succeeded at this point, so nothing here can fail it. An event that could not be
+updated stays out of date, and the next sync tries again, even if nothing new came from Moodle. The sync's
+answer says how many events were updated (`calendar_updated`) and how many are still behind
+(`calendar_failed`), and so does its log line.
+
+| Situation | What happens |
+|---|---|
+| Google is busy | Stops; the rest waits for the next sync |
+| One event fails | It waits for the next sync; the others go on |
+| No connection, or Google refuses the token | Nothing is updated; the student is asked to connect again at the next export |
+| The student deleted the "Moodle deadlines" calendar | It is not made again by the sync (maybe the student meant it); the next export makes it again |
+| The task's deadline was removed on Moodle | The event keeps its last deadline |
+| More than 50 out-of-date events, or more than 15 seconds | The rest waits for the next sync, so the extension never waits long |
+
+What is not covered: a task removed from Moodle. The extension sends what it found, not a full list, so
+the backend cannot tell a removed task from one that was not on the pages it read; its event stays.
+
+The dashboard shows "Last update from Moodle" above the list (the newest `synced_at`), and "Updated on
+Moodle" with the time on the card of a task that changed.
+
 ## The connection and the calendar
 
 - **Connecting the same account again** keeps its calendar and the list of added deadlines, so no second
@@ -61,6 +93,8 @@ contents and Google's answers are never logged; only Google's short error reason
 - **Database:** run `supabase/migrations/20261208140000_google_calendar.sql` in the Supabase SQL Editor.
   It adds `google_connections.calendar_id` and the table `google_calendar_events`, with Row Level
   Security ("own rows only") and the same privileges as the other tables. Safe to run twice.
+  For US 3.3.2 also run `supabase/migrations/20261208160000_task_synced_at.sql` (the column
+  `tasks.synced_at`) before deploying: every sync that saves a task writes it.
 - **Rate limit:** `CALENDAR_EXPORT_RATE_LIMIT_PER_MINUTE` (default 60) per student, divided between the
   API workers like the other limits. The bulk screen (US 4.4.3) should export in small batches or add a
   batch endpoint rather than call this one many times a second.
@@ -72,3 +106,9 @@ id, creating and updating without duplicates, a deleted calendar or event, an ex
 kind of Google error, the API's answers, the single-deadline ICS file, keeping or clearing the calendar
 when reconnecting, the Supabase store, the migration's RLS, and that no token or task content is logged.
 `frontend/src/test/calendarExport.test.js`: the three dashboard functions.
+`backend/tests/test_calendar_sync.py` (US 3.3.2): which events are out of date, updating the same event,
+no call to Google when nothing changed or nothing was exported, no connection, a refused token, Google
+busy, one failed event, a deleted calendar, the 50-event and 15-second limits, a database failure, and
+end to end through the sync: a moved deadline moves the event, notes don't touch it, Google down never
+fails the sync and the next sync catches up, `synced_at` on the dashboard.
+`frontend/src/test/syncedAt.test.jsx`: "Last update from Moodle" and "Updated on Moodle".
