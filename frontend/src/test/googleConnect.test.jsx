@@ -14,10 +14,14 @@ import { supabase } from '../supabase'
 const NOT_CONNECTED = { connected: false, google_email: null, connected_at: null, available: true }
 const CONNECTED = { connected: true, google_email: 'student@gmail.com', connected_at: '2026-12-03T15:00:00Z', available: true }
 
-// One response per call, in order; the last one repeats.
+// One response per call, in order; the last one repeats. The status panel's list of updated events
+// (US 4.4.4, tested in calendarStatus.test.jsx) is answered with none and doesn't take a turn.
 function mockFetch(...responses) {
   const queue = [...responses]
-  const fn = vi.fn(() => {
+  const fn = vi.fn((url) => {
+    if (String(url).endsWith('/api/tasks/calendar/updates')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => [] })
+    }
     const r = queue.length > 1 ? queue.shift() : queue[0]
     return Promise.resolve({ ok: r.status < 400, status: r.status, json: async () => r.body })
   })
@@ -70,8 +74,8 @@ describe('GoogleCalendarPage', () => {
 
     expect(await screen.findByText('Your Google account was disconnected.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Connect Google Calendar' })).toBeInTheDocument()
-    expect(fetch.mock.calls[1][0]).toBe('http://api.test/api/google/disconnect')
-    expect(fetch.mock.calls[1][1].method).toBe('POST')
+    const disconnect = fetch.mock.calls.find(([url]) => url === 'http://api.test/api/google/disconnect')
+    expect(disconnect[1].method).toBe('POST')
   })
 
   it('says so when the server has no Google settings', async () => {

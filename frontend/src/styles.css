@@ -264,3 +264,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .semester-settings .form-error { flex-basis: 100%; margin: 0; color: #c62828; }
 .calendar-day.outside-semester { opacity: 0.35; background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0, 0, 0, 0.04) 6px 12px); }
 .calendar-nav button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Google Calendar status panel (US 4.4.4) */
+.calendar-status { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border, #333); border-radius: 8px; }
+.calendar-status h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+.calendar-updates ul { margin: 0.25rem 0 0.5rem; padding-inline-start: 1.25rem; }
+.google-reconnect { margin: 0.75rem 0; padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid #d97706; }

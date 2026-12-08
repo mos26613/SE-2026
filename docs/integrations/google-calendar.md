@@ -66,16 +66,43 @@ answer says how many events were updated (`calendar_updated`) and how many are s
 |---|---|
 | Google is busy | Stops; the rest waits for the next sync |
 | One event fails | It waits for the next sync; the others go on |
-| No connection, or Google refuses the token | Nothing is updated; the student is asked to connect again at the next export |
-| The student deleted the "Moodle deadlines" calendar | It is not made again by the sync (maybe the student meant it); the next export makes it again |
+| No connection | Nothing is updated |
+| Google refuses the token (access removed or expired) | Nothing is updated, and `reconnect_needed` is saved: no later sync calls Google, and the status panel asks the student to connect again (US 4.4.4). Connecting again clears it |
+| The student deleted the "Moodle deadlines" calendar | It is not made again by the sync (maybe the student meant it). Its id and the exported list are forgotten (its events are gone with it), so no later sync calls Google; the next export makes the calendar again (US 4.4.4) |
 | The task's deadline was removed on Moodle | The event keeps its last deadline |
 | More than 50 out-of-date events, or more than 15 seconds | The rest waits for the next sync, so the extension never waits long |
 
-What is not covered: a task removed from Moodle. The extension sends what it found, not a full list, so
-the backend cannot tell a removed task from one that was not on the pages it read; its event stays.
+What is not covered: a task removed from Moodle. Its event stays. The backend can't tell a removed
+task from one that is only missing from this sync: the extension sends what Moodle's calendar service
+returned (upcoming deadlines and up to 30 days overdue, and an assignment disappears from it once the
+student submits it), or, as a fallback, only what is on the page that is open. So a missing task is
+far more often submitted or out of range than deleted, and deleting on absence would remove real
+deadlines. Lecturers usually extend a deadline rather than delete an assignment; whether removals are
+worth a story of their own (e.g. a full list per course from the calendar service) will be decided
+after the release, from real use.
 
 The dashboard shows "Last update from Moodle" above the list (the newest `synced_at`), and "Updated on
 Moodle" with the time on the card of a task that changed.
+
+## The status panel (US 4.4.4, AB#459)
+
+On the Google Calendar page (`/google`), for a connected student (`CalendarStatusPanel.jsx`):
+
+- **The calendar and its last sync (AC 1):** "last synced with Moodle on <time>" from
+  `calendar_checked_at`, saved when a sync finds every exported event up to date (nothing changed, or
+  every change written). Not moved while an event is still behind. Before the first export: "No
+  'Moodle deadlines' calendar yet".
+- **The events the sync updated (AC 2):** `GET /api/tasks/calendar/updates` lists the events the sync
+  updated (`google_calendar_events.sync_updated_at`) since the student last pressed "Got it"
+  (`POST /api/tasks/calendar/updates/seen`, saved as `notices_seen_at`), newest first, with the task's
+  title, course and new deadline. Exporting a task again by hand takes it off the list. Removed events
+  are never listed, because the sync never removes one (see above).
+- **Connect again (AC 3):** when `reconnect_needed` is set, the page shows "Your Google connection has
+  expired or was removed" with a "Connect again" button, which runs the usual connect flow. Connecting
+  the same account again keeps the calendar, its last sync time and the notices already seen.
+
+`GET /api/google/status` returns `reconnect_needed`, `has_calendar` and `calendar_checked_at` for it.
+Migration: `supabase/migrations/20261208230000_google_calendar_status.sql`, run it before deploying.
 
 ## The connection and the calendar
 
@@ -112,3 +139,9 @@ busy, one failed event, a deleted calendar, the 50-event and 15-second limits, a
 end to end through the sync: a moved deadline moves the event, notes don't touch it, Google down never
 fails the sync and the next sync catches up, `synced_at` on the dashboard.
 `frontend/src/test/syncedAt.test.jsx`: "Last update from Moodle" and "Updated on Moodle".
+`backend/tests/test_calendar_status.py` (US 4.4.4): a refused token asks to connect again and stops the
+calls to Google (Google busy does not), the same on export, a deleted calendar is forgotten and made
+again by the next export, the last sync time, the updated events and "Got it", reconnecting the same
+account, a database failure, the migration.
+`frontend/src/test/calendarStatus.test.jsx`: every state of the panel: last sync, not synced yet, no
+calendar, the updated events and "Got it", connect again, a failed load, an expired session, not connected.
