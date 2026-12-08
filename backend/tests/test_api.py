@@ -344,8 +344,8 @@ def test_dates_without_time_zone_are_israel_time(client, monkeypatch):
     assert no_zone["due_date"] == "2026-12-06T08:00:00+02:00"
 
 
-def test_ai_retries_once_when_gemini_is_busy(monkeypatch):
-    """A 504 from Google is retried once; a second failure gives up (tasks still saved)."""
+def test_ai_retries_when_gemini_is_busy(monkeypatch):
+    """A 504 from Google is retried (US 5.1.3: up to 3 attempts); then it gives up (tasks still saved)."""
     from app.models import TaskIn
 
     calls = []
@@ -376,9 +376,9 @@ def test_ai_retries_once_when_gemini_is_busy(monkeypatch):
     assert len(calls) == 2
 
     calls.clear()
-    outcomes[:] = [RuntimeError("504 DEADLINE_EXCEEDED"), RuntimeError("504 DEADLINE_EXCEEDED")]
+    outcomes[:] = [RuntimeError("504 DEADLINE_EXCEEDED")] * 3
     assert ai_filter.classify_tasks(task, settings) == {}
-    assert len(calls) == 2
+    assert len(calls) == 3
 
     calls.clear()
     outcomes[:] = [RuntimeError("400 API key not valid")]  # not a "busy" error: no retry
