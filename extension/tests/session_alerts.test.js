@@ -14,6 +14,9 @@ const EXPIRED = { state: "SESSION_EXPIRED", reason: "MOODLE_servicerequireslogin
 const LOGGED_OUT = { state: "LOGGED_OUT", reason: "NOT_LOGGED_IN_PAGE" };
 const TASK = { moodle_id: "1", title: "Homework", due_date: "2026-12-20T21:59:00.000Z" };
 
+// Moodle's answer to a visitor: a redirect to sign in. fetch() with redirect: "manual" shows it so.
+const redirectToLogin = async () => ({ ok: false, status: 0, type: "opaqueredirect", text: async () => "" });
+
 // A page load: ask for a slot, then send what was found, like content.js does.
 async function pageLoadSync(bg, { tasks = [], sessionProblem } = {}) {
   const slot = await bg.send({ type: MSG.SYNC_SLOT_REQUEST });
@@ -102,7 +105,7 @@ test("Sync Now without a Moodle cookie says to log in, and pauses syncing", asyn
 });
 
 test("reloading a Moodle page with the same cookie does not hide a problem Moodle reported", async (t) => {
-  const bg = await loadBackground();
+  const bg = await loadBackground({ moodleImpl: redirectToLogin });
   t.after(bg.restore);
   await pageLoadSync(bg, { sessionProblem: EXPIRED });
   bg.listeners.navigation({ frameId: 0 }); // the cookie is still there and still looks valid
@@ -177,7 +180,7 @@ test("after Chrome restarts, the badge is drawn again from the saved status", as
   await flush();
   first.restore();
 
-  const restarted = await loadBackground({ storage }); // the badge starts empty, like in Chrome
+  const restarted = await loadBackground({ storage, moodleImpl: redirectToLogin }); // the badge starts empty, like in Chrome
   t.after(restarted.restore);
   assert.equal(restarted.badge.text, "");
   await restarted.listeners.startup();
