@@ -70,6 +70,8 @@ class TaskOut(BaseModel):
     status: str = "open"
     is_modified: bool = Field(False, description="The details changed on Moodle after we first saved the task")
     notes: Optional[str] = Field(None, description="The student's own notes. The sync never changes them (US 3.3.3)")
+    # The stored ciphertext of the notes (US 3.4.3, data_crypto.py). Never sent to the dashboard.
+    notes_encrypted: Optional[str] = Field(None, exclude=True)
     previous_due_date: Optional[datetime] = Field(
         None, description="While deadline_change_pending: the deadline before Moodle moved it"
     )

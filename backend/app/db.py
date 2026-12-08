@@ -29,9 +29,11 @@ COLUMNS = [
 # from the courses table (added in existing_tasks), like in list_tasks.
 # notes, previous_due_date and deadline_change_pending decide the deadline-change notice (US 3.3.3).
 # They come from supabase/migrations/20261203180000_task_notes.sql: without it every sync fails.
+# notes_encrypted (US 3.4.3, migration 20261208200000_encrypted_notes.sql) holds the notes now;
+# data_crypto.EncryptingStore decrypts it. The plain notes column is only read for old rows.
 COMPARE_COLUMNS = (
     "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
-    "notes,previous_due_date,deadline_change_pending"
+    "notes,notes_encrypted,previous_due_date,deadline_change_pending"
 )
 
 

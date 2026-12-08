@@ -30,6 +30,8 @@ from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
+from .data_crypto import NOT_CONFIGURED_MESSAGE as NOTES_NOT_CONFIGURED_MESSAGE
+from .data_crypto import EncryptingStore, EncryptionNotConfigured, NotesCipher
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy, describe
 from .google_store import GoogleConnectionStore
@@ -122,10 +124,17 @@ def get_store(
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> TaskStore:
+    # The notes are encrypted before they reach either store (US 3.4.3, data_crypto.py).
+    try:
+        cipher = NotesCipher.from_settings(settings)
+    except EncryptionNotConfigured:  # a broken key: the tasks still load, saving notes is refused
+        log.error("DATA_ENCRYPTION_KEYS is not a valid Fernet key list (US 3.4.3)")
+        cipher = None
     if settings.dev_mode:
-        return _memory_store
+        return EncryptingStore(_memory_store, cipher) if cipher else _memory_store
     # Transient database errors are retried with backoff before the request fails (US 3.2.3).
-    return RetryingStore(SupabaseStore(settings, user.access_token), RetryPolicy.from_settings(settings))
+    inner = RetryingStore(SupabaseStore(settings, user.access_token), RetryPolicy.from_settings(settings))
+    return EncryptingStore(inner, cipher)
 
 
 # Fields that only some pages of Moodle give us. When missing, the saved value is kept.
@@ -403,6 +412,9 @@ def update_task(
     """
     try:
         task = store.update_task(user.id, moodle_id, body.changes())
+    except EncryptionNotConfigured:
+        log.error("Notes not saved: DATA_ENCRYPTION_KEYS is not set (US 3.4.3)")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NOTES_NOT_CONFIGURED_MESSAGE)
     except Exception:
         log.exception("Updating a task failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save the task to the database")
