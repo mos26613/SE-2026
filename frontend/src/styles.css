@@ -256,6 +256,10 @@ button:disabled { opacity: 0.6; cursor: default; }
   .task-card mark { background: #854d0e; }
 }
 
+/* Course filter (US 4.3.2) */
+.course-filter { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
+.course-filter select { margin-inline-start: 0.4rem; max-width: 100%; }
+
 /* Semester dates (US 4.3.4) */
 .semester-settings { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
 .semester-settings p { margin: 0; }
