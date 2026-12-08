@@ -239,6 +239,10 @@ export async function analyzeAppeal(accessToken, appeal) {
   return (await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.')).analysis
 }
 
+/** All the attached exam pages together (US 5.4.5); keep in step with backend/app/appeal.py. */
+export const MAX_TOTAL_PAGE_BYTES = 40 * 1024 * 1024
+export const TOO_MANY_PAGE_BYTES_MESSAGE = 'All the pages together may be up to 40 MB. Attach fewer pages.'
+
 /**
  * POST /api/appeals/analyze-with-pages (US 5.4.5, AB#585): the analysis with the exam pages
  * attached. `pages` are the flattened PNG blobs the student confirmed on the marking screen
@@ -246,6 +250,11 @@ export async function analyzeAppeal(accessToken, appeal) {
  */
 export async function analyzeAppealWithPages(accessToken, appeal, pages) {
   if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
+  // The server's limit for all pages together (MAX_TOTAL_PAGE_BYTES in backend/app/appeal.py): say so
+  // before uploading them all.
+  if (pages.reduce((total, page) => total + (page.blob?.size ?? 0), 0) > MAX_TOTAL_PAGE_BYTES) {
+    throw new ApiError(0, TOO_MANY_PAGE_BYTES_MESSAGE)
+  }
   const encoded = await Promise.all(pages.map((page) => blobToBase64(page.blob)))
   return (
     await postAppeal('analyze-with-pages', accessToken, { ...appeal, pages: encoded }, 'The analysis could not be done. Please try again.')

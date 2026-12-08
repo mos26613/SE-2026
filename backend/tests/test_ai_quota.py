@@ -274,9 +274,26 @@ def test_the_ai_endpoints_have_a_per_minute_limit(fake):
         rate_limit._limiter.clear()
 
 
-@pytest.mark.parametrize("path", ["/api/chat", "/api/appeals/analyze", "/api/appeals/letter"])
+@pytest.mark.parametrize(
+    "path", ["/api/chat", "/api/appeals/analyze", "/api/appeals/letter", "/api/appeals/analyze-with-pages"]
+)
 def test_every_ai_endpoint_is_in_the_rules(path):
     assert rate_limit.RULES[("POST", path)] == "ai_rate_limit_per_minute"
+
+
+def test_every_endpoint_with_limit_per_student_has_a_rule():
+    """limit_per_student does nothing for an endpoint missing from RULES (found in the review of PR #88)."""
+    from fastapi.routing import APIRoute
+
+    from app.routers import appeals, auth, chat, google
+
+    routes = [*main.app.routes, *(r for router in (appeals, auth, chat, google) for r in router.router.routes)]
+    for route in routes:
+        if not isinstance(route, APIRoute):
+            continue
+        if any(d.call is rate_limit.limit_per_student for d in route.dependant.dependencies):
+            for method in route.methods:
+                assert (method, route.path) in rate_limit.RULES, f"{method} {route.path} has no rule in RULES"
 
 
 def test_the_meter_ignores_calls_outside_a_request():
