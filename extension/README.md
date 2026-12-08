@@ -16,10 +16,12 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `sync_scheduler.js` | Decides whether a sync may start: one page-load sync per 15 minutes, never two at once (US 2.2.3). Tested in `tests/` |
 | `messages.js` | The message types the popup, background and content script send each other, what each one carries, and `validate()` for them (US 2.1.4). Tested in `tests/` |
 | `api.js` | Every call to the backend: HTTPS only (http just for localhost), the login token in the `Authorization` header, a 15-second timeout, and clear Hebrew messages for each failure (US 2.4.4). Tested in `tests/` |
-| `secure_storage.js` | Keeps secrets (the login token) encrypted in `chrome.storage.local`: AES-GCM, with a non-extractable key in the extension's IndexedDB (US 2.4.3). Loaded by the popup and the worker only. Tested in `tests/secure_storage.test.js` |
+| `secure_storage.js` | Keeps secrets (the login token) encrypted in `chrome.storage.local`: AES-GCM, with a non-extractable key in the extension's IndexedDB (US 2.4.3). Loaded by the worker only. Tested in `tests/secure_storage.test.js` |
+| `auth.js` | The Task Hub login (US 2.4.5): signing in and out, the saved tokens, and refreshing an expired one. Loaded by the worker only. Tested in `tests/auth.test.js` |
+| `popup_signin.js` | The popup's sign-in form and sign-out button (US 2.4.5) |
 | `redact.js` | `Log.error / warn / info / log`: every log line of the extension, with tokens, cookies and sesskeys hidden (US 2.4.3). Tested in `tests/redact.test.js` |
 | `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend (through `api.js`), keeps the sync status and the toolbar badge |
-| `popup.html`, `popup.js` | The popup: status, last sync time, the due dates to check on Moodle, Sync Now, temporary token box (saves the token encrypted and never shows it again) |
+| `popup.html`, `popup.js` | The popup: status, last sync time, the due dates to check on Moodle, Sync Now, and the Task Hub login |
 
 ## Where the tasks come from (US 2.3.1, AB#478)
 
@@ -95,7 +97,7 @@ The extension needs to know whether the student is logged in to Moodle. `session
 
 | `state` | Meaning |
 |---|---|
-| `ACTIVE` | The cookie exists and has not expired. `expiresAt` is its expiration date (ISO), or `null` for a cookie that lasts until the browser closes |
+| `ACTIVE` | The cookie exists, has not expired, and Moodle or a sync confirmed it (AB#595, below). `expiresAt` is its expiration date (ISO), or `null` for a cookie that lasts until the browser closes |
 | `MISSING` | No cookie: not logged in |
 | `EXPIRED` | The cookie is there but its expiration date has passed |
 
@@ -115,7 +117,7 @@ The cookie alone can't tell whether the student is logged in: Moodle keeps `Mood
 | `<body class="... notloggedin ...">` (a visitor's page) | `sessionProblemFromPage` | `LOGGED_OUT` |
 | The page is `/login/index.php` | `sessionProblemFromPage` | `LOGGED_OUT` |
 | Moodle's calendar service answers `401` | `sessionProblemFromResponse` | `SESSION_EXPIRED` |
-| A `302` that ends on the login page (`fetch` follows it, so it arrives as `redirected` with the login URL) | `sessionProblemFromResponse` | `SESSION_EXPIRED` |
+| A redirect (the request doesn't follow it, so it arrives as `opaqueredirect`) | `sessionProblemFromResponse` | `SESSION_EXPIRED` |
 | The service answers `requireloginerror`, `servicerequireslogin` or `invalidsesskey` | `sessionProblemFromErrorCode` | `SESSION_EXPIRED` |
 | No `MoodleSession` cookie / an expired one (US 2.4.1) | `session.js` | `LOGGED_OUT` / `SESSION_EXPIRED` |
 
@@ -127,19 +129,31 @@ What happens then:
 - **The toolbar badge:** an orange `!`, with the tooltip "Logged Out of Moodle…" or "Moodle Session Expired…". Chrome forgets the badge when it restarts, so it is drawn again from the saved status on start-up. The other badges stay as they were: a green `✓` after a sync, a red `!` after an error.
 - **The popup:** the status reads "מנותק מ-Moodle (Logged Out)" or "פג תוקף ההתחברות (Session Expired)", with a sentence that syncing is paused and a link, "התחבר ל-Moodle", that opens `https://moodle.jct.ac.il/login/index.php` in a new tab.
 
-**When the warning goes away:** when the student logs in again. Moodle then sets a new session cookie, which `chrome.cookies.onChanged` reports, or the next sync works. Reloading a Moodle page with the same cookie does **not** clear a problem Moodle reported: the cookie was there all along, so it proves nothing.
+**When the warning goes away:** when the student logs in again: Moodle confirms the new session cookie, or the next sync works. The cookie alone never clears a problem Moodle reported.
+
+### Behind the JCT Microsoft sign-in (bug AB#595)
+
+At JCT, a student who is not signed in is sent from Moodle straight to `login.microsoftonline.com`, where the extension does not run, and Moodle gives visitors a `MoodleSession` cookie too. So the background asks Moodle itself (`askMoodle` in `session.js`): one `GET /my/` with the student's cookies, without following redirects.
+
+| Moodle's answer | Meaning |
+|---|---|
+| A redirect, `401`, or a page with `notloggedin` | Not signed in: `SESSION_EXPIRED`, with the badge and the login link |
+| Any other Moodle page | Signed in |
+| Offline, a 10-second timeout, `5xx`, not a Moodle page | Unknown: nothing changes |
+
+It asks when the extension or Chrome starts, when the session cookie's value changes, when Microsoft's sign-in page opens in a tab, when the popup opens, on Sync Now away from Moodle, and on a Moodle page load while the login is not known to work. There is no timer: a login that expires while nothing is opened shows at the next of these. One check runs at a time, and the same cookie is asked about at most once in 30 seconds. The extension needs no new permission, and reads nothing on Microsoft's page.
 
 ## Secure calls to the backend (US 2.4.4, AB#485)
 
 Every request to our backend goes through `authorizedFetch()` in `api.js`:
 
 - **HTTPS only (Task 498):** the address must be `https://`. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`, while developing. Any other `http://` address is refused **before** anything is sent, so the token never travels in the clear. The request also uses `credentials: "omit"` (no cookies go to the API) and `redirect: "error"` (a redirect could carry the token to another address). The backend's address is `API_BASE_URL` in `api.js`; for production, change it to the `https://` address and add that address to `host_permissions` in `manifest.json`.
-- **The login token (Task 499):** the Supabase token from the popup goes in `Authorization: Bearer <token>`. Without a token, or with something that is not shaped like a JWT (three base64url parts), **nothing is sent**: the status becomes `NO_TOKEN` ("לא מחובר/ת ל-Task Hub" in the popup, a red `!` on the icon), and the 15-minute window is given back, so the first page after pasting the token syncs right away. The popup also says at once when the pasted text is not a JWT. The token is never written to the console.
+- **The login token (Task 499):** the student's access token (US 2.4.5) goes in `Authorization: Bearer <token>`. Without a token, or with something that is not shaped like a JWT (three base64url parts), **nothing is sent**: the status becomes `NO_TOKEN` ("לא מחובר/ת ל-Task Hub" in the popup, a red `!` on the icon), and the 15-minute window is given back, so the first page after signing in syncs right away. One exception: a `dev-access-…` token, which the backend gives out when it runs without Supabase, is sent to a backend on this computer. The token is never written to the console.
 - **Timeouts and connection errors (Task 501):** an `AbortController` stops a request that has no answer after 15 seconds. Each failure has its own message in Hebrew, shown in the popup after Sync Now, and the sync lock is always freed:
 
 | What happened | Status | Message (start) |
 |---|---|---|
-| No token / not a JWT | `NO_TOKEN` | "לא מחובר/ת ל-Task Hub…" / "טוקן ההתחברות… אינו תקין…" |
+| No token / not a JWT | `NO_TOKEN` | "לא מחובר/ת ל-Task Hub…" / "ההתחברות… אינה תקינה…" |
 | `401` / `403` | `AUTH_EXPIRED` | "ההתחברות ל-Task Hub פגה…" |
 | `403 HTTPS is required` (the backend refused plain HTTP) | `ERROR` | "החיבור לשרת Task Hub אינו מאובטח…" |
 | No answer within 15 seconds | `ERROR` | "שרת Task Hub לא ענה בזמן…" |
@@ -159,10 +173,10 @@ The backend side (HTTPS with HSTS in production, CORS only for our extension's I
 - The key is AES-GCM 256, made by the extension with `extractable: false`: no code, ours included, can read its bytes; Web Crypto can only use it. It is kept in the extension's own IndexedDB (`taskhub-keys`), not in `chrome.storage`, so a copy of the storage file alone decrypts nothing.
 - Every write uses a new random IV, and the secret's name is bound to the ciphertext (AES-GCM additional data), so a value copied under another name does not decrypt.
 - The worker decrypts the token only right before the request to the backend, and does not keep it.
-- A value that cannot be decrypted (browser data cleared, or the value was changed) is deleted and counts as no token: status `NO_TOKEN`, and the student pastes the token again.
+- A value that cannot be decrypted (browser data cleared, or the value was changed) is deleted and counts as no token: status `NO_TOKEN`, and the student signs in again.
 - If the key itself cannot be read for a moment (IndexedDB error), nothing is deleted: that sync ends in `ERROR` and the next one tries again.
 - A plain-text `jwtToken` saved by an older version is encrypted, and the plain copy deleted, when the extension updates or Chrome starts (or the first time it is read).
-- The popup never puts the saved token back in the field. It says "טוקן שמור (מוצפן)" instead, and still warns when the saved token is not a JWT. An empty field leaves the saved token as it is.
+- The popup never reads the tokens: only the worker does (US 2.4.5).
 
 This protects against reading the profile's files or the storage of the extension from outside it. It cannot protect against code running inside the extension itself, which can always ask Web Crypto to decrypt: that is what the next two points limit.
 
@@ -174,7 +188,19 @@ This protects against reading the profile's files or the storage of the extensio
 - When the worker starts, `chrome.storage.local` is set to `TRUSTED_CONTEXTS` (where Chrome supports it), so only the popup and the worker can read it.
 - `manifest.json` has no `web_accessible_resources` and no `externally_connectable`: no web page or other extension can load our files or message the worker.
 
-Tests: `tests/secure_storage.test.js`, `tests/redact.test.js`, `tests/storage_isolation.test.js` (the static checks, and the real `background.js`: the saved token is decrypted for the request, nothing readable in storage after a sync, an update encrypts an old token, a lost key means `NO_TOKEN`, and nothing logged contains a secret) and `tests/popup.test.js` (the token is saved encrypted and never shown).
+Tests: `tests/secure_storage.test.js`, `tests/redact.test.js`, `tests/storage_isolation.test.js` (the static checks, and the real `background.js`: the saved token is decrypted for the request, nothing readable in storage after a sync, an update encrypts an old token, a lost key means `NO_TOKEN`, and nothing logged contains a secret) and `tests/auth.test.js`.
+
+## Signing in to Task Hub (US 2.4.5, AB#590)
+
+The popup has a sign-in form instead of a field to paste a token in. `popup_signin.js` sends the email and password to the worker, and `auth.js` does the rest, so closing the popup doesn't stop a sign-in half way.
+
+- **Signing in:** `POST /api/auth/login`. A wrong password, an unverified email, too many attempts and a server that can't be reached each have their own message in Hebrew. The password is cleared from the form when it is sent, and never saved or logged.
+- **What is saved:** the access token, the refresh token and the email, as one secret (`secret:authSession`), encrypted as in US 2.4.3.
+- **Refresh:** when a sync gets `401`, the worker calls `POST /api/auth/refresh`, saves the new pair and sends the sync again, once. A refresh token works once, so only one refresh runs at a time.
+- **When the refresh fails:** refused (`401`) means the tokens are deleted, the status becomes `AUTH_EXPIRED`, and the popup shows the form again. Offline, `429` or a server error keeps the tokens, and the next sync tries again.
+- **Signing out:** deletes the tokens, the last sync time and the dates to check from this computer. The backend has no sign-out endpoint, so the tokens themselves are not revoked.
+- Only the popup may use these messages: one from a Moodle page's content script is refused.
+- A token pasted in an older version keeps working until it expires. Signing in replaces it.
 
 ## Messages between the parts of the extension (US 2.1.4, AB#473)
 
@@ -185,7 +211,9 @@ The popup, the background service worker and the content script talk with `chrom
 | `SYNC_SLOT_REQUEST` | content → background | - | `{ granted, token?, reason? }` |
 | `SCRAPED_DATA` | content → background | `payload` (tasks), `token`, `isManual?`, `sessionProblem?` (US 2.4.2), `scrapeDiagnostics?` (US 2.3.4) | `{ success, data?, error? }` |
 | `MANUAL_SYNC_TRIGGER` | popup → background | - | `{ success, data?, error? }` |
-| `CHECK_SESSION` | any → background | `domain` | `{ isValid }` |
+| `CHECK_SESSION` | popup → background | `domain` | `{ isValid }` |
+| `SIGN_IN` | popup → background | `email`, `password` | `{ success, data?: { signedIn, email }, error? }` |
+| `SIGN_OUT`, `GET_SIGN_IN_STATE` | popup → background | - | the same |
 | `FORCE_SCRAPE` | background → content | - | `{ tasks, source, sessionProblem?, scrapeDiagnostics? }` or `{ error }` |
 | `AUTH_STATE_CHANGED` | background → popup | `state` | - |
 
@@ -199,8 +227,8 @@ Tests: `tests/messages.test.js` (the message types, `validate()`, how the backgr
 
 Chrome stops the background worker when it is idle and starts it again for the next event. So:
 
-- Every listener is registered at the top level of `background.js`, on every start: `runtime.onInstalled`, `runtime.onStartup`, `runtime.onMessage`, `cookies.onChanged`, and `webNavigation.onCompleted` (Moodle pages only, top frame: reads the login cookie again so the popup is right even if the worker was asleep).
-- No state lives in variables between events. The sync status, last sync time, token, Moodle login and sync lock are in `chrome.storage.local`, so a restart loses nothing.
+- Every listener is registered at the top level of `background.js`, on every start: `runtime.onInstalled`, `runtime.onStartup`, `runtime.onMessage`, `cookies.onChanged`, and `webNavigation.onCompleted` (Moodle pages and Microsoft's sign-in page only, top frame: checks the Moodle login again so the popup is right even if the worker was asleep).
+- No state that matters lives in variables between events (only the 30-second limit of AB#595). The sync status, last sync time, token, Moodle login and sync lock are in `chrome.storage.local`, so a restart loses nothing.
 - `onInstalled` sets the defaults only on a first install. An extension or Chrome update keeps the student's token and last sync, and only fills in missing keys.
 - Every handler catches its own errors, and an unhandled promise rejection is logged, so a failed event never crashes the worker.
 
@@ -210,10 +238,10 @@ Tests: `tests/lifecycle.test.js` (the listeners, install vs. update, and stop/re
 
 1. Start the backend (`backend/README.md`).
 2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → this `extension/` folder.
-3. Paste a Supabase login token into the popup's token box (temporary until sign-in is built into the extension). Without one, nothing is sent and the popup says "לא מחובר/ת ל-Task Hub" (US 2.4.4). The field empties and says the token is saved (encrypted, US 2.4.3). To see what is stored: right-click the popup → Inspect → Application → Storage → Extension storage → Local: only `secret:jwtToken` with `iv` and `data`.
+3. Click the extension icon and sign in with your Task Hub email and password (US 2.4.5). Until then nothing is sent and the popup says "לא מחובר/ת ל-Task Hub" (US 2.4.4). To see what is stored: right-click the popup → Inspect → Application → Storage → Extension storage → Local: only `secret:authSession` with `iv` and `data`.
 4. Open Moodle, click the extension icon → **Sync Now**. The tasks appear on the dashboard (http://localhost:5173).
 5. To see the connection errors (US 2.4.4): stop the backend and click **Sync Now**. The popup says there is no connection to the Task Hub server.
-6. To see the session alerts (US 2.4.2): log out of Moodle and open any Moodle page, or click **Sync Now**. The icon gets an orange `!`, and the popup says Logged Out with a link to the login page. Log in again: the warning goes away.
+6. To see the session alerts (US 2.4.2): log out of Moodle and open any Moodle page, or click **Sync Now**. The icon gets an orange `!`, and the popup says Logged Out or Session Expired, with a link to the login page. At JCT the tab goes to Microsoft's sign-in, and the `!` appears there (AB#595). Log in again: the warning goes away.
 
 After changing a file, click the reload arrow on the extension in `chrome://extensions` and refresh the Moodle tab.
 
@@ -226,4 +254,4 @@ npm install
 npm test
 ```
 
-`tests/api.test.js` covers `api.js` (US 2.4.4): which addresses count as secure, the `Authorization` header, no request without a valid token, the 15-second timeout, and the message for each failure; `tests/secure_transport.test.js` runs the real `background.js` for US 2.4.4: what a sync sends, the `NO_TOKEN` status and the window given back, a timeout (with mocked timers), the backend down, a 500 and a 401, and no token in the console; `tests/selector_fallbacks.test.js` covers US 2.3.4: every element has named fallback strategies, `queryFirst` / `queryAll` (order, `accept`, an invalid selector skipped), new fixtures for Moodle 3.x Classic, a Moodle 4.x university theme and a page no strategy knows, a Moodle 3.x assignment page, the `EMPTY` / `NO_MATCH` / `TRUNCATED` / `ERROR` statuses and the single warning, the node and time limits, a node that throws, the 5 earlier fixtures giving the same tasks, and the background keeping `lastScrapeDiagnostics`; `tests/moodle.test.js` covers the calendar service, the throttle and the session signals of US 2.4.2 (401, a redirect to the login page, the login error codes, a visitor's page and the login page); `tests/session_alerts.test.js` runs the real `background.js` for US 2.4.2: the status and the toolbar badge for each case, nothing sent to the backend, the 15-minute window given back, the warning kept on a page reload and cleared by a new login or a working sync, Sync Now, and the badge after a restart; `tests/messages.test.js` also checks that `content.js` reports a session problem instead of falling back to the page; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, the Logged Out / Session Expired alert with its login link, and Open Dashboard; `tests/date_parser.test.js` covers US 2.3.3: every date format, a missing year across December → January, a missing time, month/day order, both 2026 clock changes, an explicit offset, Today / מחר, impossible and unreadable dates, all with a fixed `now`, and runs the parser in a child Node with `TZ` set to UTC, Asia/Jerusalem and America/Los_Angeles to check the answers are identical; `tests/date_review.test.js` covers what the scan flags (`dateIssues`, unreadable dates not sent, titles never logged), the message check, and `dateReview` in the background (merged, cleared by the calendar service), and `tests/popup.test.js` the popup's list of dates to check; the expected dates in every test are written as UTC instants, so the suite passes in any time zone; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.
+`tests/api.test.js` covers `api.js` (US 2.4.4): which addresses count as secure, the `Authorization` header, no request without a valid token, the 15-second timeout, and the message for each failure; `tests/secure_transport.test.js` runs the real `background.js` for US 2.4.4: what a sync sends, the `NO_TOKEN` status and the window given back, a timeout (with mocked timers), the backend down, a 500 and a 401, and no token in the console; `tests/auth.test.js` covers US 2.4.5 with the real `background.js`: signing in and each refusal, the automatic refresh and its failures, signing out, and no password or token saved as text or logged; `tests/selector_fallbacks.test.js` covers US 2.3.4: every element has named fallback strategies, `queryFirst` / `queryAll` (order, `accept`, an invalid selector skipped), new fixtures for Moodle 3.x Classic, a Moodle 4.x university theme and a page no strategy knows, a Moodle 3.x assignment page, the `EMPTY` / `NO_MATCH` / `TRUNCATED` / `ERROR` statuses and the single warning, the node and time limits, a node that throws, the 5 earlier fixtures giving the same tasks, and the background keeping `lastScrapeDiagnostics`; `tests/moodle.test.js` covers the calendar service, the throttle and the session signals of US 2.4.2 (401, a redirect to the login page, the login error codes, a visitor's page and the login page); `tests/session_alerts.test.js` runs the real `background.js` for US 2.4.2: the status and the toolbar badge for each case, nothing sent to the backend, the 15-minute window given back, the warning kept on a page reload and cleared by a new login or a working sync, Sync Now, and the badge after a restart; `tests/sso_session.test.js` covers AB#595: Moodle's answers, a redirect to Microsoft's sign-in, a visitor's cookie, a real login, and no request loops; `tests/messages.test.js` also checks that `content.js` reports a session problem instead of falling back to the page; `tests/session.test.js` covers the login cookie (active, missing, expired, browser-session cookie, and the add/remove/overwrite events, with a fake `chrome`); `tests/popup.test.js` loads the real `popup.html` and `popup.js` with a fake `chrome` and checks the badge and text for every sync status, the last sync time, Sync Now (success and error), the live update when the Moodle login changes, the Logged Out / Session Expired alert with its login link, and Open Dashboard; `tests/date_parser.test.js` covers US 2.3.3: every date format, a missing year across December → January, a missing time, month/day order, both 2026 clock changes, an explicit offset, Today / מחר, impossible and unreadable dates, all with a fixed `now`, and runs the parser in a child Node with `TZ` set to UTC, Asia/Jerusalem and America/Los_Angeles to check the answers are identical; `tests/date_review.test.js` covers what the scan flags (`dateIssues`, unreadable dates not sent, titles never logged), the message check, and `dateReview` in the background (merged, cleared by the calendar service), and `tests/popup.test.js` the popup's list of dates to check; the expected dates in every test are written as UTC instants, so the suite passes in any time zone; `tests/dom_scraper.test.js` runs the fallback on the pages in `tests/fixtures/` (Timeline block, Upcoming events block in Hebrew, an assignment page, empty placeholders, and a month calendar without due times like JCT's dashboard). `node_modules/` is ignored by Git; loading the folder unpacked in Chrome works with or without it.

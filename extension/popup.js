@@ -3,11 +3,8 @@ const DASHBOARD_URL = "http://localhost:5173";
 // Moodle's login page (US 2.4.2). Same site as MOODLE_URL in background.js and host_permissions.
 const MOODLE_LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
 const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)
-const { looksLikeJwt } = globalThis.TaskHubApi; // from api.js (US 2.4.4)
+const { createSignIn } = globalThis.TaskHubSignIn; // from popup_signin.js (US 2.4.5)
 const { Log } = globalThis.TaskHubRedact; // from redact.js: log lines without secrets (US 2.4.3)
-// The login token is saved encrypted (US 2.4.3, secure_storage.js) and never shown again.
-const Secrets = globalThis.TaskHubSecureStorage.createSecureStorage({ storage: chrome.storage.local });
-const TOKEN = "jwtToken";
 
 // What the popup says when the student is not logged in to Moodle (US 2.4.2): the badge text,
 // and the sentence above the login link that explains why syncing stopped.
@@ -30,9 +27,6 @@ const DATE_REASON_TEXT = {
   DST_GAP: "השעה נופלת במעבר לשעון קיץ",
   DST_OVERLAP: "השעה נופלת במעבר לשעון חורף",
 };
-// The token field (US 2.4.3): it shows only whether a token is saved, never the token.
-const EMPTY_TOKEN_PLACEHOLDER = "הדבק טוקן אימות...";
-const SAVED_TOKEN_PLACEHOLDER = "טוקן שמור (מוצפן). הדבק/י טוקן חדש כדי להחליף.";
 const UNREADABLE_TEXT = "לא הצלחנו לקרוא את התאריך, והמטלה לא סונכרנה";
 const MAX_REVIEW_SHOWN = 5;
 
@@ -65,8 +59,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   const sessionAlertText = document.getElementById("sessionAlertText");
   const moodleLoginLink = document.getElementById("moodleLoginLink");
   const errorAlert = document.getElementById("errorAlert");
-  const jwtInput = document.getElementById("jwtInput");
-  const tokenHint = document.getElementById("tokenHint");
   const dateReview = document.getElementById("dateReview");
   const dateReviewText = document.getElementById("dateReviewText");
   const dateReviewList = document.getElementById("dateReviewList");
@@ -119,23 +111,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (data.lastSyncTime) {
       const date = new Date(data.lastSyncTime);
       lastSyncText.textContent = `סנכרון אחרון: ${date.toLocaleDateString("he-IL")} בשעה ${date.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}`;
+    } else {
+      lastSyncText.textContent = "טרם בוצע סנכרון";
     }
 
-    await showSavedToken();
+    await signIn.show(data.syncStatus);
   }
 
-  // The saved token is never put back in the field (US 2.4.3): the popup only says whether there is one.
-  async function showSavedToken() {
-    let saved = null;
-    try {
-      saved = await Secrets.getSecret(TOKEN); // only to say whether it looks right; never displayed
-    } catch (error) {
-      Log.error("[TaskHub] Could not read the saved login token:", error);
-    }
-    jwtInput.value = "";
-    jwtInput.placeholder = saved ? SAVED_TOKEN_PLACEHOLDER : EMPTY_TOKEN_PLACEHOLDER;
-    showTokenHint(saved);
-  }
+  // Signing in to Task Hub, and out (US 2.4.5).
+  const signIn = createSignIn({
+    document, chrome, MSG, describeSendError, dashboardUrl: DASHBOARD_URL,
+    onChange: async (error) => {
+      errorAlert.textContent = error || "";
+      errorAlert.style.display = error ? "block" : "none";
+      await refreshUI();
+    },
+  });
 
   function updateBadgeUI(status) {
     statusBadge.className = "badge";
@@ -227,28 +218,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     chrome.tabs.create({ url: DASHBOARD_URL });
   });
 
-  // Says at once when the pasted text is not a login token (US 2.4.4); it is saved either way, and the
-  // background worker refuses to send a malformed one.
-  function showTokenHint(token) {
-    tokenHint.textContent = token && !looksLikeJwt(token) ? "זה לא נראה כמו טוקן התחברות (JWT). בדוק/בדקי שהעתקת את כולו." : "";
-  }
-
-  // Saved encrypted (US 2.4.3). An empty field leaves the saved token as it is; the field is
-  // cleared after saving, so the token is not left on screen.
-  jwtInput.addEventListener("change", async (e) => {
-    const token = e.target.value.trim();
-    if (!token) return;
-    try {
-      await Secrets.setSecret(TOKEN, token);
-    } catch (error) {
-      Log.error("[TaskHub] Could not save the login token:", error);
-      tokenHint.textContent = "לא הצלחנו לשמור את הטוקן. נסה/י שוב.";
-      return;
-    }
-    jwtInput.value = "";
-    jwtInput.placeholder = SAVED_TOKEN_PLACEHOLDER;
-    showTokenHint(token);
-  });
-
   await refreshUI();
+
+  // Ask Moodle whether the login still works (bug AB#595): the saved status may be old. If it changed,
+  // the background fires AUTH_STATE_CHANGED and the badge above is refreshed.
+  chrome.runtime.sendMessage({ type: MSG.CHECK_SESSION, domain: MOODLE_LOGIN_URL }, () => void chrome.runtime.lastError);
 });

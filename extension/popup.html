@@ -91,11 +91,23 @@
       margin-bottom: 10px;
     }
     .alert a { color: #991b1b; font-weight: bold; }
-    .token-box {
-      margin-top: 10px;
-      border-top: 1px dashed #cbd5e1;
-      padding-top: 10px;
+    /* The Task Hub login (US 2.4.5) */
+    .account-box {
+      margin-top: 12px;
+      border-top: 1px solid #e2e8f0;
+      padding-top: 12px;
+      font-size: 13px;
     }
+    [hidden] { display: none !important; }
+    .account-box label { display: block; margin-top: 8px; font-size: 12px; color: #475569; }
+    .account-box .btn-primary { margin-top: 10px; }
+    .form-error { color: #b91c1c; font-size: 12px; margin-top: 6px; }
+    .form-error:empty { display: none; }
+    .links { display: flex; justify-content: space-between; font-size: 12px; }
+    .links a { color: #4338ca; }
+    .account { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .account > span { min-width: 0; overflow-wrap: anywhere; }
+    .account button { width: auto; flex: none; padding: 6px 12px; font-size: 12px; }
     /* Due dates to check on Moodle (US 2.3.3) */
     .review {
       display: none;
@@ -114,10 +126,10 @@
     input {
       width: 100%;
       box-sizing: border-box;
-      padding: 6px 8px;
+      padding: 7px 8px;
       border: 1px solid #cbd5e1;
       border-radius: 6px;
-      font-size: 11px;
+      font-size: 13px;
       margin-top: 4px;
       direction: ltr;
     }
@@ -154,16 +166,27 @@
   <button id="syncBtn" class="btn-primary">סנכרן מטלות עכשיו (Sync Now)</button>
   <button id="openDashboardBtn" class="btn-secondary">פתח לוח בקרה (Dashboard)</button>
 
-  <div class="token-box">
-    <label for="jwtInput" style="font-size: 11px; color: #475569;">Supabase JWT Token (זמני לפיתוח):</label>
-    <input type="password" id="jwtInput" placeholder="הדבק טוקן אימות..." />
-    <div id="tokenHint" class="meta" style="color: #b91c1c;"></div>
+  <!-- The Task Hub login (US 2.4.5): popup_signin.js shows one of the two. -->
+  <form id="signInForm" class="account-box" hidden novalidate>
+    <strong>התחברות ל-Task Hub</strong>
+    <label for="emailInput">אימייל</label>
+    <input type="email" id="emailInput" autocomplete="username" required />
+    <label for="passwordInput">סיסמה</label>
+    <input type="password" id="passwordInput" autocomplete="current-password" required />
+    <div id="signInError" class="form-error" role="alert"></div>
+    <button type="submit" id="signInBtn" class="btn-primary">התחבר/י</button>
+    <div class="links">
+      <a id="forgotPasswordLink" href="#">שכחתי סיסמה</a>
+    </div>
+  </form>
+  <div id="account" class="account-box account" hidden>
+    <span>מחובר/ת ל-Task Hub<br /><bdi id="accountEmail" class="meta"></bdi></span>
+    <button type="button" id="signOutBtn" class="btn-secondary">התנתק/י</button>
   </div>
 
   <script src="redact.js"></script>
   <script src="messages.js"></script>
-  <script src="api.js"></script>
-  <script src="secure_storage.js"></script>
+  <script src="popup_signin.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

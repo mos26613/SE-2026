@@ -471,6 +471,7 @@ def test_the_supabase_store_upserts_one_row_per_student():
         "refresh_token_encrypted": "ciphertext",
         "scopes": "email openid",
         "connected_at": when.isoformat(),
+        "calendar_id": None,
     }
     assert kwargs == {"on_conflict": "user_id"}
 

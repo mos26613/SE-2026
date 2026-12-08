@@ -88,8 +88,48 @@
     };
   }
 
+  // --- Asking Moodle itself (bug AB#595) ---------------------------------------------------------
+  //
+  // At JCT a visitor who is not signed in also has a MoodleSession cookie, and opening Moodle sends
+  // them to Microsoft's sign-in page, where the extension does not run. So neither the cookie nor the
+  // page can tell; only Moodle's answer to a request can. The student's dashboard needs a login:
+  //   a redirect or 401            not signed in (Moodle goes on to login.microsoftonline.com)
+  //   a page marked "notloggedin"  not signed in
+  //   any other Moodle page        signed in
+  //   anything else                unknown: offline, a timeout, a Moodle error. Never a reason to warn.
+  const CHECK_PATH = "/my/";
+  const CHECK_TIMEOUT_MS = 10000;
+
+  // Returns { signedIn: true }, { signedIn: false, reason } or { signedIn: null, reason }.
+  async function askMoodle({ url, fetchFn, timeoutMs = CHECK_TIMEOUT_MS }) {
+    try {
+      const response = await fetchFn(new URL(CHECK_PATH, url).href, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+        // Don't follow: Microsoft's page can't be read from here (the fetch would just fail, like
+        // being offline), and Moodle redirecting at all is the answer.
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+        return { signedIn: false, reason: "REDIRECT_TO_LOGIN" };
+      }
+      if (response.status === 401) return { signedIn: false, reason: "HTTP_401" };
+      if (!response.ok) return { signedIn: null, reason: `HTTP_${response.status}` };
+      const body = /<body\b[^>]*>/i.exec(await response.text());
+      const classes = body && /\sclass\s*=\s*["']([^"']*)["']/i.exec(body[0]);
+      if (!classes) return { signedIn: null, reason: "NOT_A_MOODLE_PAGE" };
+      return classes[1].split(/\s+/).includes("notloggedin")
+        ? { signedIn: false, reason: "NOT_LOGGED_IN_PAGE" }
+        : { signedIn: true };
+    } catch (error) {
+      return { signedIn: null, reason: (error && error.name) || "ERROR" };
+    }
+  }
+
   const api = {
-    COOKIE_PREFIX, STATES,
+    COOKIE_PREFIX, STATES, CHECK_TIMEOUT_MS, askMoodle,
     findSessionCookie, describeSession, readSessionState, sameSession,
     cookieAppliesToHost, describeCookieChange, createCookieListener,
   };

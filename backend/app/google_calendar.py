@@ -1,0 +1,290 @@
+"""Adding a deadline to the student's Google Calendar (User Story 3.4.1, AB#429).
+
+The student connected a Google account in US 4.4.1 (google_oauth.py). Exporting a deadline:
+
+1. A short-lived access token is fetched with the saved (encrypted) refresh token. If Google refuses
+   it (`invalid_grant`: the student removed the app's access, or the token expired), the student is
+   asked to connect again.
+2. The app's own calendar, "Moodle deadlines", is created the first time and its id is saved with the
+   connection. The scope `calendar.app.created` lets the app manage only calendars it created, so it
+   can never read or change the student's other calendars.
+3. The deadline becomes an event with an id derived from the task (`event_id()`), so exporting it again
+   updates the same event instead of adding a second one: PUT on that id, and only if Google does not
+   know it yet, POST to create it. Story 3.3.2 uses the same id to update or remove the event when
+   Moodle changes. If the student deleted the calendar itself, it is made again once.
+4. The task is recorded in `google_calendar_events`, so the dashboard can show "In calendar" (US 4.4.2).
+
+The event holds the same details as the ICS export of US 3.4.2 (export.py): the title with the
+course, the deadline as the start, half an hour long, the AI summary and the Moodle link, and a
+reminder a day before.
+
+Only one event is written per export, so a failure never leaves part of an event behind. Tokens,
+task contents and Google's answers are never logged; only Google's short error reason is.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+from datetime import datetime, timezone
+from typing import Protocol
+from urllib.parse import quote
+
+import httpx
+from pydantic import BaseModel, Field
+
+from . import export, google_oauth
+from .config import Settings
+from .google_store import GoogleConnectionStore
+from .models import TaskOut
+
+log = logging.getLogger("task-api")
+
+CALENDAR_API = "https://www.googleapis.com/calendar/v3"
+CALENDAR_NAME = "Moodle deadlines"
+CALENDAR_DESCRIPTION = "Deadlines from Moodle, added by Smart Student Task Hub."
+CALENDAR_TIME_ZONE = "Asia/Jerusalem"
+REMINDER_MINUTES = 24 * 60  # the same reminder as the ICS export: a day before
+
+# Messages the dashboard shows as they are.
+NOT_CONNECTED_MESSAGE = "Connect your Google account first, or download the deadline as a calendar file."
+EXPIRED_MESSAGE = "Your Google connection has expired. Please connect your Google account again."
+BUSY_MESSAGE = "Google Calendar is busy right now. Please try again in a minute."
+FAILED_MESSAGE = "Google Calendar could not add the deadline. Please try again."
+NO_DEADLINE_MESSAGE = "This task has no deadline to add to a calendar."
+
+# Google's error reasons that mean "too many requests right now": worth trying again later.
+BUSY_REASONS = {"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "backendError"}
+
+
+class ExportRequest(BaseModel):
+    moodle_id: str = Field(..., min_length=1, max_length=100)
+
+
+class ExportResult(BaseModel):
+    moodle_id: str
+    status: str = Field(..., description="created: a new event; updated: the event was already there")
+
+
+class ExportedTask(BaseModel):
+    moodle_id: str
+    exported_at: datetime
+
+
+class CalendarError(Exception):
+    """A failure the student should see: `message` is safe to show as it is."""
+
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+class NotFound(Exception):
+    """Google does not know this calendar or event."""
+
+
+class Conflict(Exception):
+    """An event with this id already exists (for example one the student deleted, kept by Google)."""
+
+
+class CalendarClient(Protocol):
+    def access_token(self, refresh_token: str) -> str: ...
+
+    def create_calendar(self, access_token: str) -> str: ...
+
+    def put_event(self, access_token: str, calendar_id: str, event_id: str, body: dict) -> None: ...
+
+    def insert_event(self, access_token: str, calendar_id: str, body: dict) -> None: ...
+
+
+def event_id(moodle_id: str) -> str:
+    """A stable event id for a task. Google accepts 5-1024 characters from a-v and 0-9; hex fits."""
+    return hashlib.sha256(f"task-hub:{moodle_id}".encode()).hexdigest()
+
+
+def event_body(task: TaskOut) -> dict:
+    """The event for one deadline, with the same details as the ICS export (export.py)."""
+    if task.due_date is None:
+        raise CalendarError(NO_DEADLINE_MESSAGE, 422)
+    start = task.due_date if task.due_date.tzinfo else task.due_date.replace(tzinfo=timezone.utc)
+    title = task.title if not task.course_name else f"{task.title} ({task.course_name})"
+    description = "\n".join(part for part in (task.ai_summary, task.moodle_url) if part)
+    body = {
+        "id": event_id(task.moodle_id),
+        "summary": title,
+        "description": description,
+        "start": {"dateTime": start.astimezone(timezone.utc).isoformat()},
+        "end": {"dateTime": (start + export.EVENT_LENGTH).astimezone(timezone.utc).isoformat()},
+        "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": REMINDER_MINUTES}]},
+        "extendedProperties": {"private": {"moodle_id": task.moodle_id}},
+        "status": "confirmed",  # brings back an event the student deleted in Google Calendar
+    }
+    if task.moodle_url:
+        body["source"] = {"title": "Moodle", "url": task.moodle_url}
+    return body
+
+
+def export_task(
+    task: TaskOut,
+    user_id: str,
+    store: GoogleConnectionStore,
+    client: CalendarClient,
+    settings: Settings,
+    now: datetime | None = None,
+) -> str:
+    """Add the task's deadline to the student's calendar, or update it. Returns "created" or "updated".
+
+    Raises CalendarError with a message for the student. A database failure is raised as it is (502).
+    """
+    body = event_body(task)
+    connection = store.get(user_id)
+    if connection is None:
+        raise CalendarError(NOT_CONNECTED_MESSAGE, 409)
+    try:
+        refresh_token = google_oauth.decrypt_token(connection.refresh_token_encrypted, settings)
+    except google_oauth.GoogleOAuthError:
+        raise CalendarError(EXPIRED_MESSAGE, 409) from None
+    access = client.access_token(refresh_token)
+
+    calendar_id = connection.calendar_id
+    if calendar_id is None:
+        calendar_id = _new_calendar(client, access, store, user_id)
+    try:
+        result = _put_or_insert(client, access, calendar_id, body)
+    except NotFound:
+        # The student deleted the "Moodle deadlines" calendar in Google Calendar: make it again, once.
+        log.info("The app's Google calendar is gone; creating it again")
+        calendar_id = _new_calendar(client, access, store, user_id)
+        result = _put_or_insert(client, access, calendar_id, body)
+
+    store.save_exported(user_id, task.moodle_id, body["id"], now or datetime.now(timezone.utc))
+    log.info("Deadline %s in Google Calendar", result)
+    return result
+
+
+def _new_calendar(client: CalendarClient, access: str, store: GoogleConnectionStore, user_id: str) -> str:
+    calendar_id = client.create_calendar(access)
+    store.set_calendar_id(user_id, calendar_id)
+    store.clear_exported(user_id)  # nothing is in a calendar that was just made
+    return calendar_id
+
+
+def _put_or_insert(client: CalendarClient, access: str, calendar_id: str, body: dict) -> str:
+    """Update the event with this id; create it if Google does not have it yet. NotFound: no such calendar."""
+    try:
+        client.put_event(access, calendar_id, body["id"], body)
+        return "updated"
+    except NotFound:
+        pass
+    try:
+        client.insert_event(access, calendar_id, body)  # NotFound here means the calendar itself is gone
+        return "created"
+    except Conflict:
+        # Google still keeps an event with this id that it would not update a moment ago: one more try.
+        try:
+            client.put_event(access, calendar_id, body["id"], body)
+        except (NotFound, Conflict):
+            raise CalendarError(FAILED_MESSAGE, 502) from None
+        return "updated"
+
+
+# --- the real client --------------------------------------------------------------------------
+
+
+class HttpCalendarClient:
+    """Google's token endpoint and Calendar API over HTTPS. One short-lived httpx.Client per call."""
+
+    def __init__(self, settings: Settings, http: httpx.Client | None = None) -> None:
+        self._settings = settings
+        self._http = http  # tests pass a client with a mock transport
+
+    def _send(self, method: str, url: str, **kwargs) -> httpx.Response:
+        try:
+            if self._http is not None:
+                return self._http.request(method, url, **kwargs)
+            with httpx.Client(timeout=httpx.Timeout(10.0, connect=5.0)) as http:
+                return http.request(method, url, **kwargs)
+        except httpx.HTTPError as e:
+            log.warning("Google Calendar request failed: %s", type(e).__name__)
+            raise CalendarError(BUSY_MESSAGE, 503) from None
+
+    def access_token(self, refresh_token: str) -> str:
+        response = self._send(
+            "POST",
+            google_oauth.TOKEN_URL,
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": self._settings.google_client_id,
+                "client_secret": self._settings.google_client_secret,
+            },
+        )
+        if response.status_code == 200:
+            token = response.json().get("access_token")
+            if token:
+                return token
+        reason = _reason(response)
+        log.warning("Google refused to refresh the access token: %s %s", response.status_code, reason)
+        if reason in ("invalid_grant", "unauthorized_client"):
+            raise CalendarError(EXPIRED_MESSAGE, 409)
+        raise CalendarError(FAILED_MESSAGE, 502)
+
+    def create_calendar(self, access_token: str) -> str:
+        response = self._send(
+            "POST",
+            f"{CALENDAR_API}/calendars",
+            headers=_auth(access_token),
+            json={"summary": CALENDAR_NAME, "description": CALENDAR_DESCRIPTION, "timeZone": CALENDAR_TIME_ZONE},
+        )
+        _check(response)
+        return response.json()["id"]
+
+    def put_event(self, access_token: str, calendar_id: str, event_id: str, body: dict) -> None:
+        response = self._send(
+            "PUT", f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events/{event_id}",
+            headers=_auth(access_token), json=body,
+        )
+        _check(response)
+
+    def insert_event(self, access_token: str, calendar_id: str, body: dict) -> None:
+        response = self._send(
+            "POST", f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events",
+            headers=_auth(access_token), json=body,
+        )
+        _check(response)
+
+
+def _auth(access_token: str) -> dict:
+    return {"Authorization": f"Bearer {access_token}"}
+
+
+def _reason(response: httpx.Response) -> str:
+    """Google's short error reason ("invalid_grant", "rateLimitExceeded"...), never the whole answer."""
+    try:
+        data = response.json()
+    except ValueError:
+        return "unknown"
+    error = data.get("error")
+    if isinstance(error, str):
+        return error[:40]
+    if isinstance(error, dict):
+        errors = error.get("errors") or [{}]
+        return str(errors[0].get("reason") or error.get("status") or "unknown")[:40]
+    return "unknown"
+
+
+def _check(response: httpx.Response) -> None:
+    if response.status_code < 300:
+        return
+    reason = _reason(response)
+    if response.status_code in (404, 410):
+        raise NotFound()
+    if response.status_code == 409:
+        raise Conflict()
+    log.warning("Google Calendar answered %s: %s", response.status_code, reason)
+    if response.status_code == 401:
+        raise CalendarError(EXPIRED_MESSAGE, 409)
+    if response.status_code == 429 or response.status_code >= 500 or reason in BUSY_REASONS:
+        raise CalendarError(BUSY_MESSAGE, 503)
+    # 403 accessNotConfigured (the Calendar API is not enabled in Google Cloud), forbidden, a bad request...
+    raise CalendarError(FAILED_MESSAGE, 502)
