@@ -22,6 +22,8 @@
   const Moodle = root.TaskHubMoodle || (typeof require !== "undefined" ? require("./moodle.js") : null);
   // Reads the date text in Israel time, and says how sure it is (US 2.3.3, date_parser.js).
   const DateParser = root.TaskHubDateParser || (typeof require !== "undefined" ? require("./date_parser.js") : null);
+  // Log lines without secrets (US 2.4.3): Moodle URLs can carry a sesskey.
+  const { Log } = root.TaskHubRedact || require("./redact.js");
   const cleanText = Moodle.cleanText;
   const extractActivityId = Moodle.extractActivityId;
 
@@ -218,7 +220,7 @@
     finishDiagnostics(diag, { tasks, isActivityPage, doc, now });
     if (["NO_MATCH", "TRUNCATED", "ERROR"].includes(diag.status)) {
       // The "error event" of Task 549: one line, structured, never the page content.
-      console.warn("[TaskHub] scrape-selectors", { status: diag.status, url: safeUrl(pageUrl), ...summary(diag) });
+      Log.warn("[TaskHub] scrape-selectors", { status: diag.status, url: safeUrl(pageUrl), ...summary(diag) });
     }
     return { tasks, diagnostics: diag };
   }
@@ -316,7 +318,7 @@
         });
       } catch (e) {
         diag.nodeErrors++;
-        console.warn("[TaskHub] Failed parsing event node:", e && e.message);
+        Log.warn("[TaskHub] Failed parsing event node:", e && e.message);
       }
     }
 
@@ -372,7 +374,7 @@
       };
     } catch (e) {
       diag.nodeErrors++;
-      console.warn("[TaskHub] Failed parsing single activity:", e && e.message);
+      Log.warn("[TaskHub] Failed parsing single activity:", e && e.message);
       return null;
     }
   }

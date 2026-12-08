@@ -2,6 +2,8 @@ import "./session.js"; // Moodle session cookie detection (US 2.4.1); sets globa
 import "./sync_scheduler.js"; // throttle + in-progress lock (US 2.2.3); sets globalThis.TaskHubScheduler
 import "./messages.js"; // message types and their validation (US 2.1.4); sets globalThis.TaskHubMessages
 import "./api.js"; // HTTPS, the login token and timeouts for backend calls (US 2.4.4); sets globalThis.TaskHubApi
+import "./redact.js"; // log lines without tokens or cookies (US 2.4.3); sets globalThis.TaskHubRedact
+import "./secure_storage.js"; // the login token encrypted at rest (US 2.4.3); sets globalThis.TaskHubSecureStorage
 
 // Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
 // starts it again for the next event, so:
@@ -12,6 +14,12 @@ import "./api.js"; // HTTPS, the login token and timeouts for backend calls (US 
 
 // The backend's address is API_BASE_URL in api.js (update it for production deployment).
 const Api = globalThis.TaskHubApi;
+const { Log } = globalThis.TaskHubRedact;
+// The Task Hub login token is a secret: kept encrypted (AES-GCM, key in the extension's IndexedDB),
+// never as text in chrome.storage.local (US 2.4.3, AB#484). Read it with Secrets.getSecret(TOKEN).
+const SecureStorage = globalThis.TaskHubSecureStorage;
+const Secrets = SecureStorage.createSecureStorage({ storage: chrome.storage.local });
+const TOKEN = "jwtToken";
 // The Moodle site whose login cookie we watch (same host as host_permissions in manifest.json).
 const MOODLE_URL = "https://moodle.jct.ac.il/";
 const MOODLE_HOST = new URL(MOODLE_URL).hostname;
@@ -67,17 +75,17 @@ const DEFAULT_STATE = {
   syncStatus: "NOT_SYNCED",
   lastSyncTime: null,
   syncLock: null,
-  jwtToken: null,
 };
 
 // onInstalled also fires when the extension or Chrome is updated. Only a first install starts
 // from the defaults; an update keeps the student's token and last sync, and only fills in
-// keys that are missing (for example ones added by the new version).
+// keys that are missing (for example ones added by the new version). Either way a token saved as
+// plain text by a version before US 2.4.3 is encrypted now (secureStorageArea).
 chrome.runtime.onInstalled.addListener(async (details) => {
   try {
     await initializeState(details && details.reason);
   } catch (error) {
-    console.error("[TaskHub] Could not initialize the extension state:", error);
+    Log.error("[TaskHub] Could not initialize the extension state:", error);
   }
   await restoreBadge();
   await refreshSessionState();
@@ -86,16 +94,38 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 async function initializeState(reason) {
   if (reason === "install") {
     await chrome.storage.local.set(DEFAULT_STATE);
-    return;
+  } else {
+    const stored = await chrome.storage.local.get(Object.keys(DEFAULT_STATE));
+    const missing = Object.fromEntries(Object.entries(DEFAULT_STATE).filter(([key]) => !(key in stored)));
+    if (Object.keys(missing).length > 0) await chrome.storage.local.set(missing);
   }
-  const stored = await chrome.storage.local.get(Object.keys(DEFAULT_STATE));
-  const missing = Object.fromEntries(Object.entries(DEFAULT_STATE).filter(([key]) => !(key in stored)));
-  if (Object.keys(missing).length > 0) await chrome.storage.local.set(missing);
+  await secureStorageArea();
+}
+
+// Data stays inside the extension (US 2.4.3, Task 496):
+//   - chrome.storage.local is closed to content scripts: only the popup and this worker can read it.
+//     The content scripts never need it (they get everything they need in messages);
+//   - a plain-text token left by an older version is encrypted, and the plain one deleted.
+// Neither may stop the worker from starting, so a failure is only logged.
+async function secureStorageArea() {
+  try {
+    if (typeof chrome.storage.local.setAccessLevel === "function") {
+      await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+    }
+  } catch (error) {
+    Log.warn("[TaskHub] Could not restrict storage to the extension:", error);
+  }
+  try {
+    await Secrets.migrate([TOKEN]);
+  } catch (error) {
+    Log.error("[TaskHub] Could not encrypt the saved login token:", error);
+  }
 }
 
 // Read the Moodle login again when Chrome starts, in case the cookie changed while it was closed.
 // Chrome does not keep the icon badge across restarts, so it is drawn again from the saved status.
 chrome.runtime.onStartup.addListener(async () => {
+  await secureStorageArea();
   await restoreBadge();
   await refreshSessionState();
 });
@@ -121,7 +151,7 @@ chrome.webNavigation.onCompleted.addListener(
 
 // Last line of defence: a promise that nobody awaited is logged instead of failing silently.
 globalThis.addEventListener?.("unhandledrejection", (event) => {
-  console.error("[TaskHub] Unhandled error in the background worker:", event.reason);
+  Log.error("[TaskHub] Unhandled error in the background worker:", event.reason);
   event.preventDefault();
 });
 
@@ -130,7 +160,7 @@ globalThis.addEventListener?.("unhandledrejection", (event) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const problem = validate(message);
   if (problem) {
-    console.error("[TaskHub] Rejected message:", problem);
+    Log.error("[TaskHub] Rejected message:", problem);
     // A broken SCRAPED_DATA still carries the slot's token: free the lock now rather than
     // blocking every sync until it expires.
     if (message && message.type === MSG.SCRAPED_DATA && typeof message.token === "string") {
@@ -198,7 +228,7 @@ let lastAsked = { value: null, at: 0 };
 function refreshSessionState(trigger = "start") {
   if (!sessionCheck) {
     sessionCheck = checkSession(trigger)
-      .catch((error) => console.error("[TaskHub] Could not read the Moodle session cookie:", error))
+      .catch((error) => Log.error("[TaskHub] Could not read the Moodle session cookie:", error))
       .finally(() => {
         sessionCheck = null;
       });
@@ -243,7 +273,7 @@ async function checkSession(trigger) {
   }
 
   if (answer.signedIn === null) {
-    console.info("[TaskHub] Could not ask Moodle about the login:", answer.reason);
+    Log.info("[TaskHub] Could not ask Moodle about the login:", answer.reason);
     return; // unknown: keep what we knew
   }
   lastAsked = { value: cookie.value, at: Date.now() };
@@ -331,7 +361,7 @@ async function showBadge(status) {
     if (badge) await chrome.action.setBadgeBackgroundColor({ color: badge.color });
     await chrome.action.setTitle({ title: badge ? badge.title : DEFAULT_TITLE });
   } catch (error) {
-    console.error("[TaskHub] Could not update the toolbar badge:", error);
+    Log.error("[TaskHub] Could not update the toolbar badge:", error);
   }
 }
 
@@ -340,7 +370,7 @@ async function restoreBadge() {
     const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
     await showBadge(syncStatus);
   } catch (error) {
-    console.error("[TaskHub] Could not restore the toolbar badge:", error);
+    Log.error("[TaskHub] Could not restore the toolbar badge:", error);
   }
 }
 
@@ -358,7 +388,7 @@ async function checkMoodleSession(url) {
     }
     return true;
   } catch (error) {
-    console.error("[TaskHub] Cookie check error:", error);
+    Log.error("[TaskHub] Cookie check error:", error);
     return false;
   }
 }
@@ -374,7 +404,7 @@ async function checkMoodleSession(url) {
 async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, sessionProblem = null) {
   if (!(await Scheduler.holds(token))) {
     // No slot, or one that expired and was given to another sync: don't send a duplicate.
-    console.log("[TaskHub] Sync without a valid slot. Skipping.");
+    Log.log("[TaskHub] Sync without a valid slot. Skipping.");
     return { skipped: true, reason: "NO_SLOT" };
   }
 
@@ -390,7 +420,7 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
 
     if (sessionProblem) {
       const status = await recordSessionProblem(sessionProblem);
-      console.info("[TaskHub] Moodle session problem, syncing paused:", sessionProblem.reason);
+      Log.info("[TaskHub] Moodle session problem, syncing paused:", sessionProblem.reason);
       finalState = { syncStatus: status, [LAST_FETCH_KEY]: 0 };
       await showBadge(status);
       // Not an error for Sync Now either: the popup shows the status and the login link.
@@ -409,11 +439,12 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
     }
 
     await updateStatus("SYNCING");
-    const storage = await chrome.storage.local.get(["jwtToken"]);
 
     try {
+      // Decrypted only here, just before the request, and never kept or logged (US 2.4.3).
+      const loginToken = await Secrets.getSecret(TOKEN);
       // HTTPS, the Authorization header, a 15-second timeout and the error messages (US 2.4.4, api.js).
-      const result = await Api.authorizedFetch("/tasks/sync", { body: { tasks }, token: storage.jwtToken });
+      const result = await Api.authorizedFetch("/tasks/sync", { body: { tasks }, token: loginToken });
       // Saved by Scheduler.finish() below, together with freeing the lock.
       finalState = { syncStatus: "CONNECTED", lastSyncTime: new Date().toISOString() };
       await sessionConfirmed(tabUrl);
@@ -422,7 +453,7 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
       return result;
     } catch (error) {
       // Only the code and message: never the request itself, which holds the token.
-      console.error("[TaskHub] Sync failed:", error.code || error.name, error.message);
+      Log.error("[TaskHub] Sync failed:", error.code || error.name, error.message);
       finalState = { syncStatus: error.status || "ERROR" };
       if (finalState.syncStatus === Api.STATUS.NO_TOKEN) {
         // Nothing was sent (Task 499). Give the 15-minute window back, so the first page after the
@@ -442,7 +473,7 @@ async function sessionConfirmed(tabUrl) {
   try {
     await applySessionState(await Session.readSessionState(chrome, tabUrl || MOODLE_URL), { kind: "sync" });
   } catch (error) {
-    console.error("[TaskHub] Could not read the Moodle session cookie:", error);
+    Log.error("[TaskHub] Could not read the Moodle session cookie:", error);
   }
 }
 
@@ -516,7 +547,7 @@ function recordScrapeDiagnostics(diagnostics, tabUrl, tasks = []) {
   if (!diagnostics) {
     // Tasks from Moodle's calendar service: their dates are exact, so they need no check any more.
     if (Array.isArray(tasks) && tasks.length > 0) {
-      updateDateReview([], tasks).catch((error) => console.error("[TaskHub] Could not save the dates to check:", error && error.message));
+      updateDateReview([], tasks).catch((error) => Log.error("[TaskHub] Could not save the dates to check:", error && error.message));
     }
     return;
   }
@@ -530,15 +561,15 @@ function recordScrapeDiagnostics(diagnostics, tabUrl, tasks = []) {
     const { dateIssues, ...rest } = diagnostics;
     const entry = { ...rest, dateIssues: Array.isArray(dateIssues) ? dateIssues.length : 0, page, at: new Date().toISOString() };
     if (Array.isArray(dateIssues)) {
-      updateDateReview(dateIssues, tasks).catch((error) => console.error("[TaskHub] Could not save the dates to check:", error && error.message));
+      updateDateReview(dateIssues, tasks).catch((error) => Log.error("[TaskHub] Could not save the dates to check:", error && error.message));
     }
     if (SCRAPE_PROBLEMS.has(diagnostics.status)) {
-      console.warn("[TaskHub] Could not read the Moodle page with any known selector:", entry);
+      Log.warn("[TaskHub] Could not read the Moodle page with any known selector:", entry);
     }
     const saved = chrome.storage.local.set({ lastScrapeDiagnostics: entry });
     if (saved && saved.catch) saved.catch(() => {});
   } catch (error) {
-    console.error("[TaskHub] Could not record the scrape diagnostics:", error);
+    Log.error("[TaskHub] Could not record the scrape diagnostics:", error);
   }
 }
 

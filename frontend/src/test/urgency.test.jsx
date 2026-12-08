@@ -1,6 +1,6 @@
 // User Story 4.2.4 (AB#26): urgent and overdue tasks are highlighted.
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TaskCard from '../components/TaskCard'
 import { urgencyOf } from '../tasks/urgency'
 
@@ -37,6 +37,14 @@ describe('urgencyOf: thresholds', () => {
 })
 
 describe('TaskCard highlighting', () => {
+  // The card's live countdown reads the real clock, not the `now` prop: pin the clock to NOW, or
+  // the deadlines below (relative to NOW) turn "overdue" once the real date passes them.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => vi.useRealTimers())
+
   it('marks an overdue task clearly', () => {
     render(<TaskCard task={dueIn(-3)} now={NOW} />)
     expect(screen.getByText('Overdue')).toHaveClass('badge-overdue')
