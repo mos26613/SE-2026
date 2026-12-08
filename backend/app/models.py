@@ -83,6 +83,17 @@ class TaskOut(BaseModel):
     )
 
 
+class CourseOut(BaseModel):
+    """One of the student's courses, for the course filter (US 4.3.2)."""
+
+    key: str = Field(
+        ..., description='How the dashboard identifies the course: "id:<moodle_course_id>", "name:<name>" or "none"'
+    )
+    name: str
+    moodle_course_id: Optional[int] = None
+    task_count: int = Field(..., ge=0, description="How many of the student's tasks belong to this course")
+
+
 # The longest note a student can save (the database checks the same limit).
 MAX_NOTES_CHARS = 2000
 
