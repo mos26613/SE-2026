@@ -127,6 +127,77 @@ export async function downloadExport(accessToken, format) {
 }
 
 /**
+ * POST /api/tasks/calendar (US 3.4.1, AB#429): add one deadline to the student's Google Calendar, in
+ * the app's own "Moodle deadlines" calendar, or update it if it is already there.
+ * Returns { moodle_id, status: 'created' | 'updated' }. A 409 means no Google account is connected or
+ * its access expired (the message says to connect again); the card can offer downloadTaskIcs() instead.
+ */
+export async function exportTaskToGoogle(accessToken, moodleId) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/calendar`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moodle_id: moodleId }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 429) throw new ApiError(429, 'Too many at once. Please wait a moment and try again.')
+  if (!response.ok) {
+    // 409, 422, 502 and 503 carry a message for the student (google_calendar.py).
+    let detail = ''
+    try {
+      detail = (await response.json()).detail
+    } catch {
+      // no JSON body
+    }
+    throw new ApiError(
+      response.status,
+      typeof detail === 'string' && detail ? detail : 'Could not add the deadline to Google Calendar. Please try again.',
+    )
+  }
+  return response.json()
+}
+
+/**
+ * GET /api/tasks/calendar (US 3.4.1): the tasks already added to Google Calendar, as
+ * [{ moodle_id, exported_at }], for the "In calendar" badge (US 4.4.2).
+ */
+export async function fetchTasksInCalendar(accessToken) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/calendar`, { headers: { Authorization: `Bearer ${accessToken}` } })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not check which deadlines are in your calendar.')
+  return response.json()
+}
+
+/**
+ * GET /api/tasks/export?format=ics&moodle_id=... (US 3.4.1): one deadline as a calendar file, for a
+ * student without Google connected. Returns { blob, filename } like downloadExport().
+ */
+export async function downloadTaskIcs(accessToken, moodleId) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/export?format=ics&moodle_id=${encodeURIComponent(moodleId)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (response.status === 404) throw new ApiError(404, 'This task has no deadline to add to a calendar.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not download the deadline. Please try again.')
+  const match = /filename="([^"]+)"/.exec(response.headers?.get?.('Content-Disposition') || '')
+  return { blob: await response.blob(), filename: match ? match[1] : 'deadline.ics' }
+}
+
+/**
  * GET /api/chat/quick?q=next|week|month|overdue: a quick-question button (US 5.3.5, AB#572).
  * Answered by the backend from the student's own tasks, without AI and without using the AI quota.
  * Returns { question, reply, count }.

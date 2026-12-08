@@ -51,6 +51,7 @@ RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/chat"): "ai_rate_limit_per_minute",
     ("POST", "/api/appeals/analyze"): "ai_rate_limit_per_minute",
     ("POST", "/api/appeals/letter"): "ai_rate_limit_per_minute",
+    ("POST", "/api/tasks/calendar"): "calendar_export_rate_limit_per_minute",  # US 3.4.1 (AB#429)
 }
 
 # (HTTP method, path) -> name of the Settings field holding the per-IP limit per minute, for endpoints

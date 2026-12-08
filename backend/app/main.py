@@ -24,13 +24,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
-from . import ai_filter, export, supabase_http, sync_worker  # noqa: F401 (ai_filter: tests patch main.ai_filter)
+from . import ai_filter, export, google_calendar, supabase_http, sync_worker  # noqa: F401 (tests patch main.ai_filter)
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy, describe
+from .google_store import GoogleConnectionStore
 from .logging_config import configure_logging
 from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .rate_limit import RateLimitMiddleware, limit_per_student
@@ -409,6 +410,10 @@ EXPORT_FORMATS = {
 @app.get("/api/tasks/export", tags=["tasks"], response_class=StreamingResponse)
 def export_tasks(
     format: str = Query("ics", pattern="^(ics|csv)$", description="ics for calendar apps, csv for spreadsheets"),
+    moodle_id: str | None = Query(
+        None, min_length=1, max_length=100,
+        description="Only this task, as one calendar event (US 3.4.1), for a student without Google connected",
+    ),
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
 ):
@@ -416,20 +421,85 @@ def export_tasks(
 
     Only tasks whose deadline is still ahead, that are not done and not filtered out by the AI.
     The file is streamed piece by piece, so a large schedule does not build up in memory.
+
+    With `moodle_id` (US 3.4.1): only that task, whatever its state, as long as it has a deadline.
     """
     try:
-        tasks = store.list_tasks(user.id, include_filtered=False)
+        tasks = store.list_tasks(user.id, include_filtered=moodle_id is not None)
     except Exception:
         log.exception("Reading tasks for the export failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
-    upcoming = export.upcoming(tasks)
-    pieces = export.ics_lines(upcoming) if format == "ics" else export.csv_rows(upcoming)
-    media_type, filename = EXPORT_FORMATS[format]
+    if moodle_id is None:
+        chosen = export.upcoming(tasks)
+        media_type, filename = EXPORT_FORMATS[format]
+    else:
+        chosen = [t for t in tasks if t.moodle_id == moodle_id and t.due_date is not None]
+        if not chosen:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found, or it has no deadline")
+        media_type, filename = EXPORT_FORMATS[format][0], f"deadline.{format}"
+    pieces = export.ics_lines(chosen) if format == "ics" else export.csv_rows(chosen)
     return StreamingResponse(
         export.encode(pieces),
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
     )
+
+
+def get_calendar_client(settings: Settings = Depends(get_settings)) -> google_calendar.CalendarClient:
+    return google_calendar.HttpCalendarClient(settings)
+
+
+@app.post(
+    "/api/tasks/calendar",
+    response_model=google_calendar.ExportResult,
+    tags=["tasks"],
+    dependencies=[Depends(limit_per_student)],
+)
+def add_to_google_calendar(
+    body: google_calendar.ExportRequest,
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+    store: TaskStore = Depends(get_store),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+    client: google_calendar.CalendarClient = Depends(get_calendar_client),
+):
+    """Add one deadline to the student's Google Calendar, or update it if it is already there (US 3.4.1).
+
+    The event goes to the app's own "Moodle deadlines" calendar (made the first time). 409 when no Google
+    account is connected or its access has expired (the message says to connect again; a student
+    without Google can download the deadline with GET /api/tasks/export?moodle_id=...), 404 for an
+    unknown task, 422 for a task without a deadline, 503 when Google is busy, 502 for other failures.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=True)
+    except Exception:
+        log.exception("Reading the task for the calendar export failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    task = next((t for t in tasks if t.moodle_id == body.moodle_id), None)
+    if task is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    try:
+        result = google_calendar.export_task(task, user.id, google_store, client, settings)
+    except google_calendar.CalendarError as e:
+        raise HTTPException(e.status_code, e.message)
+    except Exception:
+        log.exception("Saving the calendar export failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, google_router.DATABASE_FAILED_MESSAGE)
+    return google_calendar.ExportResult(moodle_id=task.moodle_id, status=result)
+
+
+@app.get("/api/tasks/calendar", response_model=list[google_calendar.ExportedTask], tags=["tasks"])
+def tasks_in_google_calendar(
+    user: CurrentUser = Depends(get_current_user),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+):
+    """The tasks already added to Google Calendar, with when (for the "In calendar" badge, US 4.4.2)."""
+    try:
+        exported = google_store.exported(user.id)
+    except Exception:
+        log.exception("Reading the exported deadlines failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, google_router.DATABASE_FAILED_MESSAGE)
+    return [google_calendar.ExportedTask(moodle_id=m, exported_at=at) for m, at in sorted(exported.items())]
 
 
 @app.get("/api/dashboard", response_model=DashboardData, tags=["tasks"])
