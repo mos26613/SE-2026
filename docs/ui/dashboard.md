@@ -162,6 +162,17 @@ Moodle owns the title, the description and the deadline: every sync overwrites t
 - **Errors:** while saving, the buttons are disabled ("Saving…"). A failure shows a message on the card (`role="alert"`) and keeps what was typed. A 401 signs out and goes to `/login`, like the rest of the dashboard.
 - Tests: `src/test/taskNotes.test.jsx` (frontend), `backend/tests/test_task_notes.py` (several syncs in a row).
 
+## Course filter (US 4.3.2, AB#28)
+
+A **Course** dropdown under the deadline filter: "All courses" and each of the student's courses with its number of tasks, sorted by name ("No course" last). Choosing a course shows only its tasks; "Show all courses" clears it.
+
+- **Remembered between sessions** (the acceptance criterion): the chosen course is kept in this browser's `localStorage` (`taskhub.courseFilter`), so it is still chosen after closing the tab, a reload or signing in again. If that course has no tasks any more, the dashboard shows all courses instead of an empty list.
+- **Combines** with the deadline filter and with the search: the line above the list says both ("2 of 9 tasks due this week in Algorithms").
+- A course is identified by Moodle's course id when the task has one, else by its name (`frontend/src/tasks/courseFilter.js`, the same rule as `backend/app/courses.py`).
+- The list is built from the tasks the dashboard already has, so the page still loads with one request (US 4.1.2) and the filter works on the saved tasks offline. `GET /api/courses` returns the same list for other clients.
+- Hidden when all the tasks are from one course.
+- Tests: `frontend/src/test/courseFilter.test.jsx`, `backend/tests/test_courses.py`.
+
 ## Decisions
 
 - **The backend is the only data source.** The dashboard sends the Supabase session token to `GET /api/tasks`; it never queries tables directly. The same rules (validation, AI filter, RLS) apply to every client.

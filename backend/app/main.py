@@ -25,6 +25,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
 from . import ai_filter, ai_gateway, export, supabase_http, sync_worker  # noqa: F401 (tests patch main.ai_filter)
+from . import courses
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
@@ -32,7 +33,7 @@ from .db_health import DatabaseStatus, check_database, log_startup_check
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy, describe
 from .logging_config import configure_logging
-from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
+from .models import AIResult, CourseOut, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .search import MAX_QUERY_CHARS, MAX_RESULTS, search_terms
 from .routers import auth as auth_router
@@ -434,6 +435,23 @@ def export_tasks(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
     )
+
+
+@app.get("/api/courses", response_model=list[CourseOut], tags=["tasks"])
+def list_student_courses(
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """The student's courses, for the course filter on the dashboard (US 4.3.2, AB#28).
+
+    Built from the same tasks the dashboard shows, sorted by name, each with its number of tasks.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for the course list failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read your courses from the database")
+    return courses.list_courses(tasks)
 
 
 @app.get("/api/dashboard", response_model=DashboardData, tags=["tasks"])
