@@ -200,3 +200,71 @@ def test_our_own_code_adds_little_time(client, fake):
     got = events(client.post(URL, json=LETTER_BODY))
     assert got[-1][0] == "done"
     assert time.perf_counter() - started < 0.2
+
+
+# --- Elkana's review of PR #99 ---
+
+
+def test_a_letter_past_the_time_budget_is_stopped(client, fake, monkeypatch, usage):
+    monkeypatch.setattr(appeal_letter.time, "perf_counter", iter(range(0, 1000, 10)).__next__)
+    fake(chunked(TEXT))  # each piece "takes" 10 s, so the 45 s budget runs out mid-letter
+    got = events(client.post(URL, json=LETTER_BODY))
+    assert got[-1][0] == "error"
+    assert "taking too long" in got[-1][1]["detail"]
+    assert usage.rows == [] or usage.rows[0]["succeeded"] is False
+
+
+def test_closing_the_page_stops_reading_from_gemini(fake, usage):
+    """Starlette cancels the response when the student leaves; then nothing more is read or counted."""
+    import asyncio
+
+    from app.auth import CurrentUser
+    from app.routers import appeals as appeals_router
+
+    read = []
+
+    def slow_pieces():
+        for piece in chunked(TEXT, 5):
+            time.sleep(0.02)
+            read.append(piece)
+            yield SimpleNamespace(text=piece, usage_metadata=None)
+
+    gemini = fake([])
+    gemini.models.generate_content_stream = lambda **kwargs: slow_pieces()
+    payload = appeal_letter.AppealLetterRequest(**LETTER_BODY)
+    response = appeals_router.letter_stream(payload, CurrentUser(id="u1", access_token=""), settings(), usage)
+
+    async def first_event_then_leave():
+        body = response.body_iterator
+        first = await body.__anext__()
+        await body.aclose()
+        return first
+
+    assert asyncio.run(first_event_then_leave()).startswith("event: partial")
+    time.sleep(0.3)
+    stopped_at = len(read)
+    time.sleep(0.3)
+    assert len(read) == stopped_at < len(chunked(TEXT, 5))
+    assert [row["succeeded"] for row in usage.rows] in ([], [False])  # not counted in the quota
+
+
+def test_partials_are_skipped_when_nobody_reads_them(fake, usage, monkeypatch):
+    """A slow reader gets fewer partials (each has the whole letter so far), never a stuck worker or a lost end."""
+    import asyncio
+
+    from app.auth import CurrentUser
+    from app.routers import appeals as appeals_router
+
+    monkeypatch.setattr(appeals_router, "MAX_WAITING_EVENTS", 2)
+    fake(chunked(TEXT, 3))
+    payload = appeal_letter.AppealLetterRequest(**LETTER_BODY)
+    response = appeals_router.letter_stream(payload, CurrentUser(id="u1", access_token=""), settings(), usage)
+    time.sleep(0.3)  # the worker finishes while nobody reads
+
+    async def read_all():
+        return [event async for event in response.body_iterator]
+
+    got = asyncio.run(read_all())
+    assert len(got) <= 3
+    assert got[-1].startswith("event: done")
+    assert usage.rows[0]["succeeded"] is True

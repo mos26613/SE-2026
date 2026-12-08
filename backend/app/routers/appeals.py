@@ -15,7 +15,9 @@ import json
 import logging
 import queue
 import threading
-from typing import Iterator
+from typing import AsyncIterator
+
+import anyio
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
@@ -81,6 +83,9 @@ def letter(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e))
 
 
+MAX_WAITING_EVENTS = 64  # partials not yet sent; past this, new ones are skipped (the next one has it all)
+
+
 def _event(name: str, data: dict) -> str:
     """One Server-Sent Event."""
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -102,18 +107,24 @@ def letter_stream(
     The quota is checked before the stream starts, so a student over it gets a plain 429.
     """
     left = ai_quota.check(usage, user.id, settings)
-    events: queue.Queue = queue.Queue(maxsize=256)
+    events: queue.Queue = queue.Queue()  # unbounded, but partials are skipped past MAX_WAITING_EVENTS
     end = object()
+    gone = threading.Event()  # the student closed the page: stop asking Gemini
 
     def work() -> None:
         # In its own thread with its own context, so the usage meter (a ContextVar) sees every
         # Gemini call; the response generator below is run piece by piece in other threads.
         try:
             with ai_quota.metered(usage, user.id, settings, "appeal-letter", check_quota=False):
-                for item in appeal_letter.stream_letter(payload, settings):
+                letters = appeal_letter.stream_letter(payload, settings)
+                for item in letters:
+                    if gone.is_set():
+                        letters.close()  # closes the Gemini stream too
+                        raise appeal.AnalysisUnavailable("The page was closed.")  # not a success: not counted
                     if isinstance(item, appeal_letter.AppealLetter):
                         events.put(_event("done", item.model_dump()))
-                    else:
+                    elif events.qsize() < MAX_WAITING_EVENTS:
+                        # Each partial holds the whole letter so far, so a skipped one loses nothing.
                         events.put(_event("partial", {"letter": item}))
         except appeal.AnalysisUnavailable as e:  # what POST /letter answers with a 503
             events.put(_event("error", {"detail": str(e), "retryable": True}))
@@ -125,9 +136,12 @@ def letter_stream(
 
     threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
 
-    def body() -> Iterator[str]:
-        while (event := events.get()) is not end:
-            yield event
+    async def body() -> AsyncIterator[str]:
+        try:
+            while (event := await anyio.to_thread.run_sync(events.get, abandon_on_cancel=True)) is not end:
+                yield event
+        finally:  # also when the student closed the page: Starlette cancels the response then
+            gone.set()
 
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     if left is not None:

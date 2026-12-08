@@ -18,6 +18,7 @@ import itertools
 import json
 import logging
 import re
+import time
 from typing import Iterator
 
 from pydantic import BaseModel, Field, ValidationError
@@ -196,11 +197,16 @@ def write_letter(req: AppealLetterRequest, settings: Settings) -> AppealLetter:
     return AppealLetter(letter=build_letter(req, parse_sections(raw)), blanks=BLANKS)
 
 
+class LetterTooSlow(TimeoutError):
+    """The stream went on past GEMINI_TOTAL_SECONDS (its message holds "timed out", so it counts as a timeout)."""
+
+
 def stream_letter(req: AppealLetterRequest, settings: Settings) -> Iterator[str | AppealLetter]:
     """The letter while Gemini writes it: yields the letter so far (str) after each piece, and last the
     finished, checked AppealLetter. Raises AnalysisUnavailable (with a message for the student) on failure.
 
     The fixed frame is yielded first, before Gemini answers, so the student sees the letter start at once.
+    The whole letter must arrive within GEMINI_TOTAL_SECONDS, as for a call that is not streamed.
     """
     prompt = letter_prompt(settings)
     if prompt.version == "v1":  # the JSON version can't be shown in parts: write it in one go
@@ -210,6 +216,7 @@ def stream_letter(req: AppealLetterRequest, settings: Settings) -> Iterator[str 
         raise AnalysisUnavailable("The appeal assistant is not available right now.")
     yield partial_letter(req, "")
     text = ""
+    started = time.perf_counter()
     try:
         client = ai_gateway.client(settings)
 
@@ -229,6 +236,9 @@ def stream_letter(req: AppealLetterRequest, settings: Settings) -> Iterator[str 
             stream = chunks("")
             first = next(stream, None)
         for chunk in itertools.chain([first] if first is not None else [], stream):
+            if time.perf_counter() - started > settings.gemini_total_seconds:
+                stream.close()  # stops reading from Gemini
+                raise LetterTooSlow(f"letter stream timed out after {settings.gemini_total_seconds:.0f} s")
             piece = getattr(chunk, "text", None) or ""
             if piece:
                 text += piece
