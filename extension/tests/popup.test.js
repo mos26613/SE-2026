@@ -14,11 +14,16 @@ const HTML = fs.readFileSync(path.join(__dirname, "..", "popup.html"), "utf8");
 const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "popup.js"), "utf8");
 const MESSAGES = fs.readFileSync(path.join(__dirname, "..", "messages.js"), "utf8");
 const API = fs.readFileSync(path.join(__dirname, "..", "api.js"), "utf8");
+const REDACT = fs.readFileSync(path.join(__dirname, "..", "redact.js"), "utf8");
+const SECURE_STORAGE = fs.readFileSync(path.join(__dirname, "..", "secure_storage.js"), "utf8");
+const { webcrypto } = require("node:crypto");
+const { memoryKeyStore, createSecureStorage, storageKey } = require("../secure_storage.js");
 
 // Opens the popup with `stored` as the contents of chrome.storage.local.
 // `syncResponse` is what the background worker answers to Sync Now. `lastError`, when set,
 // plays a message that never reached the background worker (Chrome sets runtime.lastError).
-async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null } = {}) {
+// `keyStore` stands in for the extension's IndexedDB, where the token's encryption key lives (US 2.4.3).
+async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null, keyStore = memoryKeyStore() } = {}) {
   // popup.html loads messages.js, api.js and popup.js with <script> tags; we run them ourselves below instead.
   const dom = new JSDOM(HTML.replace(/<script[^>]*src="(messages|popup)\.js"[^>]*><\/script>/g, ""), {
     runScripts: "outside-only",
@@ -33,6 +38,9 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
       local: {
         get: async (keys) => Object.fromEntries(keys.filter((k) => k in storage).map((k) => [k, storage[k]])),
         set: async (values) => Object.assign(storage, values),
+        remove: async (keys) => {
+          for (const k of [].concat(keys)) delete storage[k];
+        },
       },
     },
     runtime: {
@@ -48,14 +56,20 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
     },
     tabs: { create: ({ url }) => opened.push(url) },
   };
+  // jsdom has no crypto.subtle or TextEncoder: Chrome does. Node's are used instead.
+  Object.defineProperty(window, "crypto", { value: webcrypto, configurable: true });
+  Object.assign(window, { TextEncoder, TextDecoder });
+  window.TaskHubKeyStore = keyStore;
+  window.eval(REDACT);
   window.eval(MESSAGES);
   window.eval(API);
+  window.eval(SECURE_STORAGE);
   window.eval(SCRIPT);
   // jsdom fires DOMContentLoaded itself, just after this point, like Chrome does when the popup opens.
   // Fire it ourselves only if that already happened, so popup.js starts exactly once.
   if (window.document.readyState !== "loading") window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   await settle();
-  return { window, doc: window.document, storage, listeners, opened, sent };
+  return { window, doc: window.document, storage, listeners, opened, sent, keyStore };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -297,18 +311,78 @@ test("pasting something that is not a JWT shows a hint, and a real token clears 
 
   input.value = "  not-a-token ";
   input.dispatchEvent(new p.window.Event("change"));
-  await settle();
+  await until(() => /JWT/.test(tokenHint(p.doc)));
   assert.match(tokenHint(p.doc), /JWT/);
-  assert.equal(p.storage.jwtToken, "not-a-token", "saved anyway; the background worker will not send it");
+  assert.equal(await secrets(p).getSecret("jwtToken"), "not-a-token", "saved anyway; the background worker will not send it");
 
   input.value = ["header", "payload", "signature"].join(".");
   input.dispatchEvent(new p.window.Event("change"));
-  await settle();
+  await until(() => tokenHint(p.doc) === "");
   assert.equal(tokenHint(p.doc), "");
-  assert.equal(p.storage.jwtToken, "header.payload.signature");
+  assert.equal(await secrets(p).getSecret("jwtToken"), "header.payload.signature");
+});
+
+// US 2.4.3 (AB#484, Tasks 494 and 497): the token is saved encrypted and never shown again.
+// The popup's own storage, read the way background.js reads it.
+const secrets = (p) => createSecureStorage({ storage: p.window.chrome.storage.local, keyStore: p.keyStore, webCrypto: webcrypto });
+// Web Crypto runs off the main thread, so a fixed short wait is not enough: wait until it shows.
+async function until(check, ms = 2000) {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 5));
+}
+const placeholder = (p) => p.doc.getElementById("jwtInput").placeholder;
+const TOKEN = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJzdHVkZW50LTEyMyJ9", "c2lnbmF0dXJlLWJ5dGVz"].join(".");
+
+test("a pasted token is saved encrypted: no plain text in chrome.storage.local", async () => {
+  const p = await openPopup({});
+  const input = p.doc.getElementById("jwtInput");
+  input.value = TOKEN;
+  input.dispatchEvent(new p.window.Event("change"));
+  await until(() => p.storage[storageKey("jwtToken")] && input.value === "");
+
+  assert.equal(p.storage.jwtToken, undefined, "no plain-text copy");
+  const sealed = p.storage[storageKey("jwtToken")];
+  assert.ok(sealed && sealed.iv && sealed.data, "an encrypted value is saved");
+  const everything = JSON.stringify(p.storage);
+  for (const part of TOKEN.split(".")) assert.ok(!everything.includes(part), "no part of the token is readable");
+  assert.equal(await secrets(p).getSecret("jwtToken"), TOKEN, "the background worker can decrypt it");
+  assert.equal(input.value, "", "the field is cleared after saving");
+});
+
+test("a saved token is never put back in the field; the popup only says one is saved", async () => {
+  const first = await openPopup({});
+  await secrets(first).setSecret("jwtToken", TOKEN);
+  const p = await openPopup({ ...first.storage }, undefined, { keyStore: first.keyStore });
+  await until(() => /שמור/.test(placeholder(p)));
+  const input = p.doc.getElementById("jwtInput");
+  assert.equal(input.value, "");
+  assert.match(input.placeholder, /שמור/);
+  assert.ok(!p.doc.body.innerHTML.includes(TOKEN));
+});
+
+test("an empty field keeps the saved token", async () => {
+  const p = await openPopup({});
+  await secrets(p).setSecret("jwtToken", TOKEN);
+  const input = p.doc.getElementById("jwtInput");
+  input.value = "   ";
+  input.dispatchEvent(new p.window.Event("change"));
+  await settle();
+  assert.equal(await secrets(p).getSecret("jwtToken"), TOKEN);
+});
+
+test("a plain-text token from an older version is encrypted when the popup opens", async () => {
+  const p = await openPopup({ jwtToken: TOKEN });
+  await until(() => /שמור/.test(placeholder(p)) && p.storage.jwtToken === undefined);
+  assert.equal(p.storage.jwtToken, undefined);
+  assert.ok(p.storage[storageKey("jwtToken")]);
+  assert.equal(p.doc.getElementById("jwtInput").value, "");
+  assert.match(p.doc.getElementById("jwtInput").placeholder, /שמור/);
 });
 
 test("a malformed token saved earlier is flagged when the popup opens", async () => {
-  const { doc } = await openPopup({ jwtToken: "abc" });
+  const first = await openPopup({});
+  await secrets(first).setSecret("jwtToken", "abc");
+  const { doc } = await openPopup({ ...first.storage }, undefined, { keyStore: first.keyStore });
+  await until(() => /JWT/.test(tokenHint(doc)));
   assert.match(tokenHint(doc), /JWT/);
 });

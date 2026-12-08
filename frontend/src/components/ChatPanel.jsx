@@ -72,6 +72,8 @@ export default function ChatPanel({ token, onUnauthorized }) {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  // The question that failed and can be sent again as it is (US 5.1.3): no connection, a timeout, busy.
+  const [retryable, setRetryable] = useState(false)
   const [requestsLeft, setRequestsLeft] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
@@ -97,6 +99,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
     setMessages(conversation)
     setInput('')
     setError('')
+    setRetryable(false)
     setSending(true)
     try {
       const reply = await sendChat(token, recentMessages(conversation), { onRequestsLeft: setRequestsLeft })
@@ -110,6 +113,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
       setMessages(messages)
       setInput(question)
       setError(err.message)
+      setRetryable(Boolean(err.retryable))
     } finally {
       setSending(false)
     }
@@ -118,6 +122,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
   async function askQuick(key, label) {
     if (sending) return
     setError('')
+    setRetryable(false)
     setSending(true)
     try {
       const { question, reply } = await askQuickQuestion(token, key)
@@ -145,6 +150,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
   function newChat() {
     setMessages([])
     setError('')
+    setRetryable(false)
     clearChatHistory()
   }
 
@@ -200,7 +206,17 @@ export default function ChatPanel({ token, onUnauthorized }) {
         )}
       </ol>
 
-      {error && <p className="chat-error" role="alert">{error}</p>}
+      {error && (
+        <p className="chat-error" role="alert">
+          {error}
+          {retryable && input.trim() && (
+            <>
+              {' '}
+              <button type="button" className="link-button" onClick={() => send()} disabled={sending}>Try again</button>
+            </>
+          )}
+        </p>
+      )}
       {requestsLeft !== null && requestsLeft <= LOW_QUOTA && !error && (
         <p className="chat-quota" aria-live="polite">
           {requestsLeft === 0
