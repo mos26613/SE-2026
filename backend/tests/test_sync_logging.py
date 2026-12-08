@@ -82,7 +82,8 @@ def test_a_successful_sync_logs_one_summary_line_with_the_counts(client, caplog)
     assert isinstance(line.duration_ms, int) and line.duration_ms >= 0
     assert line.getMessage() == (
         f"Sync finished: user_id={DEV_USER} received=4 unique=3 new=3 updated=0 unchanged=0 "
-        f"filtered_out=0 ai_applied=False rows_written=3 duration_ms={line.duration_ms}"
+        "filtered_out=0 ai_applied=False calendar_updated=0 calendar_failed=0 "
+        f"rows_written=3 duration_ms={line.duration_ms}"
     )
 
 

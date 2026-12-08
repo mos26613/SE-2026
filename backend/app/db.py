@@ -21,7 +21,7 @@ from .search import matches, title_rank
 # The tasks columns we write. Must match the Supabase table.
 COLUMNS = [
     "moodle_id", "title", "moodle_course_id", "description", "due_date", "moodle_url",
-    "is_relevant", "ai_category", "ai_priority", "ai_summary", "is_modified",
+    "is_relevant", "ai_category", "ai_priority", "ai_summary", "is_modified", "synced_at",
 ]
 
 # What we read back to tell whether an incoming task changed (see change_detection.py).
