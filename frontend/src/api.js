@@ -410,3 +410,52 @@ export function finishGoogleConnect(accessToken, code, state) {
 export function disconnectGoogle(accessToken) {
   return googleRequest(accessToken, 'disconnect', { method: 'POST' })
 }
+
+// --- Semester dates (US 4.3.4, AB#30) ---------------------------------------------------------
+
+async function semesterRequest(accessToken, method, body) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/semester`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError(0, NO_CONNECTION_MESSAGE, { retryable: true })
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = 'Could not save your semester dates. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+      // A 422 from FastAPI: [{ msg: 'Value error, The semester must end ...' }]
+      else if (Array.isArray(data?.detail) && typeof data.detail[0]?.msg === 'string') {
+        detail = data.detail[0].msg.replace(/^Value error, /, '')
+      }
+    } catch {
+      // keep the general message
+    }
+    throw new ApiError(response.status, detail)
+  }
+  return response.status === 204 ? null : response.json()
+}
+
+/** GET /api/semester: { start_date, end_date } or null when the student has not set them. */
+export function fetchSemester(accessToken) {
+  return semesterRequest(accessToken, 'GET')
+}
+
+/** PUT /api/semester: save the dates ('YYYY-MM-DD'). */
+export function saveSemester(accessToken, startDate, endDate) {
+  return semesterRequest(accessToken, 'PUT', { start_date: startDate, end_date: endDate })
+}
+
+/** DELETE /api/semester: forget the dates; the calendar shows every month again. */
+export function clearSemester(accessToken) {
+  return semesterRequest(accessToken, 'DELETE')
+}
