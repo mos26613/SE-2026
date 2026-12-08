@@ -1,4 +1,10 @@
-"""Rate limiting for the sync endpoint (User Story 3.1.4, AB#381) and for sign-in (task 1.1.2.5, AB#577).
+"""Rate limiting: the whole API (User Story 1.3.3, AB#236), and lower limits for the sync endpoint
+(User Story 3.1.4, AB#381), sign-in (task 1.1.2.5, AB#577) and the AI endpoints (US 5.1.2, AB#36).
+
+The whole API: one IP address may send `api_rate_limit_per_minute` (100) requests per minute, to all
+endpoints together, so a new or forgotten endpoint is never unprotected. Only /health is not counted
+(Docker's health check must always get an answer), nor are CORS preflights, which CORSMiddleware answers
+before they get here. The lower limits below come on top of it.
 
 Requests to the endpoints listed in RULES are counted in a sliding one-minute window. Over the quota the
 request is stopped with 429 Too Many Requests and a Retry-After header, before it reaches the (slow,
@@ -11,8 +17,9 @@ paid) AI filter or the database. Two counters protect an endpoint, one on each s
     matters (`sync_rate_limit_per_minute`). It is counted on the verified student id, so it can neither be
     dodged by a new token (tokens are renewed every hour) nor by a forged id.
 
-Answers of a limited endpoint carry X-RateLimit-Limit / -Remaining / -Reset (seconds until the window
-frees a slot) for the per-student quota; a 429 also carries Retry-After. Counters live in this process's
+Every counted answer carries X-RateLimit-Limit / -Remaining / -Reset (seconds until the window frees a
+slot): for the per-student quota on an endpoint that has one, otherwise for the whole-API limit. A 429 also
+carries Retry-After. Counters live in this process's
 memory, so with several workers (the Docker image runs 4, US 1.2.4) each worker counts on its own. To keep
 the totals within the configured limits, every worker allows only its share: limit // WEB_CONCURRENCY,
 at least 1 (per_worker()). With 4 workers the sign-in limit of 5 per IP per minute becomes 1 per worker,
@@ -34,10 +41,14 @@ from dataclasses import dataclass
 from typing import Callable
 
 from fastapi import Depends, HTTPException, Request, Response
+from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 
 from .auth import CurrentUser, get_current_user
 from .config import Settings, get_settings
+
+# Never counted: Docker's health check (backend/Dockerfile) must always get an answer.
+UNLIMITED_PATHS = frozenset({"/health"})
 
 WINDOW_SECONDS = 60.0
 MAX_TRACKED_KEYS = 10_000  # when exceeded, counters with no recent requests are dropped
@@ -127,6 +138,26 @@ def per_worker(limit: int, settings: Settings) -> int:
     return max(1, int(limit) // settings.web_concurrency)
 
 
+def _refusal(decision: Decision) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={"detail": _too_many(decision)},
+        headers={**_headers(decision), "Retry-After": str(decision.retry_after)},
+    )
+
+
+def _with_headers(send, decision: Decision):
+    """`send` that adds the X-RateLimit headers, unless the endpoint set its own (the per-student quota)."""
+    async def send_with_headers(message):
+        if message["type"] == "http.response.start":
+            headers = MutableHeaders(scope=message)
+            if "X-RateLimit-Limit" not in headers:
+                headers.update(_headers(decision))
+        await send(message)
+
+    return send_with_headers
+
+
 def _ip_limit(method: str, path: str, settings: Settings) -> int | None:
     """The per-IP limit for this endpoint, or None when the endpoint is not limited."""
     if not settings.rate_limit_enabled:
@@ -139,7 +170,7 @@ def _ip_limit(method: str, path: str, settings: Settings) -> int | None:
 
 
 class RateLimitMiddleware:
-    """Pure ASGI middleware: the per-IP ceiling, before the login check. Add it with add_middleware."""
+    """Pure ASGI middleware: the per-IP limits, before the login check. Add it with add_middleware."""
 
     def __init__(
         self,
@@ -159,21 +190,24 @@ class RateLimitMiddleware:
         request = Request(scope)
         path = request.url.path
         settings = self._settings()
-        limit = _ip_limit(request.method, path, settings)
-        if limit is None:
+        if not settings.rate_limit_enabled or path in UNLIMITED_PATHS:
             await self.app(scope, receive, send)
             return
 
-        decision = self._limiter.hit(f"{path}|ip:{_client_ip(request)}", limit)
-        if not decision.allowed:
-            response = JSONResponse(
-                status_code=429,
-                content={"detail": _too_many(decision)},
-                headers={**_headers(decision), "Retry-After": str(decision.retry_after)},
-            )
-            await response(scope, receive, send)
+        ip = _client_ip(request)
+        # The whole API (US 1.3.3), then the endpoint's own lower limit, if it has one.
+        overall = self._limiter.hit(f"*|ip:{ip}", per_worker(settings.api_rate_limit_per_minute, settings))
+        if not overall.allowed:
+            await _refusal(overall)(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+
+        limit = _ip_limit(request.method, path, settings)
+        if limit is not None:
+            decision = self._limiter.hit(f"{path}|ip:{ip}", limit)
+            if not decision.allowed:
+                await _refusal(decision)(scope, receive, send)
+                return
+        await self.app(scope, receive, _with_headers(send, overall))
 
 
 def limit_per_student(
