@@ -164,9 +164,11 @@ export default function DashboardPage({ token }) {
 
   return (
     <div className="dashboard">
+      {/* US 4.1.4: keyboard users can jump past the header links straight to the tasks. */}
+      <a className="skip-link" href="#main-content">Skip to tasks</a>
       <header className="dashboard-header">
         <h1>My tasks</h1>
-        <nav className="header-links">
+        <nav className="header-links" aria-label="Dashboard">
           <Link to="/calendar">Calendar</Link>
           <Link to="/google">Google Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
@@ -184,7 +186,7 @@ export default function DashboardPage({ token }) {
         </p>
       )}
 
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {state.status === 'loading' && (
           <p className="status" role="status" aria-live="polite">Loading your tasks…</p>
         )}
