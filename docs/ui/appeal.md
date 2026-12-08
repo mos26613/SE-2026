@@ -1,6 +1,6 @@
 # Appeal page: grader comments, my answer and the letter
 
-User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, and the letter, User Story 5.4.2 (AB#48), tasks AB#167 to AB#170. Route `/appeal`, linked from the dashboard header ("Appeal a grade").
+User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, the letter, User Story 5.4.2 (AB#48), tasks AB#167 to AB#170, and its speed, User Story 5.4.3 (AB#49), tasks AB#171 to AB#174. Route `/appeal`, linked from the dashboard header ("Appeal a grade").
 
 ## Steps
 
@@ -48,8 +48,19 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, and the letter, User Story 5.4
 |---|---|
 | Only on request | "Write the appeal letter" under the analysis calls `POST /api/appeals/letter` with the same confirmed texts and the analysis, so the letter argues the same grounds. Nothing is stored |
 | Personal details never sent | The letter has fixed blanks `[שם המרצה]`, `[תאריך]`, `[שם הסטודנט]`, `[מספר זהות]`. The request has no field for them and the prompt tells Gemini never to write names, IDs or dates. The student fills the blanks on the page (`src/appeal/letter.js`); the date is suggested as today |
-| Always a full letter (task 169) | Gemini returns JSON with only `opening`, `arguments` (1 to 6) and `request`. The backend (`backend/app/appeal_letter.py`) puts them between a fixed header (date, "לכבוד", lecturer, course, subject), the greeting "שלום רב," and the closing "בכבוד רב," with the name and ID blanks, and numbers the arguments. A missing part or broken JSON gives 503 "try again" |
+| Always a full letter (task 169) | Gemini writes only the opening, the arguments (1 to 6) and the request, under the markers `OPENING:`, `ARGUMENT:` and `REQUEST:` (prompt `appeal-letter` v2; v1 wrote them as JSON). The backend (`backend/app/appeal_letter.py`) puts them between a fixed header (date, "לכבוד", lecturer, course, subject), the greeting "שלום רב," and the closing "בכבוד רב," with the name and ID blanks, and numbers the arguments. A missing part (for example a letter cut off before the request) gives 503 "try again" |
 | Editable | The letter is a text box the student can change before copying. "Still to fill in" lists the blanks left |
+
+## Within 5 seconds (US 5.4.3)
+
+| Rule | How |
+|---|---|
+| Shown while it is written (task 172) | The page calls `POST /api/appeals/letter/stream`. The fixed frame (header, greeting, closing) appears at once, then the arguments fill in as Gemini writes them. The status line reads "Writing the letter… N s". The preview is read-only: only the finished letter, checked by the server exactly like `/letter`, becomes the editable text box |
+| Faster to answer (task 171) | Minimal thinking (`GEMINI_THINKING_LEVEL`), plain text instead of JSON, and a cap of 1,500 output tokens so a runaway answer stops |
+| Usage | The tokens Gemini already wrote count toward the daily token quota however the stream ends, also when the student closes the page half way. The request itself counts only when the letter is finished |
+| Errors | A busy Gemini is retried only until the first words arrive. After that an error shows the message and "Try again", and the preview disappears. The 60 s limit covers reading the stream too |
+| The criterion | Agreed with Elkana (8 Dec 2026): under 5 s **at normal load**, measured as the median of 10 runs of `measure_appeal_speed` while Gemini answers no 503. Without load the letter takes 1.5 to 3.3 s. When Gemini is overloaded, most of the wait comes before its first word, which no change on our side can shorten |
+| Measured (task 173) | `python -m scripts.measure_appeal_speed` (in `backend/`, with a real `GEMINI_API_KEY`) times the letter on a sample and prints each run, the median and the slowest against the 5 s target. A CI test checks that our own code adds under 0.2 s with an instant fake Gemini |
 
 ### Sample cases for the tone review (task 170)
 

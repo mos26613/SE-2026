@@ -214,6 +214,8 @@ class Connection:
     refresh_token_encrypted: str
     scopes: str
     connected_at: datetime
+    # The app's own "Moodle deadlines" calendar in this account, once created (US 3.4.1, google_calendar.py).
+    calendar_id: str | None = None
 
 
 def connection_from_tokens(tokens: dict, settings: Settings) -> Connection:

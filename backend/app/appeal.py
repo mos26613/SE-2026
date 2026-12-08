@@ -128,6 +128,20 @@ def analysis_prompt(settings: Settings, with_pages: bool = False) -> prompts.Pro
     return prompts.Prompt(f"{base.id}+{pages.name}", pages.version, base.text + "\n\n" + pages.text)
 
 
+def appeal_config(prompt: prompts.Prompt, thinking_level: str, **config_extra):
+    """The Gemini settings for the appeal calls.
+
+    US 5.4.3 (AB#49), the letter in under 5 seconds: the model's thinking is set to
+    GEMINI_THINKING_LEVEL ("minimal" by default, as for the task filter) instead of the model's
+    default. The analysis and the letter compare texts the student gave; long thinking added seconds
+    without better letters. Empty GEMINI_THINKING_LEVEL = the model's default."""
+    types = ai_gateway.types()
+    config = types.GenerateContentConfig(system_instruction=prompt.text, temperature=0.3, **config_extra)
+    if thinking_level:
+        config.thinking_config = types.ThinkingConfig(thinking_level=thinking_level.upper())
+    return config
+
+
 def _generate(
     prompt: prompts.Prompt, contents, settings: Settings, unavailable: str, **config_extra
 ) -> str:
@@ -138,12 +152,21 @@ def _generate(
     if not settings.gemini_api_key:
         raise AnalysisUnavailable("The appeal assistant is not available right now.")
     try:
-        types = ai_gateway.types()
         client = ai_gateway.client(settings)
-        config = types.GenerateContentConfig(system_instruction=prompt.text, temperature=0.3, **config_extra)
-        response = ai_gateway.generate(
-            client, settings, contents, config, purpose=f"appeal [{prompt.id}]", retry_delay=RETRY_DELAY_SECONDS
-        )
+
+        def call(thinking_level: str):
+            config = appeal_config(prompt, thinking_level, **config_extra)
+            return ai_gateway.generate(
+                client, settings, contents, config, purpose=f"appeal [{prompt.id}]", retry_delay=RETRY_DELAY_SECONDS
+            )
+
+        try:
+            response = call(settings.gemini_thinking_level)
+        except Exception as e:
+            if not (settings.gemini_thinking_level and "thinking" in str(e).lower()):
+                raise
+            log.info("Model rejected the thinking level, retrying without it")  # as in ai_filter.py
+            response = call("")
         text = (response.text or "").strip()
     except Exception as e:
         log.warning("Gemini appeal call failed: %s", e)

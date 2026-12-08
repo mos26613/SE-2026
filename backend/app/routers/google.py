@@ -9,6 +9,7 @@ All four need the student's login. The flow and its safeguards: app/google_oauth
 docs/security/google-oauth.md. Nothing here logs a code, a token or the state.
 """
 import logging
+from dataclasses import replace
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -125,6 +126,9 @@ def callback(
     previous = None
     try:
         previous = store.get(user.id)
+        if _same_account(previous, connection):
+            # The same account again: keep its "Moodle deadlines" calendar (US 3.4.1), so no second one is made.
+            connection = replace(connection, calendar_id=previous.calendar_id)
         store.save(user.id, connection)
     except Exception:
         log.exception("Saving the Google connection failed")
@@ -134,6 +138,14 @@ def callback(
         if not _same_account(previous, connection):
             google.revoke(tokens["refresh_token"])
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, DATABASE_FAILED_MESSAGE)
+
+    if not _same_account(previous, connection):
+        # A new or another account: the deadlines added to an old calendar are not in this one (US 3.4.1).
+        # Not fatal: the connection is saved, and a stale row only means a deadline shows as added.
+        try:
+            store.clear_exported(user.id)
+        except Exception:
+            log.exception("Clearing the list of exported deadlines failed")
 
     if previous is not None and _different_account(previous, connection):
         # Connecting a different Google account replaces the old one: take back the old account's access.
@@ -162,6 +174,10 @@ def disconnect(
         log.exception("Removing the Google connection failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, DATABASE_FAILED_MESSAGE)
     if connection is not None:
+        try:
+            store.clear_exported(user.id)  # US 3.4.1; not fatal, the connection itself is already gone
+        except Exception:
+            log.exception("Clearing the list of exported deadlines failed")
         _revoke_saved(connection.refresh_token_encrypted, google, settings)
         log.info("Google account disconnected")
     return GoogleStatus(connected=False, available=google_oauth.is_configured(settings))

@@ -4,6 +4,7 @@ import "./messages.js"; // message types and their validation (US 2.1.4); sets g
 import "./api.js"; // HTTPS, the login token and timeouts for backend calls (US 2.4.4); sets globalThis.TaskHubApi
 import "./redact.js"; // log lines without tokens or cookies (US 2.4.3); sets globalThis.TaskHubRedact
 import "./secure_storage.js"; // the login token encrypted at rest (US 2.4.3); sets globalThis.TaskHubSecureStorage
+import "./auth.js"; // signing in to Task Hub and refreshing the login (US 2.4.5); sets globalThis.TaskHubAuth
 
 // Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
 // starts it again for the next event, so:
@@ -16,10 +17,11 @@ import "./secure_storage.js"; // the login token encrypted at rest (US 2.4.3); s
 const Api = globalThis.TaskHubApi;
 const { Log } = globalThis.TaskHubRedact;
 // The Task Hub login token is a secret: kept encrypted (AES-GCM, key in the extension's IndexedDB),
-// never as text in chrome.storage.local (US 2.4.3, AB#484). Read it with Secrets.getSecret(TOKEN).
+// never as text in chrome.storage.local (US 2.4.3, AB#484). Only Auth (auth.js) reads and writes it.
 const SecureStorage = globalThis.TaskHubSecureStorage;
 const Secrets = SecureStorage.createSecureStorage({ storage: chrome.storage.local });
-const TOKEN = "jwtToken";
+const TOKEN = "jwtToken"; // pasted by hand in a version before US 2.4.5
+const Auth = globalThis.TaskHubAuth.createAuth({ secrets: Secrets, api: Api });
 // The Moodle site whose login cookie we watch (same host as host_permissions in manifest.json).
 const MOODLE_URL = "https://moodle.jct.ac.il/";
 const MOODLE_HOST = new URL(MOODLE_URL).hostname;
@@ -57,7 +59,7 @@ const BADGES = {
     title: "Smart Student Task Hub: Moodle Session Expired. Log in again to resume syncing.",
   },
   AUTH_EXPIRED: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: your Task Hub login expired" },
-  // No Task Hub login token yet (US 2.4.4): nothing is sent until the student pastes one.
+  // No Task Hub login token yet (US 2.4.4): nothing is sent until the student signs in.
   NO_TOKEN: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: not logged in to Task Hub" },
   ERROR: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: the last sync failed" },
 };
@@ -190,6 +192,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     triggerManualSync()
       .then((res) => sendResponse({ success: true, data: res }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  const signInAction = SIGN_IN_ACTIONS[message.type];
+  if (signInAction) {
+    // Only from the popup: a Moodle page's content script has no business with the Task Hub login.
+    if (sender.tab && !String(sender.url || "").startsWith("chrome-extension://")) {
+      sendResponse({ success: false, error: "Not allowed" });
+      return false;
+    }
+    signInAction(message)
+      .then((data) => sendResponse({ success: true, data }))
+      .catch((err) => {
+        Log.warn("[TaskHub] Task Hub sign-in:", message.type, err.code || err.name); // never the email or password
+        sendResponse({ success: false, error: err.message });
+      });
     return true;
   }
 
@@ -393,6 +411,31 @@ async function checkMoodleSession(url) {
   }
 }
 
+// The Task Hub login (US 2.4.5, auth.js), and what it changes in the sync status.
+const SIGN_IN_ACTIONS = {
+  [MSG.GET_SIGN_IN_STATE]: () => Auth.state(),
+
+  [MSG.SIGN_IN]: async ({ email, password }) => {
+    const state = await Auth.signIn(email, password);
+    const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
+    const update = { [LAST_FETCH_KEY]: 0 }; // the next Moodle page syncs right away
+    if (syncStatus === Api.STATUS.NO_TOKEN || syncStatus === Api.STATUS.AUTH_EXPIRED) update.syncStatus = "NOT_SYNCED";
+    await chrome.storage.local.set(update);
+    if (update.syncStatus) await showBadge(update.syncStatus);
+    return state;
+  },
+
+  // Also forgets what belongs to this student, for the next one on a shared computer.
+  [MSG.SIGN_OUT]: async () => {
+    const state = await Auth.signOut();
+    await chrome.storage.local.set({
+      syncStatus: Api.STATUS.NO_TOKEN, lastSyncTime: null, dateReview: null, lastScrapeDiagnostics: null,
+    });
+    await showBadge(Api.STATUS.NO_TOKEN);
+    return state;
+  },
+};
+
 // Process scraped tasks and send authenticated payload to FastAPI backend (US 2.4.4).
 // `token` is the slot the scheduler granted for this sync (US 2.2.3). Whatever happens, the
 // sync ends with Scheduler.finish(), which saves the final status and lastSyncTime and frees
@@ -441,10 +484,10 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
     await updateStatus("SYNCING");
 
     try {
-      // Decrypted only here, just before the request, and never kept or logged (US 2.4.3).
-      const loginToken = await Secrets.getSecret(TOKEN);
+      // The token is decrypted just before the request, and never kept or logged (US 2.4.3). One that
+      // expired is refreshed, and the request sent again once (US 2.4.5, auth.js).
       // HTTPS, the Authorization header, a 15-second timeout and the error messages (US 2.4.4, api.js).
-      const result = await Api.authorizedFetch("/tasks/sync", { body: { tasks }, token: loginToken });
+      const result = await Auth.authorizedFetch("/tasks/sync", { body: { tasks } });
       // Saved by Scheduler.finish() below, together with freeing the lock.
       finalState = { syncStatus: "CONNECTED", lastSyncTime: new Date().toISOString() };
       await sessionConfirmed(tabUrl);
@@ -457,7 +500,7 @@ async function handleScrapedData(tasks, tabUrl, isManual = false, token = null, 
       finalState = { syncStatus: error.status || "ERROR" };
       if (finalState.syncStatus === Api.STATUS.NO_TOKEN) {
         // Nothing was sent (Task 499). Give the 15-minute window back, so the first page after the
-        // student pastes the token syncs right away, as after logging in to Moodle again (US 2.4.2).
+        // student signs in syncs right away, as after logging in to Moodle again (US 2.4.2).
         finalState[LAST_FETCH_KEY] = 0;
       }
       await showBadge(finalState.syncStatus);

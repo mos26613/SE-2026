@@ -57,6 +57,10 @@ student (`user_id`, `google_email`, `refresh_token_encrypted`, `scopes`, `connec
 Security with the same "own rows only" policy as `tasks`, and the same privileges as the other tables
 (no `TRUNCATE`, nothing for `anon`).
 
+`supabase/migrations/20261208140000_google_calendar.sql` (US 3.4.1) adds `google_connections.calendar_id`,
+the app's own calendar in that account, and the table `google_calendar_events`, which deadlines were
+added to it. Using the connection is described in [docs/integrations/google-calendar.md](../integrations/google-calendar.md).
+
 **Changing `GOOGLE_TOKEN_ENCRYPTION_KEY` makes every saved connection unreadable:** students must connect
 again. Keep the key with the other secrets and do not rotate it casually.
 

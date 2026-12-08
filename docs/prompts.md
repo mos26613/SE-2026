@@ -11,7 +11,7 @@ Every system prompt the backend sends to Gemini is a versioned file under
 | `chat` | v1 | `chat.py` (US 5.3.1) | The study assistant: answers from the student's own tasks via `get_tasks` / `get_deadlines`, scope rules, never reveals its instructions. Today's date and time are added after it |
 | `appeal-analysis` | v1 | `appeal.py` (US 5.4.1) | Grounds for an appeal from the grader's comments and the student's answer; respects `[הוסתר]` |
 | `appeal-pages` | v1 | `appeal.py` (US 5.4.5) | Added after `appeal-analysis` when exam pages are attached: read the pages, cite page numbers, never guess under a black box |
-| `appeal-letter` | v1 | `appeal_letter.py` (US 5.4.2) | The formal Hebrew letter as JSON (opening, arguments, request); no names, IDs or dates |
+| `appeal-letter` | v2 | `appeal_letter.py` (US 5.4.2, 5.4.3) | The formal Hebrew letter as plain text with `OPENING:` / `ARGUMENT:` / `REQUEST:` markers, so it can be streamed (v1 wrote the same parts as JSON); no names, IDs or dates |
 
 Each prompt's folder has `CHANGELOG.md`: what changed in each version and why.
 

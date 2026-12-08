@@ -1,4 +1,5 @@
 """Tests for rate limiting of the sync endpoint (User Story 3.1.4, AB#381) and of sign-in (task 1.1.2.5, AB#577).
+The limit on the whole API (US 1.3.3) is in test_api_rate_limit.py.
 
 The limiter is tested with a fake clock (no sleeping), the two counters (per-IP middleware and the
 per-student dependency) on a tiny app that has the same endpoint, and the real app once to see the sync
@@ -15,7 +16,7 @@ from app.auth import CurrentUser, get_current_user
 from app.config import Settings, get_settings
 from app.db import MemoryStore
 from app.rate_limit import RateLimitMiddleware, SlidingWindowLimiter, limit_per_student
-from app.routers.auth import InvalidCredentials, get_authenticator
+from app.routers.auth import InvalidCredentials, get_authenticator, get_registrar
 
 SYNC = "/api/tasks/sync"
 
@@ -290,7 +291,7 @@ def test_the_429_answer_can_be_read_by_the_dashboard_and_the_extension(real_clie
     assert "Retry-After" in r.headers["access-control-expose-headers"]
 
 
-def test_reading_tasks_is_not_limited(real_client):
+def test_reading_tasks_has_no_lower_limit_of_its_own(real_client):
     for _ in range(5):
         assert real_client.get("/api/tasks").status_code == 200
 
@@ -359,7 +360,7 @@ def test_sign_in_and_sync_have_separate_ip_counters():
     assert client.post(SYNC).status_code == 200
 
 
-def test_token_refresh_is_not_limited():
+def test_token_refresh_has_no_lower_limit_of_its_own():
     client = from_ip(make_login_app(login_limit=1), "10.0.0.1")
     for _ in range(10):
         assert client.post("/api/auth/refresh").status_code == 200
@@ -406,6 +407,57 @@ def test_wrong_passwords_count_and_a_blocked_attempt_never_reaches_supabase(monk
     finally:
         main.app.dependency_overrides.pop(get_authenticator, None)
         rate_limit._limiter.clear()
+
+
+# --- sign-up: per IP, so a script cannot use up Supabase's email limit (US 1.1.5, AB#580) -------
+
+SIGNUP = "/api/auth/signup"
+
+
+class CountingRegistrar:
+    """Accepts every sign-up and counts the calls to Supabase."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def sign_up(self, email, password):
+        self.calls += 1
+
+
+def test_the_sign_up_limit_defaults_to_3_per_minute():
+    assert Settings(_env_file=None).signup_rate_limit_ip_per_minute == 3
+
+
+def test_sign_ups_are_limited_per_ip_and_a_blocked_one_never_reaches_supabase(monkeypatch):
+    settings = Settings(_env_file=None, supabase_url="", rate_limit_enabled=True, signup_rate_limit_ip_per_minute=2)
+    monkeypatch.setattr(rate_limit, "get_settings", lambda: settings)  # the middleware reads settings this way
+    rate_limit._limiter.clear()
+    fake = CountingRegistrar()
+    main.app.dependency_overrides[get_registrar] = lambda: fake
+    try:
+        client = from_ip(main.app, "10.0.0.1")
+        for n in range(2):
+            body = {"email": f"new{n}@example.com", "password": "Secret123"}
+            assert client.post(SIGNUP, json=body).status_code == 201
+        blocked = client.post(SIGNUP, json={"email": "new2@example.com", "password": "Secret123"})
+        assert blocked.status_code == 429
+        assert int(blocked.headers["Retry-After"]) > 0
+        assert "Too many requests" in blocked.json()["detail"]
+        assert fake.calls == 2  # the third sign-up was stopped before Supabase sent an email
+
+        # Another address is counted on its own, and sign-in keeps its own counter.
+        assert from_ip(main.app, "10.0.0.2").post(
+            SIGNUP, json={"email": "other@example.com", "password": "Secret123"}
+        ).status_code == 201
+        assert rate_limit._ip_limit("POST", LOGIN, settings) == settings.login_rate_limit_ip_per_minute
+    finally:
+        main.app.dependency_overrides.pop(get_registrar, None)
+        rate_limit._limiter.clear()
+
+
+def test_sign_up_limit_can_be_switched_off():
+    settings = Settings(_env_file=None, rate_limit_enabled=False, signup_rate_limit_ip_per_minute=1)
+    assert rate_limit._ip_limit("POST", SIGNUP, settings) is None
 
 
 # --- several workers (US 1.2.4): each worker allows only its share ---------------------------
