@@ -11,7 +11,7 @@
 // What is stored:  "secret:jwtToken": { v: 1, iv: "<base64>", data: "<base64>" }
 //
 // A value that cannot be decrypted (the key was deleted with the browser data, or the value was
-// changed) is removed and read as "no secret": the student pastes the token again, as on a new install.
+// changed) is removed and read as "no secret": the student signs in again, as on a new install.
 // A key store that cannot be read right now is different: that is an error, and nothing is removed.
 //
 // Only extension pages and the service worker load this file (popup.html, background.js), never the
@@ -185,7 +185,7 @@
       if (sealed) {
         const value = await decrypt(name, sealed);
         if (value !== null) return value;
-        await removeKeys([PREFIX + name]); // unreadable: drop it, the student pastes the token again
+        await removeKeys([PREFIX + name]); // unreadable: drop it, the student signs in again
       }
       const legacy = stored[name];
       if (typeof legacy === "string" && legacy !== "") {
