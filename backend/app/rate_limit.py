@@ -58,6 +58,7 @@ RULES: dict[tuple[str, str], str] = {
 # called before there is a logged-in student. Only the per-IP counter in the middleware applies to them.
 IP_ONLY_RULES: dict[tuple[str, str], str] = {
     ("POST", "/api/auth/login"): "login_rate_limit_ip_per_minute",
+    ("POST", "/api/auth/signup"): "signup_rate_limit_ip_per_minute",  # US 1.1.5 (AB#580)
 }
 
 

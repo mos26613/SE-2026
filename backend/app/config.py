@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     # Supabase allows 30 sign-ins and sign-ups per 5 minutes per IP, and it sees one IP, this server's,
     # for all students. 5 per minute is plenty for a student who mistyped the password a few times.
     login_rate_limit_ip_per_minute: int = 5
+    # Sign-ups per minute from one IP address (US 1.1.5, AB#580). Each one makes Supabase send an email,
+    # and Supabase's own email limit is small and shared by every student, so a script must not be able
+    # to use it up. A student signs up once; 3 leaves room for a typo in the email.
+    signup_rate_limit_ip_per_minute: int = 3
     # How many worker processes serve the API (the Docker image runs 4, US 1.2.4). uvicorn reads the same
     # WEB_CONCURRENCY variable. The in-memory rate limits are divided by it, see rate_limit.per_worker().
     web_concurrency: int = Field(1, ge=1, le=64)
