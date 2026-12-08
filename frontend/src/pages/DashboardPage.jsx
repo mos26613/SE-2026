@@ -9,9 +9,11 @@ import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 import { useNow } from '../tasks/countdown'
+import { formatDeadline } from '../format'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
 import { groupIntoSections } from '../tasks/sections'
+import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
@@ -135,6 +137,8 @@ export default function DashboardPage({ token }) {
   const shown = filterTasks(state.tasks, filter, now)
   const courseCount = new Set(shown.map((t) => t.course_name ?? '')).size
   const filterText = describeFilter(filter, now)
+  // US 3.3.2: the newest change the sync saved from Moodle, so the student sees how fresh the list is.
+  const syncedAt = lastSyncedAt(state.tasks)
 
   return (
     <div className="dashboard">
@@ -151,6 +155,12 @@ export default function DashboardPage({ token }) {
       </header>
 
       {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}
+
+      {state.status === 'ready' && syncedAt && (
+        <p className="hint last-synced">
+          Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+        </p>
+      )}
 
       <main>
         {state.status === 'loading' && (

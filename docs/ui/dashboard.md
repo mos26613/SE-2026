@@ -43,11 +43,13 @@ App (routes, session)
 ├── /login → LoginPage            placeholder until US 1.1.2 (AB#188)
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
+             ├── "Last update from Moodle"  US 3.3.2: the newest synced_at of the tasks
              ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
              ├── DeadlineFilter    US 4.2.2: All / Today / This week / This month / Custom (From, To)
              ├── SearchResults     US 4.3.1: the matching tasks while the box has text (filtered by the range too)
              └── TaskCard × n      title, course, deadline, status, AI summary,
                                    the student's notes and the "deadline changed" notice (US 3.3.3),
+                                   "Updated on Moodle <time>" on a changed task (US 3.3.2),
                                    the searched words marked (US 4.3.1)
 ```
 

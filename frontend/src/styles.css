@@ -70,6 +70,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .task-title { margin: 0; font-size: 1.05rem; grid-column: 1; }
 .task-title a { color: inherit; }
 .task-course, .task-deadline, .task-summary { margin: 0; color: var(--muted); grid-column: 1; }
+.task-updated { margin: 0; color: var(--muted); grid-column: 1; font-size: 0.85rem; }
 /* The student's notes and the deadline-change notice (US 3.3.3) span the whole card. */
 .deadline-notice, .task-notes, .task-notes-form, .task-card > .link-button, .task-save-error { grid-column: 1 / -1; }
 .deadline-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.5rem; padding: 0.6rem 0.8rem; border: 1px solid #f9a825; border-left-width: 4px; border-radius: 8px; }
