@@ -22,7 +22,7 @@ The plain `tasks.notes` column is kept only so that older code that reads it sti
 - **Fernet** from `cryptography`: AES-128-CBC with a new random IV for every value, plus HMAC-SHA256, so a changed value is detected and refused. The same note saved twice gives two different ciphertexts.
 - The encrypted text is `{"u": user id, "t": Moodle task id, "n": notes}`. When the notes are read, the ids are checked, so a value copied onto another task, or onto another student's task, is refused and logged.
 - `EncryptingStore` wraps the task store (like `RetryingStore`). It encrypts in `update_task`, decrypts in `list_tasks`, `search_tasks` and `existing_tasks`, and refuses a sync that tries to write notes. The rest of the code, and the dashboard, only ever see plain `notes`. `notes_encrypted` is never sent to the browser.
-- Migration: `supabase/migrations/20261208200000_encrypted_notes.sql`. On 8 December 2026 no task had notes (a read-only count), so nothing needed moving. A legacy plain note would still be shown, and would move to the encrypted column the next time it is saved.
+- Migrations: `supabase/migrations/20261208200000_encrypted_notes.sql` adds the column, and `20261208210000_plain_notes_empty.sql` adds the check on the plain column. On 8 December 2026 no task had notes (a read-only count), so nothing needed moving. A legacy plain note would still be shown, and would move to the encrypted column the next time it is saved.
 
 ## Keys (task 441)
 
@@ -72,4 +72,5 @@ Checked on 8 December 2026 with read-only queries and Supabase's security adviso
 ## Deploying
 
 1. Add `DATA_ENCRYPTION_KEYS` to the server's environment (and to your own `.env`).
-2. Run `supabase/migrations/20261208200000_encrypted_notes.sql` together with deploying this backend. An older backend saves notes in the plain column, which the new check refuses.
+2. Before deploying this backend: `supabase/migrations/20261208200000_encrypted_notes.sql` (the new column; harmless for older backends). Applied on 8 Dec 2026.
+3. After deploying it: `supabase/migrations/20261208210000_plain_notes_empty.sql` (the database refuses plain notes). An older backend saves notes in the plain column, which this check refuses.
