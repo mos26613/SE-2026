@@ -7,7 +7,7 @@
   if (window.__taskHubScraperInjected) return;
   window.__taskHubScraperInjected = true;
 
-  const Moodle = globalThis.TaskHubMoodle; // from moodle.js, loaded first (manifest.json)
+  const Moodle = globalThis.TaskHubMoodle; // from moodle.js, loaded first (moodle_sites.js)
   const DomScraper = globalThis.TaskHubDomScraper; // from dom_scraper.js
   const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)
   const { Log } = globalThis.TaskHubRedact; // from redact.js: log lines without secrets (US 2.4.3)

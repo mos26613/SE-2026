@@ -19,7 +19,7 @@ const read = (file) => fs.readFileSync(path.join(EXTENSION_DIR, file), "utf8");
 const SOURCE_FILES = fs.readdirSync(EXTENSION_DIR).filter((f) => f.endsWith(".js"));
 // Code without comments, so a comment that names an API does not count as using it.
 const code = (file) => read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'])\/\/.*$/gm, "$1");
-const CONTENT_SCRIPTS = manifest.content_scripts.flatMap((c) => c.js);
+const { CONTENT_SCRIPTS } = require("../moodle_sites.js");
 
 // Shaped like a Supabase access token. Built from parts so the secret scanner (Gitleaks) does not take it for one.
 const JWT = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJzdHVkZW50LTEyMyJ9", "c2lnbmF0dXJlLWJ5dGVz"].join(".");

@@ -10,6 +10,7 @@ const EXTENSION_DIR = path.join(__dirname, "..", "..");
 // background.js and every file it imports.
 const BACKGROUND_FILES = [
   "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js", "auth.js",
+  "moodle_sites.js",
 ];
 const { memoryKeyStore, createSecureStorage } = require("../../secure_storage.js");
 // A token shaped like a Supabase login token (a JWT): api.js refuses to send anything else (US 2.4.4).
@@ -102,8 +103,22 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
       setTitle: ({ title }) => { badge.title = title; },
     },
     tabs: {
-      query: async () => [{ id: 7, url: activeUrl }],
-      sendMessage: (id, msg, cb) => setImmediate(() => cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] })),
+      // With a url pattern: the Moodle tabs that are open. Otherwise the active tab.
+      query: async (query) => (query && query.url ? tabs.open || [] : [{ id: 7, url: activeUrl }]),
+      sendMessage: (id, msg, cb) => setImmediate(() => {
+        if (tabs.noReceiver && tabs.noReceiver()) {
+          chrome.runtime.lastError = { message: "Receiving end does not exist." };
+          cb();
+          chrome.runtime.lastError = undefined;
+        } else cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] });
+      }),
+    },
+    // Running code in a page (US 2.2.2); see tests/navigation.test.js.
+    scripting: {
+      executeScript: async (injection) => {
+        if (!tabs.executeScript) throw new Error("No tab with this id");
+        return tabs.executeScript(injection);
+      },
     },
   };
   const previous = { chrome: globalThis.chrome, fetch: globalThis.fetch };

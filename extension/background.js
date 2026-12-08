@@ -5,6 +5,7 @@ import "./api.js"; // HTTPS, the login token and timeouts for backend calls (US 
 import "./redact.js"; // log lines without tokens or cookies (US 2.4.3); sets globalThis.TaskHubRedact
 import "./secure_storage.js"; // the login token encrypted at rest (US 2.4.3); sets globalThis.TaskHubSecureStorage
 import "./auth.js"; // signing in to Task Hub and refreshing the login (US 2.4.5); sets globalThis.TaskHubAuth
+import "./moodle_sites.js"; // which pages are Moodle, running content.js on them (US 2.2.2); sets globalThis.TaskHubSites
 
 // Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
 // starts it again for the next event, so:
@@ -29,6 +30,12 @@ const MOODLE_HOST = new URL(MOODLE_URL).hostname;
 // this site and reads nothing there; it only notices that the page was opened.
 const SSO_HOST = "login.microsoftonline.com";
 const Session = globalThis.TaskHubSession;
+// Runs the content scripts on a Moodle page, once per page, and on no other site (US 2.2.2, AB#475).
+const Sites = globalThis.TaskHubSites;
+const injectContentScripts = Sites.createInjector({
+  scripting: chrome.scripting,
+  log: (error) => Log.info("[TaskHub] Could not run on this Moodle page:", error),
+});
 const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThis.TaskHubMessages;
 const LAST_FETCH_KEY = globalThis.TaskHubScheduler.KEYS.LAST_FETCH;
 
@@ -91,7 +98,19 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   }
   await restoreBadge();
   await refreshSessionState();
+  await injectOpenTabs();
 });
+
+// Moodle tabs that were already open when the extension was installed or updated (US 2.2.2): without
+// this they would work only after a refresh. A discarded tab has no page; it loads when it is opened.
+async function injectOpenTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ url: Sites.MATCH_PATTERNS });
+    await Promise.all(tabs.filter((tab) => !tab.discarded).map((tab) => injectContentScripts({ tabId: tab.id, url: tab.url })));
+  } catch (error) {
+    Log.error("[TaskHub] Could not list the open Moodle tabs:", error);
+  }
+}
 
 async function initializeState(reason) {
   if (reason === "install") {
@@ -139,7 +158,8 @@ chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE
   state.active ? refreshSessionState("cookie") : applySessionState(state, change)
 ));
 
-// A Moodle page finished loading in a tab (top frame only): read the login cookie again, so the
+// A Moodle page finished loading in a tab (top frame only): run the content scripts there, which sync
+// without the student doing anything (US 2.2.2; the scheduler still allows one per 15 minutes). Also read the login cookie again, so the
 // popup shows the right state even if the worker was asleep when the cookie changed (Task 518).
 // Microsoft's sign-in page opened: perhaps Moodle sent the student there, so ask Moodle (AB#595).
 // The filter means Chrome wakes the worker only for these two sites, not for every page.
@@ -147,6 +167,7 @@ chrome.webNavigation.onCompleted.addListener(
   (details) => {
     if (details.frameId !== 0) return;
     refreshSessionState(hostOf(details.url) === SSO_HOST ? "sso" : "page");
+    injectContentScripts(details); // does nothing on Microsoft's page
   },
   { url: [{ hostEquals: MOODLE_HOST }, { hostEquals: SSO_HOST }] }
 );
@@ -525,7 +546,7 @@ async function triggerManualSync() {
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
   // The host, not the whole address: Microsoft's sign-in page has Moodle's address inside its own.
-  if (!activeTab || hostOf(activeTab.url) !== MOODLE_HOST) {
+  if (!activeTab || !Sites.isMoodleUrl(activeTab.url)) {
     // Perhaps because Moodle sent the student to sign in (AB#595): then say that instead. The popup
     // shows the status and the login link.
     await refreshSessionState("popup");
@@ -543,11 +564,16 @@ async function triggerManualSync() {
   }
 
   return new Promise((resolve, reject) => {
-    chrome.tabs.sendMessage(
+    const askPage = (canInject) => chrome.tabs.sendMessage(
       activeTab.id,
       { type: MSG.FORCE_SCRAPE },
       async (response) => {
         if (chrome.runtime.lastError) {
+          // Perhaps content.js is not on this page yet (US 2.2.2): add it and ask once more.
+          if (canInject) {
+            const result = await injectContentScripts({ tabId: activeTab.id, url: activeTab.url });
+            if (result === Sites.RESULT.INJECTED) return askPage(false);
+          }
           await Scheduler.finish(slot.token);
           return reject(new Error("Could not connect to Moodle page. Refresh the page and try again."));
         }
@@ -576,6 +602,7 @@ async function triggerManualSync() {
         }
       }
     );
+    askPage(true);
   });
 }
 
