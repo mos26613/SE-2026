@@ -24,11 +24,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
-<<<<<<< HEAD
-from . import ai_filter, export, google_calendar, supabase_http, sync_worker  # noqa: F401 (tests patch main.ai_filter)
-=======
 from . import ai_filter, ai_gateway, export, supabase_http, sync_worker  # noqa: F401 (tests patch main.ai_filter)
->>>>>>> origin/main
+from . import google_calendar
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
