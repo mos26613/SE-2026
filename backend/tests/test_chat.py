@@ -317,3 +317,20 @@ def test_task_text_that_cant_be_anonymized_is_never_sent(client, fake, store, mo
     r = ask(client, ("user", "What's due?"))
     assert r.status_code == 503
     assert len(gemini.calls) == 1  # the result was never sent back
+
+
+# US 5.1.3 (AB#37): a timeout or a busy Gemini gets its own message, never the error itself.
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (TimeoutError("read timed out"), "taking too long"),
+        (RuntimeError("503 UNAVAILABLE"), "busy right now"),
+        (RuntimeError("429 RESOURCE_EXHAUSTED"), "usage limit"),
+    ],
+)
+def test_ai_errors_get_a_clear_message(client, fake, error, message):
+    fake(*[error] * 3)
+    r = ask(client, ("user", "Hi"))
+    assert r.status_code == 503
+    assert message in r.json()["detail"]
+    assert "503" not in r.json()["detail"] and "429" not in r.json()["detail"]

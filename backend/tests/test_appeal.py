@@ -147,3 +147,12 @@ def test_gemini_failure_is_a_friendly_503_and_busy_is_retried_once(client, fake)
 def test_empty_answer_is_an_error(client, fake):
     fake("  ")
     assert post(client).status_code == 503
+
+
+# US 5.1.3 (AB#37): a slow or busy Gemini gets a clear message, after the gateway's retries.
+def test_a_timeout_gets_a_clear_message_after_the_retries(client, fake):
+    gemini = fake(*[TimeoutError("read timed out")] * 3)
+    r = post(client)
+    assert r.status_code == 503
+    assert "taking too long" in r.json()["detail"]
+    assert len(gemini.calls) == 3

@@ -6,12 +6,20 @@ be sent and confirms. Only then does the dashboard call POST /api/appeals/analyz
 module asks Gemini where the answer may deserve more credit. The formal letter (US 5.4.2,
 AB#48) is in appeal_letter.py.
 
+The student can also attach the pages of the exam (User Story 5.4.5, AB#585): they go through the
+marking, flattening and confirm screens of Feature 5.2 in the dashboard, then POST
+/api/appeals/analyze-with-pages sends them here as base64 PNGs. content_guard.py (US 5.2.4) checks
+them before Gemini sees anything, and they are never stored or logged.
+
 Nothing is stored on the server. Gemini is called through the AI Gateway (ai_gateway.py, US 5.1.1).
 """
+import base64
+import binascii
 import logging
+
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
-from . import ai_gateway
+from . import ai_gateway, content_guard
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -37,6 +45,26 @@ Rules:
 - "{HIDDEN_TEXT}" marks something the student hid on purpose. Never guess what it was.
 - Be honest: if there are no real grounds, say so politely.
 - Do not write the appeal letter itself."""
+
+# Added to the instructions when the student attached exam pages (US 5.4.5).
+PAGES_RULES = """
+
+The student also attached pages of the exam as images, after hiding their personal details.
+- Read the student's answer and the grader's marks and points on the pages, and use them together
+  with the texts above. When you rely on a page, say which page (1, 2, ...).
+- A solid black box is something the student hid on purpose. Never guess what is under it.
+- If a page cannot be read, say so instead of guessing what it says."""
+
+# A flattened page is at most content_guard.MAX_IMAGE_BYTES; base64 makes it 4/3 as long.
+MAX_PAGE_BASE64_CHARS = (content_guard.MAX_IMAGE_BYTES + 2) // 3 * 4
+# All the pages of one request together (review of PR #88): 20 pages of 10 MB would be 270 MB of base64
+# in memory, and Gemini takes at most 100 MB of inline data per request
+# (https://ai.google.dev/gemini-api/docs/file-input-methods). A flattened exam page is usually 0.5-2 MB.
+MAX_TOTAL_PAGE_BYTES = 40 * 1024 * 1024
+MAX_TOTAL_PAGE_BASE64_CHARS = (MAX_TOTAL_PAGE_BYTES + 2) // 3 * 4
+TOO_MUCH_MESSAGE = (
+    f"All the pages together may be up to {MAX_TOTAL_PAGE_BYTES // (1024 * 1024)} MB. Attach fewer pages."
+)
 
 # How long to wait before the gateway's one retry when Google is busy (tests set it to 0).
 RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
@@ -73,6 +101,24 @@ class AppealRequest(BaseModel):
         return value
 
 
+class AppealWithPagesRequest(AppealRequest):
+    """The appeal texts plus the confirmed, flattened exam pages (US 5.4.5, AB#585)."""
+
+    pages: list[str] = Field(
+        ...,
+        max_length=content_guard.MAX_IMAGES,
+        description="The flattened pages as base64 PNG, in order. Checked by content_guard before anything is sent",
+    )
+
+    @field_validator("pages")
+    @classmethod
+    def each_page_fits(cls, pages: list[str]) -> list[str]:
+        for page in pages:
+            if len(page) > MAX_PAGE_BASE64_CHARS:
+                raise ValueError(f"Each page may be up to {content_guard.MAX_IMAGE_BYTES // (1024 * 1024)} MB")
+        return pages
+
+
 class AppealAnalysis(BaseModel):
     analysis: str
 
@@ -90,7 +136,7 @@ def _prompt(req: AppealRequest) -> str:
     )
 
 
-def _generate(system_prompt: str, contents: str, settings: Settings, unavailable: str, **config_extra) -> str:
+def _generate(system_prompt: str, contents, settings: Settings, unavailable: str, **config_extra) -> str:
     """One Gemini call with the appeal settings: retried once on a transient error, empty answers refused.
 
     Shared by the analysis (US 5.4.1) and the letter (US 5.4.2). Raises AnalysisUnavailable with
@@ -107,7 +153,8 @@ def _generate(system_prompt: str, contents: str, settings: Settings, unavailable
         text = (response.text or "").strip()
     except Exception as e:
         log.warning("Gemini appeal call failed: %s", e)
-        raise AnalysisUnavailable(unavailable) from e
+        # A timeout, a busy server or Google's quota get their own message (US 5.1.3).
+        raise AnalysisUnavailable(ai_gateway.student_message(e, unavailable)) from e
     if not text:
         raise AnalysisUnavailable(unavailable)
     return text
@@ -116,4 +163,30 @@ def _generate(system_prompt: str, contents: str, settings: Settings, unavailable
 def analyze(req: AppealRequest, settings: Settings) -> str:
     return _generate(
         SYSTEM_PROMPT, _prompt(req), settings, "The analysis could not be done right now. Please try again."
+    )
+
+
+def _decode_pages(pages: list[str]) -> list[bytes]:
+    try:
+        return [base64.b64decode(page, validate=True) for page in pages]
+    except (binascii.Error, ValueError):
+        # Safe to show: says nothing about the content.
+        raise content_guard.ContentRejected("A page could not be read. Flatten the pages again and retry.") from None
+
+
+def analyze_with_pages(req: AppealWithPagesRequest, settings: Settings) -> str:
+    """The analysis with the exam pages attached (US 5.4.5).
+
+    Raises content_guard.ContentRejected before any AI call when the pages may not be sent: no
+    confirmation, not a flattened PNG, metadata, data after the image, too many or too large.
+    """
+    content_guard.require_confirmation(req.confirmed)
+    if sum(len(page) for page in req.pages) > MAX_TOTAL_PAGE_BASE64_CHARS:
+        raise content_guard.ContentRejected(TOO_MUCH_MESSAGE)
+    images = content_guard.confirmed_images(_decode_pages(req.pages), req.confirmed)
+    count = len(images)
+    intro = f"The student attached {count} exam {'page' if count == 1 else 'pages'}, in order:"
+    contents = [_prompt(req) + "\n\n" + intro, *content_guard.to_gemini_parts(images)]
+    return _generate(
+        SYSTEM_PROMPT + PAGES_RULES, contents, settings, "The analysis could not be done right now. Please try again."
     )
