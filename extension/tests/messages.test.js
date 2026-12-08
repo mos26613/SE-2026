@@ -159,6 +159,8 @@ function loadContentScript({ moodle, domScraper, sendMessage, url = "https://moo
   window.TaskHubDomScraper = domScraper && domScraper.scrapeDom && !domScraper.scrapeDomWithDiagnostics
     ? { ...domScraper, scrapeDomWithDiagnostics: (doc, url) => ({ tasks: domScraper.scrapeDom(doc, url), diagnostics: { status: "OK" } }) }
     : domScraper;
+  // The content scripts in manifest.json order (redact.js first: content.js logs through it).
+  window.eval(fs.readFileSync(path.join(EXTENSION_DIR, "redact.js"), "utf8"));
   window.eval(fs.readFileSync(path.join(EXTENSION_DIR, "messages.js"), "utf8"));
   window.eval(fs.readFileSync(path.join(EXTENSION_DIR, "content.js"), "utf8"));
   const ask = (message) =>

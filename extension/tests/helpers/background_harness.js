@@ -8,20 +8,27 @@ const { pathToFileURL } = require("node:url");
 
 const EXTENSION_DIR = path.join(__dirname, "..", "..");
 // background.js and every file it imports.
-const BACKGROUND_FILES = ["background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js"];
+const BACKGROUND_FILES = [
+  "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js",
+];
+const { memoryKeyStore, createSecureStorage } = require("../../secure_storage.js");
 // A token shaped like a Supabase login token (a JWT): api.js refuses to send anything else (US 2.4.4).
 // Built from parts so the secret scanner (Gitleaks) does not take it for a real token.
 const TEST_JWT = ["header", "payload", "signature"].join(".");
 
 // A fake chrome.storage.local. Every call yields to the event loop first, like the real one,
 // so requests from two tabs really do interleave. `writes` records every set() call.
+// `keyStore` stands in for the extension's IndexedDB, where the encryption key of the login token
+// lives (US 2.4.3): it belongs to the profile, so a worker restart with the same storage keeps it.
 function fakeStorage(initial = {}) {
   const data = { ...initial };
   const writes = [];
+  const keyStore = memoryKeyStore();
   const tick = () => new Promise((resolve) => setImmediate(resolve));
   return {
     data,
     writes,
+    keyStore,
     async get(keys) {
       await tick();
       const list = Array.isArray(keys) ? keys : [keys];
@@ -31,6 +38,10 @@ function fakeStorage(initial = {}) {
       await tick();
       writes.push(structuredClone(items));
       Object.assign(data, structuredClone(items));
+    },
+    async remove(keys) {
+      await tick();
+      for (const k of Array.isArray(keys) ? keys : [keys]) delete data[k];
     },
   };
 }
@@ -93,6 +104,10 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   };
   const previous = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   globalThis.chrome = chrome;
+  const keyStore = storage.keyStore || memoryKeyStore();
+  globalThis.TaskHubKeyStore = keyStore; // Chrome uses the extension's IndexedDB instead
+  // Reads the encrypted login token the way background.js does (US 2.4.3).
+  const secrets = createSecureStorage({ storage, keyStore });
   globalThis.fetch = async (url, init) => {
     fetches.push({ url, body: JSON.parse(init.body), headers: init.headers, init });
     return fetchImpl ? fetchImpl(url, init) : { ok: true, status: 200, json: async () => ({ synced: 1 }) };
@@ -113,9 +128,10 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   const restore = () => {
     globalThis.chrome = previous.chrome;
     globalThis.fetch = previous.fetch;
+    delete globalThis.TaskHubKeyStore;
     fs.rmSync(dir, { recursive: true, force: true });
   };
-  return { send, storage, fetches, broadcasts, listeners, chrome, badge, cookieList, restore };
+  return { send, storage, secrets, fetches, broadcasts, listeners, chrome, badge, cookieList, restore };
 }
 
 // Waits until pending storage calls and listeners have run.

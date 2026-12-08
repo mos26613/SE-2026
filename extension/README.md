@@ -16,8 +16,10 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `sync_scheduler.js` | Decides whether a sync may start: one page-load sync per 15 minutes, never two at once (US 2.2.3). Tested in `tests/` |
 | `messages.js` | The message types the popup, background and content script send each other, what each one carries, and `validate()` for them (US 2.1.4). Tested in `tests/` |
 | `api.js` | Every call to the backend: HTTPS only (http just for localhost), the login token in the `Authorization` header, a 15-second timeout, and clear Hebrew messages for each failure (US 2.4.4). Tested in `tests/` |
+| `secure_storage.js` | Keeps secrets (the login token) encrypted in `chrome.storage.local`: AES-GCM, with a non-extractable key in the extension's IndexedDB (US 2.4.3). Loaded by the popup and the worker only. Tested in `tests/secure_storage.test.js` |
+| `redact.js` | `Log.error / warn / info / log`: every log line of the extension, with tokens, cookies and sesskeys hidden (US 2.4.3). Tested in `tests/redact.test.js` |
 | `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend (through `api.js`), keeps the sync status and the toolbar badge |
-| `popup.html`, `popup.js` | The popup: status, last sync time, the due dates to check on Moodle, Sync Now, temporary token box |
+| `popup.html`, `popup.js` | The popup: status, last sync time, the due dates to check on Moodle, Sync Now, temporary token box (saves the token encrypted and never shows it again) |
 
 ## Where the tasks come from (US 2.3.1, AB#478)
 
@@ -146,6 +148,34 @@ Every request to our backend goes through `authorizedFetch()` in `api.js`:
 
 The backend side (HTTPS with HSTS in production, CORS only for our extension's ID) is in `backend/README.md`, "Secure transport".
 
+## Secrets at rest and in the console (US 2.4.3, AB#484)
+
+**Encrypted token (Task 494).** The Task Hub login token is never written to `chrome.storage.local` as text. `secure_storage.js` saves it as
+
+```
+"secret:jwtToken": { "v": 1, "iv": "<base64, 12 random bytes>", "data": "<base64 AES-GCM ciphertext>" }
+```
+
+- The key is AES-GCM 256, made by the extension with `extractable: false`: no code, ours included, can read its bytes; Web Crypto can only use it. It is kept in the extension's own IndexedDB (`taskhub-keys`), not in `chrome.storage`, so a copy of the storage file alone decrypts nothing.
+- Every write uses a new random IV, and the secret's name is bound to the ciphertext (AES-GCM additional data), so a value copied under another name does not decrypt.
+- The worker decrypts the token only right before the request to the backend, and does not keep it.
+- A value that cannot be decrypted (browser data cleared, or the value was changed) is deleted and counts as no token: status `NO_TOKEN`, and the student pastes the token again.
+- If the key itself cannot be read for a moment (IndexedDB error), nothing is deleted: that sync ends in `ERROR` and the next one tries again.
+- A plain-text `jwtToken` saved by an older version is encrypted, and the plain copy deleted, when the extension updates or Chrome starts (or the first time it is read).
+- The popup never puts the saved token back in the field. It says "טוקן שמור (מוצפן)" instead, and still warns when the saved token is not a JWT. An empty field leaves the saved token as it is.
+
+This protects against reading the profile's files or the storage of the extension from outside it. It cannot protect against code running inside the extension itself, which can always ask Web Crypto to decrypt: that is what the next two points limit.
+
+**No secrets in the console (Task 495).** No file calls `console.*` directly (a test checks this); everything goes through `Log` from `redact.js`, which hides JWTs, `Bearer …`, `MoodleSession…=…`, `sesskey=…`, `token= / password= / secret=` pairs, and in objects every field named like a secret. An `Error` is logged as its name, code and redacted message only.
+
+**Data stays in the extension (Task 496).**
+
+- The content scripts on Moodle pages use no storage at all: no `chrome.storage`, `localStorage`, cookies or IndexedDB, and they never load `secure_storage.js` or `api.js`. Everything they need comes in messages.
+- When the worker starts, `chrome.storage.local` is set to `TRUSTED_CONTEXTS` (where Chrome supports it), so only the popup and the worker can read it.
+- `manifest.json` has no `web_accessible_resources` and no `externally_connectable`: no web page or other extension can load our files or message the worker.
+
+Tests: `tests/secure_storage.test.js`, `tests/redact.test.js`, `tests/storage_isolation.test.js` (the static checks, and the real `background.js`: the saved token is decrypted for the request, nothing readable in storage after a sync, an update encrypts an old token, a lost key means `NO_TOKEN`, and nothing logged contains a secret) and `tests/popup.test.js` (the token is saved encrypted and never shown).
+
 ## Messages between the parts of the extension (US 2.1.4, AB#473)
 
 The popup, the background service worker and the content script talk with `chrome.runtime` / `chrome.tabs` messages. Every type is listed in `messages.js` (`MSG`), with what it carries and what it answers:
@@ -180,7 +210,7 @@ Tests: `tests/lifecycle.test.js` (the listeners, install vs. update, and stop/re
 
 1. Start the backend (`backend/README.md`).
 2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → this `extension/` folder.
-3. Paste a Supabase login token into the popup's token box (temporary until sign-in is built into the extension). Without one, nothing is sent and the popup says "לא מחובר/ת ל-Task Hub" (US 2.4.4).
+3. Paste a Supabase login token into the popup's token box (temporary until sign-in is built into the extension). Without one, nothing is sent and the popup says "לא מחובר/ת ל-Task Hub" (US 2.4.4). The field empties and says the token is saved (encrypted, US 2.4.3). To see what is stored: right-click the popup → Inspect → Application → Storage → Extension storage → Local: only `secret:jwtToken` with `iv` and `data`.
 4. Open Moodle, click the extension icon → **Sync Now**. The tasks appear on the dashboard (http://localhost:5173).
 5. To see the connection errors (US 2.4.4): stop the backend and click **Sync Now**. The popup says there is no connection to the Task Hub server.
 6. To see the session alerts (US 2.4.2): log out of Moodle and open any Moodle page, or click **Sync Now**. The icon gets an orange `!`, and the popup says Logged Out with a link to the login page. Log in again: the warning goes away.
