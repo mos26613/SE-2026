@@ -214,20 +214,25 @@ def generate_stream(
                 _fail(e, attempt, started, settings, purpose)
                 raise
             time.sleep(delay)
-    last = first
+    # Each chunk's usage_metadata counts the whole answer so far, so the last one that has it is the
+    # total. It is recorded however the stream ends: a student who closes the page half way still
+    # used those tokens (the request itself then counts as failed, as for any other failure).
+    counted = first if getattr(first, "usage_metadata", None) else None
     try:
         if first is not None:
             yield first
         for chunk in chunks:
-            last = chunk
+            if getattr(chunk, "usage_metadata", None):
+                counted = chunk
             yield chunk
     except GeneratorExit:  # the caller stopped reading: not a failure
         raise
     except Exception as e:
         _fail(e, attempt, started, settings, purpose)
         raise
-    if last is not None:
-        ai_quota.record_call(last, settings.gemini_model)
+    finally:
+        if counted is not None:
+            ai_quota.record_call(counted, settings.gemini_model)
     _log_done(started, attempt, settings, purpose)
 
 

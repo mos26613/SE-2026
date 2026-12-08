@@ -227,7 +227,10 @@ def test_closing_the_page_stops_reading_from_gemini(fake, usage):
         for piece in chunked(TEXT, 5):
             time.sleep(0.02)
             read.append(piece)
-            yield SimpleNamespace(text=piece, usage_metadata=None)
+            # Like Gemini: every chunk counts the answer so far.
+            usage = SimpleNamespace(prompt_token_count=100, candidates_token_count=len(read),
+                                    total_token_count=100 + len(read))
+            yield SimpleNamespace(text=piece, usage_metadata=usage)
 
     gemini = fake([])
     gemini.models.generate_content_stream = lambda **kwargs: slow_pieces()
@@ -245,7 +248,11 @@ def test_closing_the_page_stops_reading_from_gemini(fake, usage):
     stopped_at = len(read)
     time.sleep(0.3)
     assert len(read) == stopped_at < len(chunked(TEXT, 5))
-    assert [row["succeeded"] for row in usage.rows] in ([], [False])  # not counted in the quota
+    # The request is not counted as a success, but the tokens Gemini already wrote are (Elkana's review).
+    assert len(usage.rows) == 1
+    row = usage.rows[0]
+    assert row["succeeded"] is False
+    assert row["total_tokens"] > 100
 
 
 def test_partials_are_skipped_when_nobody_reads_them(fake, usage, monkeypatch):

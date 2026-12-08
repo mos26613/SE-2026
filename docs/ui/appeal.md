@@ -57,7 +57,9 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, the letter, User Story 5.4.2 (
 |---|---|
 | Shown while it is written (task 172) | The page calls `POST /api/appeals/letter/stream`. The fixed frame (header, greeting, closing) appears at once, then the arguments fill in as Gemini writes them. The status line reads "Writing the letter… N s". The preview is read-only: only the finished letter, checked by the server exactly like `/letter`, becomes the editable text box |
 | Faster to answer (task 171) | Minimal thinking (`GEMINI_THINKING_LEVEL`), plain text instead of JSON, and a cap of 1,500 output tokens so a runaway answer stops |
+| Usage | The tokens Gemini already wrote count toward the daily token quota however the stream ends, also when the student closes the page half way. The request itself counts only when the letter is finished |
 | Errors | A busy Gemini is retried only until the first words arrive. After that an error shows the message and "Try again", and the preview disappears. The 60 s limit covers reading the stream too |
+| The criterion | Agreed with Elkana (8 Dec 2026): under 5 s **at normal load**, measured as the median of 10 runs of `measure_appeal_speed` while Gemini answers no 503. Without load the letter takes 1.5 to 3.3 s. When Gemini is overloaded, most of the wait comes before its first word, which no change on our side can shorten |
 | Measured (task 173) | `python -m scripts.measure_appeal_speed` (in `backend/`, with a real `GEMINI_API_KEY`) times the letter on a sample and prints each run, the median and the slowest against the 5 s target. A CI test checks that our own code adds under 0.2 s with an instant fake Gemini |
 
 ### Sample cases for the tone review (task 170)
