@@ -16,24 +16,15 @@ import logging
 
 from pydantic import TypeAdapter, ValidationError
 
-from . import ai_gateway, log_privacy
+from . import ai_gateway, log_privacy, prompts
 from .anonymizer import Anonymizer
 from .config import Settings
 from .models import AIResult, TaskIn
 
 log = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You help university students organize their Moodle assignments.
-You get a JSON list of items scraped from Moodle. For EACH item return an object with:
-- moodle_id: copied exactly from the input
-- is_relevant: true if it is something the student must do or prepare for
-  (assignment, exam, quiz, project, required reading); false for announcements,
-  forum posts, general course info, or duplicates of another item in the list
-- category: one of homework, exam, project, quiz, reading, other
-- priority: 1 (low) to 5 (urgent), based on how soon it is due and how important it sounds
-  (exams and final projects are usually 4-5)
-- summary: one short sentence describing what to do, in the same language as the title
-Items may be in Hebrew or English. Return ONLY a JSON array, one object per input item."""
+# The instructions live in app/prompts/task-filter/ (US 5.1.4); this is the active version.
+SYSTEM_PROMPT = prompts.load("task-filter").text
 
 _results_adapter = TypeAdapter(list[AIResult])
 
@@ -72,17 +63,19 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
         # server and the logging are there.
         types = ai_gateway.types()
         client = ai_gateway.client(settings)
+        prompt = prompts.load("task-filter", overrides=settings.prompt_versions)
 
         def call(thinking_level: str):
             config = types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
+                system_instruction=prompt.text,
                 response_mime_type="application/json",
                 temperature=0.1,
             )
             if thinking_level:
                 config.thinking_config = types.ThinkingConfig(thinking_level=thinking_level.upper())
             return ai_gateway.generate(
-                client, settings, contents, config, purpose="task-filter", retry_delay=RETRY_DELAY_SECONDS
+                client, settings, contents, config,
+                purpose=f"task-filter [{prompt.id}]", retry_delay=RETRY_DELAY_SECONDS,
             )
 
         try:

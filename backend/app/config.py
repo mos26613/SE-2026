@@ -38,10 +38,18 @@ class Settings(BaseSettings):
     # flash-lite answers quickly and is enough for classifying assignments;
     # bigger models (gemini-3.8-flash) kept timing out on the free tier.
     gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_timeout_seconds: float = 60.0
+    # One Gemini call gives up after gemini_timeout_seconds. A timeout or a busy server is retried
+    # (US 5.1.3) up to gemini_max_attempts calls in all, but only while another attempt still fits
+    # in gemini_total_seconds, so the student gets an answer or a clear message within that time.
+    gemini_timeout_seconds: float = 20.0  # 20 + backoff + 20 fits in 45: a timed-out call gets one retry
+    gemini_max_attempts: int = Field(3, ge=1, le=5)
+    gemini_total_seconds: float = 45.0
     # How much the model "thinks" before answering: minimal / low / medium / high.
     # Sorting assignments is simple, so "minimal" keeps it fast. Empty = model default.
     gemini_thinking_level: str = "minimal"
+    # Versioned system prompts (US 5.1.4, see app/prompts.py): try another version of a prompt
+    # without changing code, e.g. "chat:v2,appeal-analysis:v1". Empty = the versions in prompts.ACTIVE.
+    prompt_versions: str = ""
     # The AI step of a sync runs in batches on a shared worker pool (US 3.3.4, see sync_worker.py).
     # 25 tasks keep each prompt small; 4 workers classify a full 200-task sync in 2 rounds while
     # staying well inside Gemini's per-minute limits when several students sync at once.
