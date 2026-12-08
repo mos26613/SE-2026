@@ -154,7 +154,7 @@ describe('AppealPage letter (US 5.4.2)', () => {
     await reachResult(user)
     await user.click(screen.getByRole('button', { name: 'Write the appeal letter' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The letter could not be written right now.')
-    expect(screen.getByRole('button', { name: 'Write the appeal letter' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled() // US 5.1.3
   })
 
   it('an expired login goes to the sign-in page', async () => {
