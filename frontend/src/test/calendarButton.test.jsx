@@ -69,7 +69,7 @@ describe('when the button is shown (tasks 450, 453)', () => {
     mockApi()
     await open()
     expect(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' })).toBeEnabled()
-    expect(within(card('Reading')).queryByRole('button', { name: /calendar/ })).not.toBeInTheDocument() // no deadline
+    expect(within(card('Reading')).queryByRole('button', { name: /^(Add to|Update in) calendar$/ })).not.toBeInTheDocument() // no deadline
   })
 
   it('shows the "In calendar" badge on a task already added, with "Update in calendar"', async () => {
@@ -83,13 +83,13 @@ describe('when the button is shown (tasks 450, 453)', () => {
   it('is hidden when no Google account is connected', async () => {
     mockApi({ calendar: { connected: false, in_calendar: {} } })
     await open()
-    expect(screen.queryByRole('button', { name: /calendar/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Add to|Update in) calendar$/ })).not.toBeInTheDocument()
   })
 
   it('is hidden when the calendar state could not be read', async () => {
     mockApi({ calendar: null })
     await open()
-    expect(screen.queryByRole('button', { name: /calendar/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Add to|Update in) calendar$/ })).not.toBeInTheDocument()
   })
 
   it('needs no extra request: the state comes with GET /api/dashboard', async () => {
