@@ -10,6 +10,7 @@
   const Moodle = globalThis.TaskHubMoodle; // from moodle.js, loaded first (manifest.json)
   const DomScraper = globalThis.TaskHubDomScraper; // from dom_scraper.js
   const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)
+  const { Log } = globalThis.TaskHubRedact; // from redact.js: log lines without secrets (US 2.4.3)
 
   // Manual "Sync Now" from the popup (through background.js): always asks Moodle. The
   // background scheduler already started the 15-minute window and holds the sync lock, so the
@@ -20,7 +21,7 @@
         .then(sendResponse)
         .catch((e) => {
           // Even the page fallback failed: answer with the error, so the popup can show it.
-          console.error("[TaskHub] Could not read tasks for Sync Now:", e);
+          Log.error("[TaskHub] Could not read tasks for Sync Now:", e);
           sendResponse({ error: e.message || String(e) });
         });
       return true; // keep the channel open for the async answer
@@ -37,7 +38,7 @@
       slot = await chrome.runtime.sendMessage({ type: MSG.SYNC_SLOT_REQUEST });
     } catch (e) {
       // Extension reloaded or worker unavailable: try again on the next page load.
-      console.info("[TaskHub] Background not reachable, skipping this sync:", describeSendError(e));
+      Log.info("[TaskHub] Background not reachable, skipping this sync:", describeSendError(e));
       return;
     }
     if (!slot || !slot.granted) return;
@@ -48,7 +49,7 @@
     try {
       ({ tasks, sessionProblem = null, scrapeDiagnostics = null } = await extractAllMoodleTasks());
     } catch (e) {
-      console.info("[TaskHub] Could not read tasks from this page:", e.message);
+      Log.info("[TaskHub] Could not read tasks from this page:", e.message);
     }
     // Always answer, even with no tasks, so the background frees the sync lock right away.
     // A logged-out or expired Moodle session goes with it (US 2.4.2).
@@ -60,7 +61,7 @@
       await chrome.runtime.sendMessage(message);
     } catch (e) {
       // The worker went away mid-sync; its lock expires on its own (sync_scheduler.js).
-      console.info("[TaskHub] Could not hand the tasks to the background:", describeSendError(e));
+      Log.info("[TaskHub] Could not hand the tasks to the background:", describeSendError(e));
     }
   }, 2000);
 
@@ -94,12 +95,12 @@
       // Moodle refused the request because the login is gone: say so. Reading the page instead
       // would only find no tasks, and the student would never know why syncing stopped.
       if (Moodle.isSessionError(e)) {
-        console.info("[TaskHub] Moodle session problem:", e.sessionProblem.reason);
+        Log.info("[TaskHub] Moodle session problem:", e.sessionProblem.reason);
         return { tasks: [], source: "calendar-service", sessionProblem: e.sessionProblem };
       }
       // Expected on old Moodle versions or when the service is blocked: info, not a warning,
       // so it doesn't show up on chrome://extensions as an extension error.
-      console.info("[TaskHub] Moodle calendar service unavailable, falling back to the page:", e.message);
+      Log.info("[TaskHub] Moodle calendar service unavailable, falling back to the page:", e.message);
       return readThePage();
     }
   }

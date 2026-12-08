@@ -105,7 +105,8 @@ describe('Dashboard with a saved list', () => {
     expect(await screen.findByRole('article', { name: 'Lab report' })).toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Homework 3' })).not.toBeInTheDocument()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(readDashboardCache(TOKEN).tasks).toEqual([NEW]) // saved for the next visit
+    // Saved by an effect after the render, so wait for it (a plain expect was flaky on CI).
+    await waitFor(() => expect(readDashboardCache(TOKEN).tasks).toEqual([NEW])) // saved for the next visit
   })
 
   it('keeps the saved tasks when the refresh fails, says from when they are, and Retry works', async () => {
