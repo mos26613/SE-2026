@@ -428,6 +428,65 @@ export async function confirmPasswordReset(accessToken, password) {
 
 export const PASSWORD_RULES = 'Password must be at least 8 characters and contain at least one uppercase letter and one digit'
 
+// --- Sign-up (US 1.1.5, AB#580) ---------------------------------------------------------------
+
+const EMAIL_MESSAGE = 'Please enter a valid email address.'
+const SIGNUP_FAILED_MESSAGE = 'Could not create the account. Please try again later.'
+
+/** The browser's check of the email before sign-up: '' when it looks valid, else the message. */
+export function emailProblem(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? '' : EMAIL_MESSAGE
+}
+
+/**
+ * The browser's check of a new password, with the same rules as the server (routers/auth.py):
+ * at least 8 characters, an uppercase letter and a digit, and at most 72 bytes (Supabase's limit).
+ * '' when it passes, else the message.
+ */
+export function passwordProblem(password) {
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/\d/.test(password)) return PASSWORD_RULES
+  if (new TextEncoder().encode(password).length > 72) return 'Password must be at most 72 bytes long'
+  return ''
+}
+
+/** Which field a 422 answer from FastAPI is about: the message for it, or the fallback. */
+async function validationMessage(response) {
+  try {
+    const { detail } = await response.json()
+    const fields = Array.isArray(detail) ? detail.map((item) => item?.loc?.at(-1)) : []
+    if (fields.includes('email')) return EMAIL_MESSAGE
+    if (fields.includes('password')) return PASSWORD_RULES
+  } catch {
+    // no JSON body
+  }
+  return SIGNUP_FAILED_MESSAGE
+}
+
+/**
+ * POST /api/auth/signup (US 1.1.1): create the student's account. Supabase then emails a link to
+ * confirm the address. Returns { message, email }. Errors carry the server's message for a weak
+ * password, an email that is already registered or too many attempts.
+ */
+export async function signUp(email, password) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), password }),
+    })
+  } catch {
+    throw new ApiError(0, NO_CONNECTION_MESSAGE)
+  }
+  if (response.status === 422) throw new ApiError(422, await validationMessage(response))
+  if (response.status === 400 || response.status === 429) {
+    throw new ApiError(response.status, await errorDetail(response, SIGNUP_FAILED_MESSAGE))
+  }
+  if (!response.ok) throw new ApiError(response.status, SIGNUP_FAILED_MESSAGE)
+  const body = await response.json()
+  return { message: body.message, email: body.email }
+}
+
 // --- Google account (US 4.4.1, AB#31) ---------------------------------------------------------
 // The flow is described in docs/security/google-oauth.md. Every call needs the student's login.
 
