@@ -1,6 +1,6 @@
 -- User Story 1.3.1 (AB#226): Multi-tenant Row Level Security hardening.
 --
--- The tables and their RLS policies are created by 001_initial_schema.sql (Epic 1).
+-- The tables and their RLS policies are created by 20261101000000_initial_schema.sql (Epic 1).
 -- Each of users, courses and tasks has RLS enabled and one policy for the
 -- `authenticated` role that allows a row only when auth.uid() matches its owner, for
 -- SELECT, INSERT, UPDATE and DELETE. See docs/security/rls.md.

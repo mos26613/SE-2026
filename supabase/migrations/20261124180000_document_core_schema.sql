@@ -1,7 +1,7 @@
 -- US 1.2.1 (AB#206): document the core schema.
 --
 -- Comments only: no table, column, index or policy changes, so it is safe to run on a
--- database that already has 001_initial_schema.sql. Re-running it is harmless.
+-- database that already has 20261101000000_initial_schema.sql. Re-running it is harmless.
 
 comment on table public.users is
   'Student profile. One row per Supabase Auth user (id = auth.users.id), created by the on_auth_user_created trigger.';

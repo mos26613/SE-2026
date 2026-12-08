@@ -14,7 +14,7 @@ Goal: the dashboard's task queries stay well under **100 ms** as the number of s
 | `courses` | `courses_user_moodle_course_unique` (unique) | `(user_id, moodle_course_id)` | The course upsert and the join that adds the course name to each task |
 | all | primary keys | `id` | Lookups by id |
 
-All are B-tree indexes. `user_id` comes first in every composite index because every query the backend sends is limited to one student (and Row Level Security adds `(select auth.uid()) = user_id` to every query anyway, see [docs/security/rls.md](../security/rls.md)). They are created by `supabase/migrations/001_initial_schema.sql` (the two `idx_` indexes and the unique constraints); `supabase/migrations/20261123190000_task_indexes.sql` documents what each one is for and is safe to re-run.
+All are B-tree indexes. `user_id` comes first in every composite index because every query the backend sends is limited to one student (and Row Level Security adds `(select auth.uid()) = user_id` to every query anyway, see [docs/security/rls.md](../security/rls.md)). They are created by `supabase/migrations/20261101000000_initial_schema.sql` (the two `idx_` indexes and the unique constraints); `supabase/migrations/20261123190000_task_indexes.sql` documents what each one is for and is safe to re-run.
 
 `due_date` ascending with nulls last is the B-tree default, and it is exactly the order the backend asks for (`order("due_date", desc=False, nullsfirst=False)` in `backend/app/db.py`), so Postgres can return rows already sorted.
 

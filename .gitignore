@@ -68,3 +68,7 @@ playwright-report/
 
 # Local CSV backups from backend/scripts/export_tasks.py (students' data, never commit)
 backups/
+
+# Supabase CLI local state (US 1.2.3)
+supabase/.temp/
+supabase/.branches/

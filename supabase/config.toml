@@ -1,0 +1,43 @@
+# Supabase CLI configuration (User Story 1.2.3, AB#216, task AB#217).
+#
+# Used by `supabase db start`, `supabase db reset` and `supabase migration ...` on a developer's
+# machine and in CI (.github/workflows/ci.yml, job "database"). The real project is linked with
+# `supabase link --project-ref <ref>`; nothing secret is kept here.
+# How to work with migrations: docs/database/migrations.md.
+
+project_id = "se-2026"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[studio]
+enabled = false
+
+[storage]
+enabled = false
+
+[realtime]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
