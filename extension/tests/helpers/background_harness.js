@@ -39,9 +39,12 @@ function fakeStorage(initial = {}) {
 // `storage` to two calls to play Chrome stopping the worker and starting it again.
 //   fetchImpl  what the backend answers (default: 200 { synced: 1 }); gets (url, init)
 //   tabs       { forceScrape } what the Moodle tab answers to FORCE_SCRAPE
+//   moodleImpl what Moodle answers when the background asks whether the student is signed in
+//              (AB#595; default: a signed-in dashboard). Those requests are in moodleFetches.
+//   activeUrl  the address of the tab in front
 //   cookies    what chrome.cookies.getAll returns (default: one valid MoodleSession cookie)
 // Returns the captured listeners, so tests can fire Chrome events themselves.
-async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jwtToken: TEST_JWT }), cookies } = {}) {
+async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jwtToken: TEST_JWT }), cookies, moodleImpl, activeUrl = "https://moodle.jct.ac.il/my/" } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "taskhub-bg-"));
   for (const f of BACKGROUND_FILES) {
     fs.copyFileSync(path.join(EXTENSION_DIR, f), path.join(dir, f));
@@ -50,6 +53,7 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
 
   const listeners = {};
   const fetches = [];
+  const moodleFetches = [];
   const broadcasts = [];
   const badge = { text: "", color: null, title: null };
   const future = Date.now() / 1000 + 3600;
@@ -87,13 +91,18 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
       setTitle: ({ title }) => { badge.title = title; },
     },
     tabs: {
-      query: async () => [{ id: 7, url: "https://moodle.jct.ac.il/my/" }],
+      query: async () => [{ id: 7, url: activeUrl }],
       sendMessage: (id, msg, cb) => setImmediate(() => cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] })),
     },
   };
   const previous = { chrome: globalThis.chrome, fetch: globalThis.fetch };
   globalThis.chrome = chrome;
   globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith("https://moodle.jct.ac.il/")) {
+      moodleFetches.push({ url, init });
+      if (moodleImpl) return moodleImpl(url, init);
+      return { ok: true, status: 200, type: "basic", text: async () => '<html><body id="page-my-index" class="pagelayout-mydashboard"></body></html>' };
+    }
     fetches.push({ url, body: JSON.parse(init.body), headers: init.headers, init });
     return fetchImpl ? fetchImpl(url, init) : { ok: true, status: 200, json: async () => ({ synced: 1 }) };
   };
@@ -115,7 +124,7 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
     globalThis.fetch = previous.fetch;
     fs.rmSync(dir, { recursive: true, force: true });
   };
-  return { send, storage, fetches, broadcasts, listeners, chrome, badge, cookieList, restore };
+  return { send, storage, fetches, moodleFetches, broadcasts, listeners, chrome, badge, cookieList, restore };
 }
 
 // Waits until pending storage calls and listeners have run.

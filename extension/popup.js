@@ -223,4 +223,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   await refreshUI();
+
+  // Ask Moodle whether the login still works (bug AB#595): the saved status may be old. If it changed,
+  // the background fires AUTH_STATE_CHANGED and the badge above is refreshed.
+  chrome.runtime.sendMessage({ type: MSG.CHECK_SESSION, domain: MOODLE_LOGIN_URL }, () => void chrome.runtime.lastError);
 });

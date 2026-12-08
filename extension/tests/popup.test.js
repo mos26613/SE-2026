@@ -198,7 +198,16 @@ test("Sync Now sends the typed MANUAL_SYNC_TRIGGER message", async () => {
   const p = await openPopup({});
   p.doc.getElementById("syncBtn").click();
   await settle();
-  assert.deepEqual(JSON.parse(JSON.stringify(p.sent)), [{ type: "MANUAL_SYNC_TRIGGER" }]);
+  const sent = JSON.parse(JSON.stringify(p.sent)).filter((m) => m.type !== "CHECK_SESSION");
+  assert.deepEqual(sent, [{ type: "MANUAL_SYNC_TRIGGER" }]);
+});
+
+test("opening the popup asks the background to check the Moodle login (AB#595)", async () => {
+  const p = await openPopup({ syncStatus: "CONNECTED" });
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(p.sent)), [
+    { type: "CHECK_SESSION", domain: "https://moodle.jct.ac.il/login/index.php" },
+  ]);
 });
 
 test("the badge updates while the popup is open when the Moodle login changes", async () => {
