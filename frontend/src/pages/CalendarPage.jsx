@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchTasks } from '../api'
+import { fetchSemester, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import { formatDeadline } from '../format'
+import SemesterSettings from '../components/SemesterSettings'
+import { clampDay, inSemester, parseSemester, periodInSemester } from '../calendar/semester'
 import {
   addDays,
   addMonths,
@@ -22,6 +24,9 @@ const BUSY_DAY = 3 // a day with this many deadlines or more is marked busy
 /**
  * Semester calendar (User Story 4.3.3, AB#29): every deadline on a month or week calendar, so the
  * student sees busy weeks in advance. Clicking a deadline opens its details.
+ * With semester dates saved (User Story 4.3.4, AB#30), the calendar shows only the semester: paging
+ * stops at its first and last month or week, days outside it are faded and empty, and the
+ * calendar opens on the nearest semester day.
  * Layout and decisions: docs/ui/calendar.md.
  */
 export default function CalendarPage({ token, initialDay }) {
@@ -30,12 +35,30 @@ export default function CalendarPage({ token, initialDay }) {
   const [view, setView] = useState('month')
   const [day, setDay] = useState(() => initialDay ?? dayKey(new Date()))
   const [selected, setSelected] = useState(null)
+  const [semester, setSemesterState] = useState(null)
+  const [semesterNote, setSemesterNote] = useState('')
   const today = dayKey(new Date())
 
   const load = useCallback(async () => {
     setState({ status: 'loading', tasks: [], error: '' })
     try {
-      setState({ status: 'ready', tasks: await fetchTasks(token), error: '' })
+      // The semester dates are optional: if they cannot be read, the calendar still works, unlimited.
+      const [tasks, saved] = await Promise.all([
+        fetchTasks(token),
+        fetchSemester(token).then(
+          (data) => ({ semester: parseSemester(data), note: '' }),
+          (err) => ({
+            semester: null,
+            note: err.status === 401 ? '' : 'Could not load your semester dates, so every month is shown.',
+            err,
+          }),
+        ),
+      ])
+      if (saved.err?.status === 401) throw saved.err
+      setSemesterState(saved.semester)
+      setSemesterNote(saved.note)
+      setDay((d) => clampDay(d, saved.semester))
+      setState({ status: 'ready', tasks, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await supabase.auth.signOut()
@@ -57,8 +80,19 @@ export default function CalendarPage({ token, initialDay }) {
     return () => window.removeEventListener('keydown', close)
   }, [selected])
 
+  const setSemester = (next) => {
+    setSemesterState(next)
+    setSemesterNote('')
+    setDay((d) => clampDay(d, next))
+  }
+
   const events = eventsByDay(state.tasks)
-  const step = (direction) => setDay(view === 'month' ? addMonths(day, direction) : addDays(day, 7 * direction))
+  const target = (direction) => (view === 'month' ? addMonths(day, direction) : addDays(day, 7 * direction))
+  const canStep = (direction) => periodInSemester(view, target(direction), semester)
+  const step = (direction) => setDay(clampDay(target(direction), semester))
+  const hiddenCount = semester
+    ? Object.entries(events).filter(([key]) => !inSemester(key, semester)).reduce((n, [, list]) => n + list.length, 0)
+    : 0
   const rows = view === 'month' ? monthWeeks(day) : [weekDays(day)]
 
   return (
@@ -72,9 +106,15 @@ export default function CalendarPage({ token, initialDay }) {
 
       <div className="calendar-toolbar">
         <div className="calendar-nav">
-          <button type="button" onClick={() => step(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous week'}>‹</button>
-          <button type="button" onClick={() => setDay(today)}>Today</button>
-          <button type="button" onClick={() => step(1)} aria-label={view === 'month' ? 'Next month' : 'Next week'}>›</button>
+          <button type="button" onClick={() => step(-1)} disabled={!canStep(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous week'}>‹</button>
+          <button
+            type="button"
+            onClick={() => setDay(clampDay(today, semester))}
+            title={inSemester(today, semester) ? undefined : 'Today is outside the semester'}
+          >
+            Today
+          </button>
+          <button type="button" onClick={() => step(1)} disabled={!canStep(1)} aria-label={view === 'month' ? 'Next month' : 'Next week'}>›</button>
           <h2 className="calendar-title" aria-live="polite">{view === 'month' ? monthTitle(day) : weekTitle(day)}</h2>
         </div>
         <div className="view-toggle" role="group" aria-label="Calendar view">
@@ -82,6 +122,18 @@ export default function CalendarPage({ token, initialDay }) {
           <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>Week</button>
         </div>
       </div>
+
+      {state.status === 'ready' && (
+        <>
+          <SemesterSettings token={token} semester={semester} onChange={setSemester} />
+          {semesterNote && <p className="hint">{semesterNote}</p>}
+          {hiddenCount > 0 && (
+            <p className="hint">
+              {hiddenCount} {hiddenCount === 1 ? 'deadline is' : 'deadlines are'} outside the semester and not shown.
+            </p>
+          )}
+        </>
+      )}
 
       {state.status === 'loading' && <p className="status" role="status">Loading your deadlines…</p>}
       {state.status === 'error' && (
@@ -100,8 +152,10 @@ export default function CalendarPage({ token, initialDay }) {
             {rows.map((week) => (
               <tr key={week[0]}>
                 {week.map((key) => {
-                  const dayEvents = events[key] || []
+                  const outside = !inSemester(key, semester)
+                  const dayEvents = outside ? [] : events[key] || []
                   const classes = ['calendar-day']
+                  if (outside) classes.push('outside-semester')
                   if (view === 'month' && !sameMonth(key, day)) classes.push('other-month')
                   if (key === today) classes.push('today')
                   if (dayEvents.length >= BUSY_DAY) classes.push('busy')

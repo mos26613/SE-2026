@@ -42,6 +42,7 @@ from .routers import auth as auth_router
 from .routers import appeals as appeals_router
 from .routers import google as google_router
 from .routers import chat as chat_router
+from .routers import semester as semester_router
 from .summary import DashboardData, TaskSummary, summarize
 from .transport import HttpsOnlyMiddleware, cors_options
 
@@ -110,6 +111,7 @@ app.include_router(auth_router.router)
 app.include_router(chat_router.router)
 app.include_router(appeals_router.router)
 app.include_router(google_router.router)
+app.include_router(semester_router.router)
 
 # The security policies and the 429 / 401 answers in /docs (US 1.3.3, see openapi_docs.py).
 document_security(app, get_settings())
