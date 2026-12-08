@@ -3,6 +3,7 @@
 //   Task 55: breakpoints and grid       Task 56: responsive styles
 //   Task 57: common screen sizes        Task 58: contrast, keyboard navigation, ARIA labels
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -13,9 +14,9 @@ vi.mock('../supabase', () => ({ supabase: { auth: { signOut: vi.fn().mockResolve
 import DashboardPage from '../pages/DashboardPage'
 import { AA_NORMAL_TEXT, contrastRatio } from '../a11y/contrast'
 
-// --- Reading the stylesheet -------------------------------------------------------------------
+// --- Reading the stylesheet (the tests run from frontend/) -------------------------------------------------------------------
 
-const CSS = readFileSync(new URL('../styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const CSS = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** Top-level blocks of the stylesheet: { media, selector, body }, media '' outside @media. */
 function blocks(css) {
@@ -159,7 +160,7 @@ describe('responsive layout (tasks 55, 56, 57)', () => {
   })
 
   it('the page scales with the device width', () => {
-    const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
     expect(html).toMatch(/<meta name="viewport" content="width=device-width, initial-scale=1.0"/)
     expect(html).toMatch(/<html lang="en">/)
   })
