@@ -1,6 +1,6 @@
 // Tests for the popup (User Story 2.1.2, AB#471, task 2.1.2.4): how it looks for each sync status
 // and for the last sync time. Logged Out / Session Expired and the login link: US 2.4.2, AB#483.
-// Not logged in to Task Hub and the token check: US 2.4.4, AB#485.
+// Signing in to Task Hub, and out: US 2.4.5, AB#590.
 // Run from the repo root:  node --test extension/tests/   (or `npm test` inside extension/)
 // The real popup.html and popup.js are loaded into jsdom, with a fake `chrome` object, so nothing
 // here needs Chrome.
@@ -13,18 +13,16 @@ const { JSDOM } = require("jsdom");
 const HTML = fs.readFileSync(path.join(__dirname, "..", "popup.html"), "utf8");
 const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "popup.js"), "utf8");
 const MESSAGES = fs.readFileSync(path.join(__dirname, "..", "messages.js"), "utf8");
-const API = fs.readFileSync(path.join(__dirname, "..", "api.js"), "utf8");
+const SIGN_IN = fs.readFileSync(path.join(__dirname, "..", "popup_signin.js"), "utf8");
 const REDACT = fs.readFileSync(path.join(__dirname, "..", "redact.js"), "utf8");
-const SECURE_STORAGE = fs.readFileSync(path.join(__dirname, "..", "secure_storage.js"), "utf8");
-const { webcrypto } = require("node:crypto");
-const { memoryKeyStore, createSecureStorage, storageKey } = require("../secure_storage.js");
 
 // Opens the popup with `stored` as the contents of chrome.storage.local.
 // `syncResponse` is what the background worker answers to Sync Now. `lastError`, when set,
 // plays a message that never reached the background worker (Chrome sets runtime.lastError).
-// `keyStore` stands in for the extension's IndexedDB, where the token's encryption key lives (US 2.4.3).
-async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null, keyStore = memoryKeyStore() } = {}) {
-  // popup.html loads messages.js, api.js and popup.js with <script> tags; we run them ourselves below instead.
+// `auth` plays the background worker's Task Hub login (US 2.4.5): { state, signIn }. Those messages are
+// in authSent, the others in sent.
+async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null, auth = {} } = {}) {
+  // popup.html loads messages.js, popup_signin.js and popup.js with <script> tags; we run them ourselves below instead.
   const dom = new JSDOM(HTML.replace(/<script[^>]*src="(messages|popup)\.js"[^>]*><\/script>/g, ""), {
     runScripts: "outside-only",
   });
@@ -33,6 +31,15 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
   const listeners = [];
   const opened = [];
   const sent = [];
+  const authSent = [];
+  let signedInAs = auth.state || { signedIn: true, email: "student@example.com" };
+  function answerAuth(message) {
+    authSent.push(message);
+    if (message.type === "SIGN_IN" && auth.signIn && !auth.signIn.success) return auth.signIn;
+    if (message.type === "SIGN_IN") signedInAs = { signedIn: true, email: message.email };
+    if (message.type === "SIGN_OUT") signedInAs = { signedIn: false, email: null };
+    return { success: true, data: signedInAs };
+  }
   window.chrome = {
     storage: {
       local: {
@@ -47,29 +54,26 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
       lastError: null,
       sendMessage: (message, callback) =>
         setTimeout(() => {
-          sent.push(message);
+          const isAuth = ["SIGN_IN", "SIGN_OUT", "GET_SIGN_IN_STATE"].includes(message.type);
+          if (!isAuth) sent.push(message);
+          const answer = isAuth ? answerAuth(message) : syncResponse;
           window.chrome.runtime.lastError = lastError;
-          callback(lastError ? undefined : syncResponse);
+          callback(lastError ? undefined : answer);
           window.chrome.runtime.lastError = null;
         }, 0),
       onMessage: { addListener: (fn) => listeners.push(fn) },
     },
     tabs: { create: ({ url }) => opened.push(url) },
   };
-  // jsdom has no crypto.subtle or TextEncoder: Chrome does. Node's are used instead.
-  Object.defineProperty(window, "crypto", { value: webcrypto, configurable: true });
-  Object.assign(window, { TextEncoder, TextDecoder });
-  window.TaskHubKeyStore = keyStore;
   window.eval(REDACT);
   window.eval(MESSAGES);
-  window.eval(API);
-  window.eval(SECURE_STORAGE);
+  window.eval(SIGN_IN);
   window.eval(SCRIPT);
   // jsdom fires DOMContentLoaded itself, just after this point, like Chrome does when the popup opens.
   // Fire it ourselves only if that already happened, so popup.js starts exactly once.
   if (window.document.readyState !== "loading") window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   await settle();
-  return { window, doc: window.document, storage, listeners, opened, sent, keyStore };
+  return { window, doc: window.document, storage, listeners, opened, sent, authSent };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -301,88 +305,114 @@ test("page text is shown as text, and only http(s) links open", async () => {
   assert.equal(p.doc.querySelector("#dateReviewList img"), null);
 });
 
-// US 2.4.4 (AB#485, Task 499): a pasted text that is not a login token is flagged at once.
-const tokenHint = (doc) => doc.getElementById("tokenHint").textContent;
+// --- Signing in to Task Hub (US 2.4.5, AB#590) --------------------------------------------------
 
-test("pasting something that is not a JWT shows a hint, and a real token clears it", async () => {
-  const p = await openPopup({});
-  const input = p.doc.getElementById("jwtInput");
-  assert.equal(tokenHint(p.doc), "");
+const SIGNED_OUT = { auth: { state: { signedIn: false, email: null } } };
+const el = (p, id) => p.doc.getElementById(id);
+const shown = (p) => ({ form: !el(p, "signInForm").hidden, account: !el(p, "account").hidden });
+// What happened so far, without the question "who is signed in?" the popup asks each time it redraws.
+const authActions = (p) => JSON.parse(JSON.stringify(p.authSent)).filter((m) => m.type !== "GET_SIGN_IN_STATE");
 
-  input.value = "  not-a-token ";
-  input.dispatchEvent(new p.window.Event("change"));
-  await until(() => /JWT/.test(tokenHint(p.doc)));
-  assert.match(tokenHint(p.doc), /JWT/);
-  assert.equal(await secrets(p).getSecret("jwtToken"), "not-a-token", "saved anyway; the background worker will not send it");
-
-  input.value = ["header", "payload", "signature"].join(".");
-  input.dispatchEvent(new p.window.Event("change"));
-  await until(() => tokenHint(p.doc) === "");
-  assert.equal(tokenHint(p.doc), "");
-  assert.equal(await secrets(p).getSecret("jwtToken"), "header.payload.signature");
-});
-
-// US 2.4.3 (AB#484, Tasks 494 and 497): the token is saved encrypted and never shown again.
-// The popup's own storage, read the way background.js reads it.
-const secrets = (p) => createSecureStorage({ storage: p.window.chrome.storage.local, keyStore: p.keyStore, webCrypto: webcrypto });
-// Web Crypto runs off the main thread, so a fixed short wait is not enough: wait until it shows.
 async function until(check, ms = 2000) {
   const end = Date.now() + ms;
-  while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 5));
+  while (!check() && Date.now() < end) await settle();
+  assert.ok(check(), "timed out waiting");
 }
-const placeholder = (p) => p.doc.getElementById("jwtInput").placeholder;
-const TOKEN = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJzdHVkZW50LTEyMyJ9", "c2lnbmF0dXJlLWJ5dGVz"].join(".");
 
-test("a pasted token is saved encrypted: no plain text in chrome.storage.local", async () => {
-  const p = await openPopup({});
-  const input = p.doc.getElementById("jwtInput");
-  input.value = TOKEN;
-  input.dispatchEvent(new p.window.Event("change"));
-  await until(() => p.storage[storageKey("jwtToken")] && input.value === "");
+function submitSignIn(p, email, password) {
+  el(p, "emailInput").value = email;
+  el(p, "passwordInput").value = password;
+  el(p, "signInBtn").click();
+}
 
-  assert.equal(p.storage.jwtToken, undefined, "no plain-text copy");
-  const sealed = p.storage[storageKey("jwtToken")];
-  assert.ok(sealed && sealed.iv && sealed.data, "an encrypted value is saved");
-  const everything = JSON.stringify(p.storage);
-  for (const part of TOKEN.split(".")) assert.ok(!everything.includes(part), "no part of the token is readable");
-  assert.equal(await secrets(p).getSecret("jwtToken"), TOKEN, "the background worker can decrypt it");
-  assert.equal(input.value, "", "the field is cleared after saving");
+test("signed out: the sign-in form is shown, and no field to paste a token", async () => {
+  const p = await openPopup({ syncStatus: "NO_TOKEN" }, undefined, SIGNED_OUT);
+  await until(() => shown(p).form);
+  assert.deepEqual(shown(p), { form: true, account: false });
+  assert.equal(el(p, "passwordInput").type, "password");
+  assert.equal(p.doc.getElementById("jwtInput"), null);
 });
 
-test("a saved token is never put back in the field; the popup only says one is saved", async () => {
-  const first = await openPopup({});
-  await secrets(first).setSecret("jwtToken", TOKEN);
-  const p = await openPopup({ ...first.storage }, undefined, { keyStore: first.keyStore });
-  await until(() => /שמור/.test(placeholder(p)));
-  const input = p.doc.getElementById("jwtInput");
-  assert.equal(input.value, "");
-  assert.match(input.placeholder, /שמור/);
-  assert.ok(!p.doc.body.innerHTML.includes(TOKEN));
+test("signed in: who it is and a sign-out button, and no form", async () => {
+  const p = await openPopup({ syncStatus: "CONNECTED" });
+  await until(() => shown(p).account);
+  assert.deepEqual(shown(p), { form: false, account: true });
+  assert.equal(el(p, "accountEmail").textContent, "student@example.com");
 });
 
-test("an empty field keeps the saved token", async () => {
-  const p = await openPopup({});
-  await secrets(p).setSecret("jwtToken", TOKEN);
-  const input = p.doc.getElementById("jwtInput");
-  input.value = "   ";
-  input.dispatchEvent(new p.window.Event("change"));
+test("signing in sends the email and password once, clears the password, and shows who is signed in", async () => {
+  const p = await openPopup({ syncStatus: "NO_TOKEN" }, undefined, SIGNED_OUT);
+  await until(() => shown(p).form);
+  submitSignIn(p, "  me@example.com ", "my password ");
+  assert.equal(el(p, "passwordInput").value, "", "cleared as soon as it is sent");
+  assert.equal(el(p, "signInBtn").disabled, true);
+  el(p, "signInForm").dispatchEvent(new p.window.Event("submit", { cancelable: true })); // Enter, meanwhile
+
+  await until(() => shown(p).account);
+  assert.deepEqual(authActions(p), [{ type: "SIGN_IN", email: "me@example.com", password: "my password " }]);
+  assert.equal(el(p, "accountEmail").textContent, "me@example.com");
+  assert.equal(el(p, "signInBtn").disabled, false);
+  assert.ok(!JSON.stringify(p.storage).includes("my password"));
+});
+
+test("a wrong password shows the message and keeps the email", async () => {
+  const p = await openPopup({}, undefined, { auth: { ...SIGNED_OUT.auth, signIn: { success: false, error: "האימייל או הסיסמה שגויים." } } });
+  await until(() => shown(p).form);
+  submitSignIn(p, "me@example.com", "wrong");
+  await until(() => el(p, "signInError").textContent !== "");
+  assert.equal(el(p, "signInError").textContent, "האימייל או הסיסמה שגויים.");
+  assert.equal(el(p, "emailInput").value, "me@example.com");
+  assert.equal(el(p, "passwordInput").value, "");
+  assert.equal(el(p, "signInBtn").disabled, false);
+  assert.deepEqual(shown(p), { form: true, account: false });
+});
+
+test("an empty field is not sent", async () => {
+  const p = await openPopup({}, undefined, SIGNED_OUT);
+  submitSignIn(p, "me@example.com", "");
+  submitSignIn(p, " ", "x");
   await settle();
-  assert.equal(await secrets(p).getSecret("jwtToken"), TOKEN);
+  assert.deepEqual(authActions(p), []);
+  assert.match(el(p, "signInError").textContent, /יש למלא/);
 });
 
-test("a plain-text token from an older version is encrypted when the popup opens", async () => {
-  const p = await openPopup({ jwtToken: TOKEN });
-  await until(() => /שמור/.test(placeholder(p)) && p.storage.jwtToken === undefined);
-  assert.equal(p.storage.jwtToken, undefined);
-  assert.ok(p.storage[storageKey("jwtToken")]);
-  assert.equal(p.doc.getElementById("jwtInput").value, "");
-  assert.match(p.doc.getElementById("jwtInput").placeholder, /שמור/);
+test("a background worker that can't be reached: the form is shown, and signing in says why", async () => {
+  const p = await openPopup({}, undefined, { lastError: { message: "Could not establish connection. Receiving end does not exist." } });
+  await until(() => shown(p).form);
+  submitSignIn(p, "me@example.com", "x");
+  await until(() => /restarting/.test(el(p, "signInError").textContent));
 });
 
-test("a malformed token saved earlier is flagged when the popup opens", async () => {
-  const first = await openPopup({});
-  await secrets(first).setSecret("jwtToken", "abc");
-  const { doc } = await openPopup({ ...first.storage }, undefined, { keyStore: first.keyStore });
-  await until(() => /JWT/.test(tokenHint(doc)));
-  assert.match(tokenHint(doc), /JWT/);
+test("a login that expired for good (AUTH_EXPIRED) shows the form again", async () => {
+  const p = await openPopup({ syncStatus: "AUTH_EXPIRED" });
+  await until(() => shown(p).form);
+  assert.deepEqual(shown(p), { form: true, account: false });
+  assert.equal(badge(p.doc).text, "התחברות פגה");
+});
+
+test("a Sync Now that finds the login expired shows the message and the form", async () => {
+  const p = await openPopup({ syncStatus: "CONNECTED" }, { success: false, error: "ההתחברות ל-Task Hub פגה. התחבר/י שוב למטה." });
+  await until(() => shown(p).account);
+  p.storage.syncStatus = "AUTH_EXPIRED";
+  p.doc.getElementById("syncBtn").click();
+  await until(() => shown(p).form);
+  assert.match(el(p, "errorAlert").textContent, /התחבר\/י שוב/);
+});
+
+test("signing out returns to the sign-in form and the student's data leaves the popup", async () => {
+  const p = await openPopup({ syncStatus: "CONNECTED", lastSyncTime: "2026-12-01T08:00:00Z" });
+  await until(() => shown(p).account);
+  Object.assign(p.storage, { syncStatus: "NO_TOKEN", lastSyncTime: null }); // what the background saves
+  el(p, "signOutBtn").click();
+  await until(() => shown(p).form);
+  assert.deepEqual(authActions(p), [{ type: "SIGN_OUT" }]);
+  assert.equal(badge(p.doc).text, "לא מחובר/ת ל-Task Hub");
+  assert.equal(el(p, "accountEmail").textContent, "");
+  assert.equal(el(p, "lastSyncText").textContent, "טרם בוצע סנכרון");
+});
+
+test("forgot password opens the dashboard's page", async () => {
+  const p = await openPopup({}, undefined, SIGNED_OUT);
+  el(p, "forgotPasswordLink").click();
+  assert.deepEqual(p.opened, ["http://localhost:5173/forgot-password"]);
 });

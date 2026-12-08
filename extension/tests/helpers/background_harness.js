@@ -9,7 +9,7 @@ const { pathToFileURL } = require("node:url");
 const EXTENSION_DIR = path.join(__dirname, "..", "..");
 // background.js and every file it imports.
 const BACKGROUND_FILES = [
-  "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js",
+  "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js", "auth.js",
 ];
 const { memoryKeyStore, createSecureStorage } = require("../../secure_storage.js");
 // A token shaped like a Supabase login token (a JWT): api.js refuses to send anything else (US 2.4.4).

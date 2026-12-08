@@ -9,6 +9,7 @@
 // Who sends what:
 //   content.js -> background   SYNC_SLOT_REQUEST, SCRAPED_DATA
 //   popup.js   -> background   MANUAL_SYNC_TRIGGER
+//   popup_signin.js -> background   SIGN_IN, SIGN_OUT, GET_SIGN_IN_STATE
 //   (any)      -> background   CHECK_SESSION
 //   background -> content.js   FORCE_SCRAPE
 //   background -> popup.js     AUTH_STATE_CHANGED
@@ -22,6 +23,9 @@
     MANUAL_SYNC_TRIGGER: "MANUAL_SYNC_TRIGGER",
     CHECK_SESSION: "CHECK_SESSION",
     FORCE_SCRAPE: "FORCE_SCRAPE",
+    SIGN_IN: "SIGN_IN",
+    SIGN_OUT: "SIGN_OUT",
+    GET_SIGN_IN_STATE: "GET_SIGN_IN_STATE",
     AUTH_STATE_CHANGED: "AUTH_STATE_CHANGED",
   });
 
@@ -53,6 +57,12 @@
    *
    * @typedef {{ type: "CHECK_SESSION", domain: string }} CheckSession
    *   domain: the Moodle URL to check. Answer: { isValid: boolean }.
+   *
+   * @typedef {{ type: "SIGN_IN", email: string, password: string }} SignIn
+   * @typedef {{ type: "SIGN_OUT" }} SignOut
+   * @typedef {{ type: "GET_SIGN_IN_STATE" }} GetSignInState
+   *   The Task Hub login (US 2.4.5). Only from the popup, never from a page.
+   *   Answer: {@link Result} with data { signedIn: boolean, email: string|null }.
    *
    * @typedef {{ type: "FORCE_SCRAPE" }} ForceScrape
    *   Answer: { tasks: object[], source: string, sessionProblem?: SessionProblem,
@@ -119,6 +129,12 @@
     [MSG.SYNC_SLOT_REQUEST]: () => null,
     [MSG.MANUAL_SYNC_TRIGGER]: () => null,
     [MSG.FORCE_SCRAPE]: () => null,
+    [MSG.SIGN_OUT]: () => null,
+    [MSG.GET_SIGN_IN_STATE]: () => null,
+    [MSG.SIGN_IN]: (m) => {
+      if (!isString(m.email) || !m.email) return "email must be a non-empty string";
+      return isString(m.password) && m.password ? null : "password must be a non-empty string";
+    },
     [MSG.SCRAPED_DATA]: (m) => {
       if (!Array.isArray(m.payload)) return "payload must be an array of tasks";
       if (m.payload.some((t) => !isObject(t))) return "every task in payload must be an object";
