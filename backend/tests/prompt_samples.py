@@ -110,7 +110,7 @@ def capture_all(monkeypatch) -> dict[str, dict]:
     run("appeal-analysis-with-pages", "ok", lambda: appeal.analyze_with_pages(
         appeal.AppealWithPagesRequest(**APPEAL, pages=[base64.b64encode(PAGE_PNG).decode()] * 2), settings
     ))
-    letter = json.dumps({"opening": "a", "arguments": ["b"], "request": "c"})
+    letter = "OPENING:\na\nARGUMENT:\nb\nREQUEST:\nc"
     run("appeal-letter", letter, lambda: appeal_letter.write_letter(
         appeal_letter.AppealLetterRequest(**APPEAL, analysis=ANALYSIS), settings
     ))

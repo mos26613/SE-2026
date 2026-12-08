@@ -49,12 +49,24 @@ DRAFT = {
 }
 
 
+def as_text(draft) -> str:
+    """A draft written the way appeal-letter v2 answers: plain text with OPENING:/ARGUMENT:/REQUEST: markers."""
+    parts = ["OPENING:", draft.get("opening", "")]
+    for argument in draft.get("arguments", []):
+        parts += ["ARGUMENT:", argument]
+    parts += ["REQUEST:", draft.get("request", "")]
+    return "\n".join(parts)
+
+
+TEXT = as_text(DRAFT)
+
+
 def post(client, **changes):
     return client.post("/api/appeals/letter", json={**LETTER_BODY, **changes})
 
 
 def test_letter_has_greeting_numbered_arguments_closing_and_blanks(client, fake):
-    fake(json.dumps(DRAFT, ensure_ascii=False))
+    fake(TEXT)
     r = post(client)
     assert r.status_code == 200
     body = r.json()
@@ -77,7 +89,7 @@ def test_letter_has_greeting_numbered_arguments_closing_and_blanks(client, fake)
 
 
 def test_gemini_gets_the_texts_and_analysis_but_no_personal_details(client, fake):
-    gemini = fake(json.dumps(DRAFT))
+    gemini = fake(TEXT)
     post(client)
     call = gemini.calls[0]
     sent = call["contents"]
@@ -88,12 +100,12 @@ def test_gemini_gets_the_texts_and_analysis_but_no_personal_details(client, fake
     # The request has no field for names, IDs or dates, so the only digits sent are the student's own texts.
     assert not re.search(r"\d{9}", sent)
     config = call["config"]
-    assert config.response_mime_type == "application/json"
-    assert config.response_schema is appeal_letter.LetterDraft
+    assert config.response_schema is None  # v2 writes plain text, so it can be streamed (US 5.4.3)
+    assert config.max_output_tokens == appeal_letter.LETTER_MAX_OUTPUT_TOKENS
 
 
 def test_prompt_rules(client, fake):
-    gemini = fake(json.dumps(DRAFT))
+    gemini = fake(TEXT)
     post(client)
     prompt = gemini.calls[0]["config"].system_instruction
     assert "Hebrew" in prompt
@@ -103,7 +115,7 @@ def test_prompt_rules(client, fake):
 
 
 def test_analysis_is_optional(client, fake):
-    gemini = fake(json.dumps(DRAFT))
+    gemini = fake(TEXT)
     r = client.post("/api/appeals/letter", json=VALID)
     assert r.status_code == 200
     assert "Earlier analysis" not in gemini.calls[0]["contents"]
@@ -111,7 +123,7 @@ def test_analysis_is_optional(client, fake):
 
 def test_arguments_are_capped(client, fake):
     many = {**DRAFT, "arguments": [f"טענה {i}" for i in range(10)]}
-    fake(json.dumps(many))
+    fake(as_text(many))
     letter = post(client).json()["letter"]
     assert f"{appeal_letter.MAX_ARGUMENTS}. " in letter
     assert f"{appeal_letter.MAX_ARGUMENTS + 1}. " not in letter
@@ -120,11 +132,12 @@ def test_arguments_are_capped(client, fake):
 @pytest.mark.parametrize(
     "raw",
     [
-        "not json",
-        json.dumps({"opening": "x", "request": "y"}),  # no arguments
-        json.dumps({**DRAFT, "arguments": ["", " "]}),  # only empty arguments
-        json.dumps({**DRAFT, "opening": "  "}),
-        json.dumps({**DRAFT, "request": ""}),
+        "just a letter without the markers",
+        as_text({"opening": "x", "request": "y"}),  # no arguments
+        as_text({**DRAFT, "arguments": ["", " "]}),  # only empty arguments
+        as_text({**DRAFT, "opening": "  "}),
+        as_text({**DRAFT, "request": ""}),
+        TEXT.split("REQUEST:")[0],  # cut off before the request (max_output_tokens)
     ],
 )
 def test_broken_answers_give_503(client, fake, raw):
@@ -142,7 +155,7 @@ def test_gemini_error_gives_503_after_the_retries(client, fake):
 
 
 def test_busy_gemini_is_retried_once(client, fake):
-    gemini = fake(RuntimeError("503 UNAVAILABLE"), json.dumps(DRAFT))
+    gemini = fake(RuntimeError("503 UNAVAILABLE"), TEXT)
     assert post(client).status_code == 200
     assert len(gemini.calls) == 2
 
@@ -177,3 +190,33 @@ def test_login_is_required(fake):
         assert TestClient(main.app).post("/api/appeals/letter", json=LETTER_BODY).status_code == 401
     finally:
         main.app.dependency_overrides.clear()
+
+
+# --- US 5.4.3 (AB#49): the v2 text format, the v1 fallback and streaming ---
+
+
+def test_markers_may_be_bold_or_share_the_line():
+    raw = "**OPENING:** פתיחה\n**ARGUMENT:**\nטענה ראשונה\nARGUMENT: טענה שנייה\nREQUEST:\nבקשה"
+    draft = appeal_letter.parse_sections(raw)
+    assert draft.opening == "פתיחה"
+    assert draft.arguments == ["טענה ראשונה", "טענה שנייה"]
+    assert draft.request == "בקשה"
+
+
+def test_partial_letter_hides_a_marker_still_being_written():
+    req = appeal_letter.AppealLetterRequest(**LETTER_BODY)
+    letter = appeal_letter.partial_letter(req, "OPENING:\nפתיחה\nARGU")
+    assert "פתיחה" in letter and "ARGU" not in letter
+    assert appeal_letter.GREETING in letter and appeal_letter.SIGN_OFF in letter
+
+
+def test_prompt_version_v1_still_uses_json(fake):
+    gemini = fake(json.dumps(DRAFT, ensure_ascii=False))
+    main.app.dependency_overrides[get_settings] = lambda: settings(prompt_versions="appeal-letter:v1")
+    try:
+        r = TestClient(main.app).post("/api/appeals/letter", json=LETTER_BODY)
+    finally:
+        main.app.dependency_overrides.clear()
+    assert r.status_code == 200
+    assert DRAFT["opening"] in r.json()["letter"]
+    assert gemini.calls[0]["config"].response_schema is appeal_letter.LetterDraft
