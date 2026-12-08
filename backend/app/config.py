@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # One Gemini call gives up after gemini_timeout_seconds. A timeout or a busy server is retried
     # (US 5.1.3) up to gemini_max_attempts calls in all, but only while another attempt still fits
     # in gemini_total_seconds, so the student gets an answer or a clear message within that time.
-    gemini_timeout_seconds: float = 25.0
+    gemini_timeout_seconds: float = 20.0  # 20 + backoff + 20 fits in 45: a timed-out call gets one retry
     gemini_max_attempts: int = Field(3, ge=1, le=5)
     gemini_total_seconds: float = 45.0
     # How much the model "thinks" before answering: minimal / low / medium / high.

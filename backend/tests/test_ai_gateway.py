@@ -263,3 +263,20 @@ def test_health_shows_the_ai_error_counts(sleeps):
 
     body = TestClient(main.app).get("/health").json()
     assert body["ai_errors"]["failed_calls"] == {"quota": 1}
+
+
+def test_with_the_default_settings_a_timeout_gets_one_retry(sleeps, monkeypatch):
+    """Review of PR #89: with timeout 25 and total 45 a timed-out call was never retried (25 + 1 + 25 > 45)."""
+    defaults = settings()
+    monkeypatch.setattr(ai_gateway.random, "uniform", lambda a, b: b)  # the longest jitter
+    t = defaults.gemini_timeout_seconds
+    clock = iter([0.0, t, t + 1.25 + t, t + 1.25 + t])  # start, first timeout, second timeout, ...
+    monkeypatch.setattr(ai_gateway.time, "perf_counter", lambda: next(clock))
+    fake = FakeClient([FakeTimeout("timed out"), FakeTimeout("timed out"), "unused"])
+
+    with pytest.raises(FakeTimeout) as raised:
+        ai_gateway.generate(fake, defaults, "x", None, purpose="test", retry_delay=1)
+
+    assert len(fake.models.calls) == 2  # one retry, and no third call that would end after the budget
+    assert sleeps == [1.25]
+    assert raised.value.ai_error_kind == "timeout"
