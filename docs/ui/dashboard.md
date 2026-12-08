@@ -176,6 +176,34 @@ A **Course** dropdown under the deadline filter: "All courses" and each of the s
 - Hidden when all the tasks are from one course.
 - Tests: `frontend/src/test/courseFilter.test.jsx`, `backend/tests/test_courses.py`.
 
+## "Add to calendar" on the task card (US 4.4.2, AB#449)
+
+Tasks AB#450 to AB#453. Uses the single-deadline export of US 3.4.1 (`POST /api/tasks/calendar`).
+
+```
+┌───────────────────────────────────────────────┐
+│ Homework 3                               Open │
+│ Algorithms                                    │
+│ 10 Dec 23:59 · 1 day 13 hours                 │
+│ [Add to calendar]                             │   ← before
+│ (✓ In calendar) [Update in calendar]          │   ← after a successful export
+│ Google Calendar is busy. Please try again…    │   ← after a failure (the button works again)
+└───────────────────────────────────────────────┘
+```
+
+| Rule | How |
+|---|---|
+| When it shows | On every card with a deadline, when a Google account is connected (US 4.4.1). Hidden when Google is not connected, when the task has no deadline, and while the dashboard shows its saved copy before the fresh answer arrives |
+| Where the state comes from | `GET /api/dashboard` returns `calendar: { connected, in_calendar: { moodle_id: added_at } }` with the tasks, so the dashboard still loads with one request (US 4.1.2). `calendar` is `null` if it could not be read: the tasks still load and the button is hidden |
+| While adding | "Adding…", disabled |
+| After it worked | The green "✓ In calendar" badge (the time it was added in its tooltip); the button becomes "Update in calendar", since exporting again updates the event if Moodle moved the deadline |
+| When it fails | The server's message under the button (`role="alert"`), and the button can be clicked again. If Google's access expired (409), a "Connect Google again" link to `/google`. A failure on one card leaves the others alone |
+| Session expired (401) | Signs out, like the rest of the dashboard |
+| In search results | The same button |
+
+Code: `frontend/src/components/CalendarButton.jsx`, `TaskCard.jsx`, `DashboardPage.jsx`, and `_calendar_status` in
+`backend/app/main.py`. Tests: `frontend/src/test/calendarButton.test.jsx`, `backend/tests/test_dashboard_calendar.py`.
+
 ## Decisions
 
 - **The backend is the only data source.** The dashboard sends the Supabase session token to `GET /api/tasks`; it never queries tables directly. The same rules (validation, AI filter, RLS) apply to every client.

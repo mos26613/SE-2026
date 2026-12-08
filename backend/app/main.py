@@ -44,7 +44,7 @@ from .routers import appeals as appeals_router
 from .routers import google as google_router
 from .routers import chat as chat_router
 from .routers import semester as semester_router
-from .summary import DashboardData, TaskSummary, summarize
+from .summary import CalendarStatus, DashboardData, TaskSummary, summarize
 from .transport import HttpsOnlyMiddleware, cors_options
 
 
@@ -552,22 +552,37 @@ def tasks_in_google_calendar(
     return [google_calendar.ExportedTask(moodle_id=m, exported_at=at) for m, at in sorted(exported.items())]
 
 
+def _calendar_status(google_store: GoogleConnectionStore, user_id: str) -> CalendarStatus | None:
+    """Is Google connected, and which tasks are in the calendar (US 4.4.2). None if it cannot be read."""
+    try:
+        if google_store.get(user_id) is None:
+            return CalendarStatus(connected=False)
+        return CalendarStatus(connected=True, in_calendar=google_store.exported(user_id))
+    except Exception:
+        log.exception("Reading the Google Calendar state for the dashboard failed")
+        return None
+
+
 @app.get("/api/dashboard", response_model=DashboardData, tags=["tasks"])
 def dashboard(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
 ):
     """Called by the dashboard when it opens (US 4.1.2): the task list and the widget counts together.
 
-    One request and one database query, instead of GET /api/tasks plus GET /api/tasks/summary, which
-    read the same tasks twice. The two endpoints stay for the other clients.
+    One request and one query for the tasks, instead of GET /api/tasks plus GET /api/tasks/summary, which
+    read the same tasks twice. The two endpoints stay for the other clients. `calendar` (US 4.4.2) says
+    whether Google is connected and which tasks are already in the calendar.
     """
     try:
         tasks = store.list_tasks(user.id, include_filtered=False)
     except Exception:
         log.exception("Reading tasks for the dashboard failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
-    return DashboardData(tasks=tasks, summary=summarize(tasks))
+    # US 4.4.2: the Google Calendar state comes with the tasks, so the dashboard still loads with one
+    # request. If it cannot be read, the tasks still load and the "Add to calendar" button is hidden.
+    return DashboardData(tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id))
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])
