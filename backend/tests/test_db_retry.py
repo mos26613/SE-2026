@@ -295,5 +295,7 @@ def test_get_store_wraps_supabase_with_retries():
     from app.auth import CurrentUser
 
     store = main.get_store(CurrentUser(id="u", access_token="t"), SETTINGS)
-    assert isinstance(store, RetryingStore)
-    assert isinstance(store._store, SupabaseStore)
+    # The notes are encrypted outside the retries (US 3.4.3), so a retry re-sends the same ciphertext.
+    retrying = store._store
+    assert isinstance(retrying, RetryingStore)
+    assert isinstance(retrying._store, SupabaseStore)
