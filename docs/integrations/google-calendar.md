@@ -85,6 +85,23 @@ Moodle" with the time on the card of a task that changed.
 - **Disconnecting** forgets the calendar id and the list. The calendar itself stays in the student's
   Google account, with the events; the student can delete it there.
 
+## Many deadlines at once (US 4.4.3, AB#454)
+
+`/google/export`, linked from `/google` (`pages/BulkExportPage.jsx`, `calendar/bulkExport.js`). The student
+chooses from the upcoming deadlines; with a course filter, "Select all" selects only the ones shown.
+There is no batch endpoint: the page calls the same `POST /api/tasks/calendar`, one deadline after the
+other, because the first export makes the calendar and two at once could make two.
+
+| What happens | What the page does |
+| --- | --- |
+| Stop | finishes and counts the one being sent; the others are "not exported" and can be sent later |
+| 429 | waits as `Retry-After` says (10 seconds without it, at most 60), up to 5 times for one deadline |
+| 409 (Google needs permission again) | ends, with a link to connect |
+| 401 | signs out |
+| any other error | the deadline is "failed", with the reason; the rest go on, and the failed can be tried again |
+
+Leaving the page stops the export. What was already exported stays in the calendar.
+
 ## Setting up
 
 - **Google Cloud:** the project's **Google Calendar API** must be enabled (APIs & Services → Library →
@@ -96,8 +113,7 @@ Moodle" with the time on the card of a task that changed.
   For US 3.3.2 also run `supabase/migrations/20261208160000_task_synced_at.sql` (the column
   `tasks.synced_at`) before deploying: every sync that saves a task writes it.
 - **Rate limit:** `CALENDAR_EXPORT_RATE_LIMIT_PER_MINUTE` (default 60) per student, divided between the
-  API workers like the other limits. The bulk screen (US 4.4.3) should export in small batches or add a
-  batch endpoint rather than call this one many times a second.
+  API workers like the other limits. The bulk screen waits and goes on by itself when it is reached.
 
 ## Tests
 
@@ -106,6 +122,7 @@ id, creating and updating without duplicates, a deleted calendar or event, an ex
 kind of Google error, the API's answers, the single-deadline ICS file, keeping or clearing the calendar
 when reconnecting, the Supabase store, the migration's RLS, and that no token or task content is logged.
 `frontend/src/test/calendarExport.test.js`: the three dashboard functions.
+`frontend/src/test/bulkExport.test.jsx`: the bulk screen (US 4.4.3).
 `backend/tests/test_calendar_sync.py` (US 3.3.2): which events are out of date, updating the same event,
 no call to Google when nothing changed or nothing was exported, no connection, a refused token, Google
 busy, one failed event, a deleted calendar, the 50-event and 15-second limits, a database failure, and

@@ -75,6 +75,7 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
       <header className="dashboard-header">
         <h1>Google Calendar</h1>
         <nav className="header-links">
+          <Link to="/google/export">Export deadlines</Link>
           <Link to="/">Back to my tasks</Link>
         </nav>
       </header>
