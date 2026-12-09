@@ -17,7 +17,7 @@ Then open:     http://localhost:8000/docs
 import logging
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +26,7 @@ from fastapi.responses import StreamingResponse
 
 from . import ai_filter, ai_gateway, export, supabase_http, sync_worker  # noqa: F401 (tests patch main.ai_filter)
 from . import google_calendar
+from . import courses
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
@@ -34,7 +35,7 @@ from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy, describe
 from .google_store import GoogleConnectionStore
 from .logging_config import configure_logging
-from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
+from .models import AIResult, CourseOut, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .openapi_docs import document_security
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .search import MAX_QUERY_CHARS, MAX_RESULTS, search_terms
@@ -201,6 +202,10 @@ def health_db(settings: Settings = Depends(get_settings)):
     return {"status": result.status}
 
 
+def get_calendar_client(settings: Settings = Depends(get_settings)) -> google_calendar.CalendarClient:
+    return google_calendar.HttpCalendarClient(settings)
+
+
 def _sync_message(count: int) -> str:
     """The success message the extension shows after a sync (US 3.1.1)."""
     return f"Synced {count} task" + ("" if count == 1 else "s")
@@ -212,8 +217,14 @@ def sync_tasks(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
     settings: Settings = Depends(get_settings),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+    calendar_client: google_calendar.CalendarClient = Depends(get_calendar_client),
 ):
-    """Called by the Chrome extension with every assignment it found on Moodle."""
+    """Called by the Chrome extension with every assignment it found on Moodle.
+
+    After saving, the Google Calendar events of exported tasks that changed are updated (US 3.3.2);
+    a failure there never fails the sync, see google_calendar.refresh_exported().
+    """
     if len(body.tasks) > settings.max_tasks_per_sync:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
@@ -257,11 +268,21 @@ def sync_tasks(
             to_save.append(row)
         # Otherwise the task is identical to what we have: no database write.
 
+    # When Moodle's details were last saved (US 3.3.2): shown on the dashboard, and an exported task
+    # whose event was written before this is updated in Google Calendar below.
+    synced_at = datetime.now(timezone.utc).isoformat()
+    to_save = [{**row, "synced_at": synced_at} for row in to_save]
+
     try:
         store.upsert(user.id, to_save)
     except Exception as e:
         _log_db_failure("Saving tasks failed", "upsert", user, len(to_save), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
+
+    # The tasks are saved: now bring the student's Google Calendar up to date (never raises).
+    calendar = google_calendar.refresh_exported(
+        user.id, lambda: store.list_tasks(user.id, include_filtered=True), google_store, calendar_client, settings
+    )
 
     response = SyncResponse(
         message=_sync_message(len(body.tasks)),
@@ -271,6 +292,8 @@ def sync_tasks(
         unchanged=len(diff.unchanged),
         filtered_out=sum(1 for r in ai_results.values() if not r.is_relevant),
         ai_applied=bool(ai_results),
+        calendar_updated=calendar.updated,
+        calendar_failed=calendar.failed,
     )
     _log_sync_finished(user, response, len(unique), len(to_save), started)
     return response
@@ -296,6 +319,8 @@ def _log_sync_finished(user: CurrentUser, response: SyncResponse, unique: int, w
         "unchanged": response.unchanged,
         "filtered_out": response.filtered_out,
         "ai_applied": response.ai_applied,
+        "calendar_updated": response.calendar_updated,
+        "calendar_failed": response.calendar_failed,
         "rows_written": written,
         "duration_ms": _elapsed_ms(started),
     }
@@ -457,8 +482,21 @@ def export_tasks(
     )
 
 
-def get_calendar_client(settings: Settings = Depends(get_settings)) -> google_calendar.CalendarClient:
-    return google_calendar.HttpCalendarClient(settings)
+@app.get("/api/courses", response_model=list[CourseOut], tags=["tasks"])
+def list_student_courses(
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """The student's courses, for the course filter on the dashboard (US 4.3.2, AB#28).
+
+    Built from the same tasks the dashboard shows, sorted by name, each with its number of tasks.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for the course list failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read your courses from the database")
+    return courses.list_courses(tasks)
 
 
 @app.post(

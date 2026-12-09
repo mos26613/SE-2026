@@ -67,6 +67,7 @@ def test_sync_then_list_full_flow(client, monkeypatch):
     assert r.json() == {
         "message": "Synced 3 tasks",
         "received": 3, "created": 3, "updated": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True,
+        "calendar_updated": 0, "calendar_failed": 0,
     }
 
     tasks = client.get("/api/tasks").json()
@@ -419,6 +420,8 @@ def test_sync_empty_batch_and_store_failure(client, monkeypatch):
         "unchanged": 0,
         "filtered_out": 0,
         "ai_applied": False,
+        "calendar_updated": 0,
+        "calendar_failed": 0,
     }
 
     def _boom_upsert(user_id, rows):
