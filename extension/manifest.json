@@ -5,6 +5,7 @@
   "description": "Passive, read-only synchronization of Moodle assignments and deadlines into Smart Student Task Hub.",
   "permissions": [
     "storage",
+    "alarms",
     "cookies",
     "scripting",
     "activeTab",
