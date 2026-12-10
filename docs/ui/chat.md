@@ -107,3 +107,30 @@ The same rules hold for the chat and the appeal page.
 | Try again | After a timeout, no connection or a 503, the chat shows "Try again", which sends the same question again. On the appeal page the send button becomes "Try again" and sends the same confirmed text; the same for the letter. A daily-quota 429 has no "Try again", because it would not help |
 | Time budget per Gemini call, not per request | `GEMINI_TOTAL_SECONDS` limits one `ai_gateway.generate()` call with its retries. A chat question that uses functions makes up to 4 calls (3 function-call rounds and the answer), so in the worst case it can take longer than the browser's 60 s. The dashboard then shows "taking too long", but the server finishes the request, and if it succeeds it counts toward the daily AI quota. A budget for the whole request is a possible follow-up (review of PR #89) |
 | Monitoring | Every failed call is one warning in the server log, with its purpose, kind (timeout / busy / quota / auth / other) and number of attempts, never the prompt. `GET /health` shows `ai_errors`: the failed calls since the server started, by kind, and the time of the last one |
+
+## Reminders and events from free text (US 5.3.3, AB#45)
+
+Tasks AB#155 to AB#158. The student types, for example, "Remind me to study for the exam on Thursday"
+or "Add a study group on Sunday from 16:00 to 18:00".
+
+```
+You:        Remind me to study for the exam on Thursday at 6pm
+Assistant:  I prepared a reminder to study for the exam on Thursday at 18:00. Press Confirm to add it.
+            ┌──────────────────────────────────────────────┐
+            │ Reminder: Study for the exam                 │
+            │ Thursday 10 December 2026, 18:00             │
+            │ [Confirm]  Cancel                            │
+            └──────────────────────────────────────────────┘
+```
+
+| Step | Where |
+|---|---|
+| Gemini gets two more functions, `create_reminder(title, when)` and `create_event(title, when, end?, duration_minutes?)` (task 155). Their descriptions say nothing is created until the student confirms | `backend/app/chat_tools.py` |
+| The backend works out the exact date from what the student wrote, in Israel time (task 156): `Thursday`, `tomorrow 6pm`, `10/12 18:30` (day/month), `in 3 days`, `next week`, `Sunday morning`, `יום חמישי בשעה 18:00`, `מחר בערב`, or an ISO date from the model. A day without a time is 09:00, and the card says so. A day in the past, more than ~13 months ahead, or no day at all goes back to Gemini as an error, so it asks the student | `parse_when` in `backend/app/reminders.py` |
+| **Nothing is created in the chat.** The reply carries `proposals`; the chat shows each one with exactly what will be saved and **Confirm** / **Cancel** (task 157, the acceptance criterion). At most 5 per message | `ProposalCard.jsx`, `ChatPanel.jsx` |
+| Confirm sends it to `POST /api/reminders`, which checks everything again (time not passed, title 1–200 characters, an event ends after it starts and lasts at most 24 hours) and saves it. If it is refused, the card shows why and Confirm works again | `backend/app/routers/reminders.py` |
+| The semester calendar shows them with the deadlines, in purple, without making a day "busy"; their details have **Delete** | `CalendarPage.jsx`, `calendar/personal.js` |
+
+Saved in `personal_reminders` (RLS, `supabase/migrations/20261209090000_personal_reminders.sql`).
+Proposals are never sent back to Gemini in the history. Tests: `backend/tests/test_reminders.py`,
+`frontend/src/test/reminders.test.jsx`.

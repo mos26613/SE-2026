@@ -259,7 +259,7 @@ export function aiRequestsLeft(response) {
  * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
  * `onRequestsLeft` (optional) gets the AI requests left today (US 5.1.2), or null when unknown.
  */
-export async function sendChat(accessToken, messages, { onRequestsLeft } = {}) {
+export async function sendChat(accessToken, messages, { onRequestsLeft, onProposals } = {}) {
   const response = await fetchAi(`${API_URL}/api/chat`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
@@ -285,6 +285,8 @@ export async function sendChat(accessToken, messages, { onRequestsLeft } = {}) {
   }
   const body = await response.json()
   onRequestsLeft?.(aiRequestsLeft(response))
+  // US 5.3.3: reminders and events the assistant prepared, waiting for the student to confirm.
+  onProposals?.(Array.isArray(body.proposals) ? body.proposals : [])
   return body.reply
 }
 
@@ -663,3 +665,52 @@ export function saveSemester(accessToken, startDate, endDate) {
 export function clearSemester(accessToken) {
   return semesterRequest(accessToken, 'DELETE')
 }
+
+// --- Reminders and events from free text (US 5.3.3, AB#45) ------------------------------------
+
+async function remindersRequest(accessToken, path, { method = 'GET', body } = {}) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/reminders${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError(0, NO_CONNECTION_MESSAGE, { retryable: true })
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) {
+    let detail = 'Could not save the reminder. Please try again.'
+    try {
+      const data = await response.json()
+      if (typeof data?.detail === 'string') detail = data.detail
+      else if (Array.isArray(data?.detail) && typeof data.detail[0]?.msg === 'string') {
+        detail = data.detail[0].msg.replace(/^Value error, /, '')
+      }
+    } catch {
+      // keep the general message
+    }
+    throw new ApiError(response.status, detail)
+  }
+  return response.status === 204 ? null : response.json()
+}
+
+/** GET /api/reminders: the student's reminders and events, soonest first. */
+export function fetchReminders(accessToken) {
+  return remindersRequest(accessToken, '')
+}
+
+/** POST /api/reminders: save a reminder or event the student confirmed in the chat. */
+export function createReminder(accessToken, { kind, title, starts_at: startsAt, ends_at: endsAt = null }) {
+  return remindersRequest(accessToken, '', { method: 'POST', body: { kind, title, starts_at: startsAt, ends_at: endsAt } })
+}
+
+/** DELETE /api/reminders/{id}. */
+export function deleteReminder(accessToken, id) {
+  return remindersRequest(accessToken, `/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
