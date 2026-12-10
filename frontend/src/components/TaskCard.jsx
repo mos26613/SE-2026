@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
+import CalendarButton from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
@@ -22,8 +23,12 @@ import { containsMatch, highlight, snippet } from '../tasks/highlight'
  * title, the course and the summary. When they are only in the description, which the card does not
  * show otherwise, a short piece of it is shown with the words marked, so it is clear why the task
  * was found.
+ *
+ * `calendar` (optional, US 4.4.2, AB#449): { connected, addedAt, onAdd }. When Google is connected and
+ * the task has a deadline, the card has an "Add to calendar" button (components/CalendarButton.jsx),
+ * and an "In calendar" badge once `addedAt` is set.
  */
-export default function TaskCard({ task, now, onSave, highlight: query = '' }) {
+export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
   const done = task.status === 'done'
   const urgency = urgencyOf(task, now)
   const [editing, setEditing] = useState(false)
@@ -155,6 +160,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '' }) {
       )}
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
+
+      {calendar?.connected && task.due_date && (
+        <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
+      )}
     </article>
   )
 }
