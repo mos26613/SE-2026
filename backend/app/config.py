@@ -127,6 +127,13 @@ class Settings(BaseSettings):
     # Changing it makes the saved connections unreadable: every student must connect again.
     google_token_encryption_key: str = ""
 
+    # Encrypts the student's notes in the database (US 3.4.3, see data_crypto.py and
+    # docs/security/data-at-rest.md). Comma-separated Fernet keys: the first encrypts, all decrypt,
+    # so a new key goes first and the old one stays after it until no note uses it. Make one with:
+    # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # Losing every key makes the saved notes unreadable. Keep it out of the database and of git.
+    data_encryption_keys: str = ""
+
     # Server logs (US 3.2.4, see logging_config.py). text is easy to read in `docker compose logs`;
     # json writes one object per line, for a log service. Either way every line has a UTC timestamp.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -139,6 +146,10 @@ class Settings(BaseSettings):
             return value
         value = value.strip()
         return value.upper() if info.field_name == "log_level" else value.lower()
+
+    @property
+    def data_encryption_key_list(self) -> list[str]:
+        return [k.strip() for k in self.data_encryption_keys.split(",") if k.strip()]
 
     @property
     def dev_mode(self) -> bool:
