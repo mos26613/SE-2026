@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { fetchDashboard, updateTask } from '../api'
+import { exportTaskToGoogle, fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import CourseFilter from '../components/CourseFilter'
@@ -48,8 +48,11 @@ function formatSavedAt(savedAt) {
 // The first state: the tasks this tab saw last time, if any, so they appear at once (US 4.1.2).
 function initialState(token) {
   const cached = readDashboardCache(token)
-  if (!cached) return { status: 'loading', tasks: [], summary: null, savedAt: null, refreshing: false, error: '' }
-  return { status: 'ready', tasks: cached.tasks, summary: cached.summary, savedAt: cached.savedAt, refreshing: true, error: '' }
+  // `calendar` (US 4.4.2) is not cached: until the fresh answer arrives the "Add to calendar" button is hidden.
+  if (!cached) return { status: 'loading', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: '' }
+  return {
+    status: 'ready', tasks: cached.tasks, summary: cached.summary, calendar: null, savedAt: cached.savedAt, refreshing: true, error: '',
+  }
 }
 
 export default function DashboardPage({ token }) {
@@ -85,8 +88,8 @@ export default function DashboardPage({ token }) {
   const load = useCallback(async () => {
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      const { tasks, summary } = await fetchDashboard(token)
-      setState({ status: 'ready', tasks, summary, savedAt: Date.now(), refreshing: false, error: '' })
+      const { tasks, summary, calendar = null } = await fetchDashboard(token)
+      setState({ status: 'ready', tasks, summary, calendar, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -95,7 +98,7 @@ export default function DashboardPage({ token }) {
       setState((s) =>
         s.status === 'ready'
           ? { ...s, refreshing: false, error: err.message } // keep showing the saved tasks
-          : { status: 'error', tasks: [], summary: null, savedAt: null, refreshing: false, error: err.message },
+          : { status: 'error', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: err.message },
       )
     }
   }, [token, signOut])
@@ -128,6 +131,27 @@ export default function DashboardPage({ token }) {
 
   // Whatever is on screen is saved for the next visit, with the time it came from the server
   // (a saved note included).
+  // US 4.4.2: add one deadline to Google Calendar from its card; the card then shows "In calendar".
+  const addToCalendar = useCallback(async (moodleId) => {
+    try {
+      await exportTaskToGoogle(token, moodleId)
+    } catch (err) {
+      if (err.status === 401) {
+        await signOut()
+        return
+      }
+      throw err
+    }
+    const addedAt = new Date().toISOString()
+    setState((s) => (s.calendar
+      ? { ...s, calendar: { ...s.calendar, in_calendar: { ...s.calendar.in_calendar, [moodleId]: addedAt } } }
+      : s))
+  }, [token, signOut])
+  const calendarFor = (task) =>
+    state.calendar?.connected
+      ? { connected: true, addedAt: state.calendar.in_calendar?.[task.moodle_id] ?? null, onAdd: () => addToCalendar(task.moodle_id) }
+      : null
+
   useEffect(() => {
     if (state.status === 'ready' && state.savedAt !== null) {
       writeDashboardCache(token, { tasks: state.tasks, summary: state.summary, savedAt: state.savedAt })
@@ -234,6 +258,7 @@ export default function DashboardPage({ token }) {
             filterText={filterText}
             now={now}
             saveTask={saveTask}
+            calendarFor={calendarFor}
             onClearFilter={clearFilters}
           />
         )}
@@ -262,7 +287,12 @@ export default function DashboardPage({ token }) {
                   <ul className="task-list" aria-label={section.label}>
                     {section.tasks.map((task) => (
                       <li key={task.moodle_id}>
-                        <TaskCard task={task} now={now} onSave={(changes) => saveTask(task.moodle_id, changes)} />
+                        <TaskCard
+                          task={task}
+                          now={now}
+                          onSave={(changes) => saveTask(task.moodle_id, changes)}
+                          calendar={calendarFor(task)}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -282,7 +312,7 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, course, filterText, now, saveTask, onClearFilter }) {
+function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, onClearFilter }) {
   const { status, query, error } = search
   // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
   const filtering = isFiltering(filter, now) || course !== ALL_COURSES
@@ -331,6 +361,7 @@ function SearchResults({ search, filter, course, filterText, now, saveTask, onCl
                   now={now}
                   highlight={query}
                   onSave={(changes) => saveTask(task.moodle_id, changes)}
+                  calendar={calendarFor(task)}
                 />
               </li>
             ))}

@@ -62,6 +62,17 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, the letter, User Story 5.4.2 (
 | The criterion | Agreed with Elkana (8 Dec 2026): under 5 s **at normal load**, measured as the median of 10 runs of `measure_appeal_speed` while Gemini answers no 503. Without load the letter takes 1.5 to 3.3 s. When Gemini is overloaded, most of the wait comes before its first word, which no change on our side can shorten |
 | Measured (task 173) | `python -m scripts.measure_appeal_speed` (in `backend/`, with a real `GEMINI_API_KEY`) times the letter on a sample and prints each run, the median and the slowest against the 5 s target. A CI test checks that our own code adds under 0.2 s with an instant fake Gemini |
 
+## Edit, copy and write again (US 5.4.4, AB#50)
+
+| Rule | How |
+|---|---|
+| Edit (task 175) | The finished letter is a text box. Filling in the blanks ("Fill in") is kept apart from the student's own changes |
+| Copy (task 176) | "Copy letter" copies the text box as it is, edits included, and says "Copied. You can paste it into an email or Moodle." for 4 seconds. With blanks still in the letter it first asks "Not filled in yet: … Copy the letter anyway?" ("Fill them in first" goes to the first blank). Without the Clipboard API (a page that is not secure) it uses the browser's copy command. If the browser blocks both, it says so in red and selects the whole letter, so Ctrl+C works: never a silent failure |
+| Formal or brief (task 177) | A "Letter style" choice before the first letter and next to "Write again". The request sends `tone`: `formal` (the default: the full letter, 1 to 6 arguments) or `brief` (a one-sentence opening and request, the strongest arguments only, at most 3, each in one or two sentences). Prompt `appeal-letter` v3; the backend keeps at most 3 arguments for brief whatever Gemini writes. Anything else is refused with 422. The tone changes only the instructions, never the student's texts sent to Gemini. With `PROMPT_VERSIONS=appeal-letter:v2` (or v1) every letter is formal, brief only caps the arguments |
+| Blanks kept, still never sent | The blanks the student filled in stay on the page (`AppealPage`) and are put into the new letter. The request for the new letter is the same as the first one apart from `tone` |
+| Changes are not lost by mistake | If the student changed the letter, "Write again" first asks "Write a new letter" or "Keep my letter". While the new one is written the old one is kept on the page, hidden; if writing fails it comes back, changes included, with the error. "New appeal" forgets the filled blanks and the style |
+| Tests | `frontend/src/test/appealLetterEdit.test.jsx`; the backend in `tests/test_appeal_letter.py` and `tests/test_appeal_letter_stream.py` (the tone, the 3-argument cap, 422, the older prompt versions, streaming a brief letter) |
+
 ### Sample cases for the tone review (task 170)
 
 Run each through the page (Send for analysis, then Write the appeal letter) and check: formal and polite, every argument quotes the comment and the answer, nothing invented (no grades, rules or dates that are not in the text), `[הוסתר]` not guessed, all four blanks present.
