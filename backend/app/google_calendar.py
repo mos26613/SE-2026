@@ -69,6 +69,35 @@ class ExportResult(BaseModel):
     status: str = Field(..., description="created: a new event; updated: the event was already there")
 
 
+class CalendarUpdate(BaseModel):
+    """An event the sync updated because its task changed on Moodle (US 4.4.4, the panel's notice)."""
+
+    moodle_id: str
+    title: str
+    course_name: str | None = None
+    due_date: datetime | None = None
+    updated_at: datetime
+
+
+def unseen_updates(
+    updates: dict[str, datetime], seen_at: datetime | None, tasks: list[TaskOut]
+) -> list[CalendarUpdate]:
+    """The events updated by the sync since the student last dismissed the notice, newest first.
+
+    An event whose task is gone from the list (it should not happen) is left out.
+    """
+    by_id = {t.moodle_id: t for t in tasks}
+    found = [
+        CalendarUpdate(
+            moodle_id=moodle_id, title=by_id[moodle_id].title, course_name=by_id[moodle_id].course_name,
+            due_date=by_id[moodle_id].due_date, updated_at=at,
+        )
+        for moodle_id, at in updates.items()
+        if moodle_id in by_id and (seen_at is None or _utc(at) > _utc(seen_at))
+    ]
+    return sorted(found, key=lambda u: _utc(u.updated_at), reverse=True)
+
+
 class ExportedTask(BaseModel):
     moodle_id: str
     exported_at: datetime
@@ -147,8 +176,14 @@ def export_task(
     try:
         refresh_token = google_oauth.decrypt_token(connection.refresh_token_encrypted, settings)
     except google_oauth.GoogleOAuthError:
+        _needs_reconnect(store, user_id)
         raise CalendarError(EXPIRED_MESSAGE, 409) from None
-    access = client.access_token(refresh_token)
+    try:
+        access = client.access_token(refresh_token)
+    except CalendarError as e:
+        if e.status_code == 409:  # Google refused the token: the status panel asks to connect again (US 4.4.4)
+            _needs_reconnect(store, user_id)
+        raise
 
     calendar_id = connection.calendar_id
     if calendar_id is None:
@@ -235,11 +270,14 @@ def refresh_exported(
     updated, never duplicated. The sync itself has already succeeded: a failure here is only logged, and
     the event stays out of date until the next sync, which tries again (it is still stale then).
     - Nothing exported, or nothing changed: no call to Google at all.
-    - No connection, or Google refused the token (the student removed the access): nothing is updated;
-      the dashboard asks the student to connect again when they next export.
-    - The app's calendar was deleted: it is not made again here (the student may have meant it); the
-      next export from the dashboard makes it again.
+    - No connection, or Google refused the token (the student removed the access): nothing is updated.
+      A refused token is saved as `reconnect_needed` (US 4.4.4): from then on no sync calls Google, and
+      the status panel asks the student to connect again; connecting again clears it.
+    - The app's calendar was deleted: it is not made again here (the student may have meant it). Its
+      calendar id and the exported list are forgotten (the events are gone with it), so no later sync
+      calls Google for them; the next export from the dashboard makes the calendar again.
     - Google busy: stop, and leave the rest for the next sync.
+    When every event is up to date, `calendar_checked_at` is saved: the panel's "last sync" (US 4.4.4).
     """
     result = RefreshResult()
     try:
@@ -251,18 +289,23 @@ def refresh_exported(
         log.warning("Calendar refresh after sync: could not read the exported tasks (%s)", type(e).__name__)
         return result
     if not stale:
+        _checked(store, user_id)
         return result
 
     try:
         connection = store.get(user_id)
-        if connection is None or connection.calendar_id is None:
-            log.info("Calendar refresh after sync: %d stale events, but no calendar connected", len(stale))
+        if connection is None or connection.calendar_id is None or connection.reconnect_needed:
+            # Moshe's review of #98: don't ask Google again and again until the student acts.
+            log.info("Calendar refresh after sync: %d stale events, but no usable connection", len(stale))
             result.failed = len(stale)
             return result
         refresh_token = google_oauth.decrypt_token(connection.refresh_token_encrypted, settings)
         access = client.access_token(refresh_token)
     except (CalendarError, google_oauth.GoogleOAuthError) as e:
-        log.warning("Calendar refresh after sync: no access to Google (%s)", getattr(e, "status_code", "token"))
+        code = getattr(e, "status_code", 409)
+        log.warning("Calendar refresh after sync: no access to Google (%s)", code)
+        if code == 409:  # the token was refused or can't be read: only connecting again helps
+            _needs_reconnect(store, user_id)
         result.failed = len(stale)
         return result
     except Exception as e:
@@ -279,11 +322,12 @@ def refresh_exported(
         try:
             body = event_body(task)
             _put_or_insert(client, access, connection.calendar_id, body)
-            store.save_exported(user_id, task.moodle_id, body["id"], datetime.now(timezone.utc))
+            store.save_exported(user_id, task.moodle_id, body["id"], datetime.now(timezone.utc), by_sync=True)
             result.updated += 1
         except NotFound:
             log.warning("Calendar refresh after sync: the app's calendar is gone; the next export makes it again")
             result.failed += len(stale) - index
+            _forget_calendar(store, user_id)
             break
         except CalendarError as e:
             result.failed += 1
@@ -297,7 +341,33 @@ def refresh_exported(
             log.warning("Calendar refresh after sync: one event failed (%s)", type(e).__name__)
     if result.updated or result.failed:
         log.info("Calendar refresh after sync: updated=%d failed=%d", result.updated, result.failed)
+    if not result.failed:
+        _checked(store, user_id)
     return result
+
+
+def _checked(store: GoogleConnectionStore, user_id: str) -> None:
+    """The calendar is up to date with Moodle now (US 4.4.4). A failure is only logged."""
+    try:
+        store.set_calendar_checked(user_id, datetime.now(timezone.utc))
+    except Exception as e:
+        log.warning("Saving the calendar's last sync time failed (%s)", type(e).__name__)
+
+
+def _needs_reconnect(store: GoogleConnectionStore, user_id: str) -> None:
+    try:
+        store.mark_reconnect_needed(user_id)
+    except Exception as e:
+        log.warning("Saving that Google needs a new connection failed (%s)", type(e).__name__)
+
+
+def _forget_calendar(store: GoogleConnectionStore, user_id: str) -> None:
+    """The student deleted the app's calendar: forget it and its events, so no sync asks Google for them."""
+    try:
+        store.set_calendar_id(user_id, None)
+        store.clear_exported(user_id)
+    except Exception as e:
+        log.warning("Forgetting the deleted calendar failed (%s)", type(e).__name__)
 
 
 def _utc(value: datetime) -> datetime:

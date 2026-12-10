@@ -209,6 +209,38 @@ export async function fetchTasksInCalendar(accessToken) {
 }
 
 /**
+ * GET /api/tasks/calendar/updates (US 4.4.4, AB#459): the events the sync updated because Moodle
+ * changed, since the student last pressed "Got it". [{ moodle_id, title, course_name, due_date, updated_at }],
+ * newest first; [] when Google is not connected.
+ */
+export async function fetchCalendarUpdates(accessToken) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/calendar/updates`, { headers: { Authorization: `Bearer ${accessToken}` } })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not check which events were updated.')
+  return response.json()
+}
+
+/** POST /api/tasks/calendar/updates/seen (US 4.4.4): the student dismissed the notice. */
+export async function markCalendarUpdatesSeen(accessToken) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/calendar/updates/seen`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not save that. Please try again.')
+}
+
+/**
  * GET /api/tasks/export?format=ics&moodle_id=... (US 3.4.1): one deadline as a calendar file, for a
  * student without Google connected. Returns { blob, filename } like downloadExport().
  */
