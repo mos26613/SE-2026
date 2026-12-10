@@ -288,7 +288,10 @@ def finish(client, state, code=CODE):
 def test_not_connected_at_first(app_state):
     r = app_state["client"].get("/api/google/status")
     assert r.status_code == 200
-    assert r.json() == {"connected": False, "google_email": None, "connected_at": None, "available": True}
+    assert r.json() == {
+        "connected": False, "google_email": None, "connected_at": None, "available": True,
+        "reconnect_needed": False, "has_calendar": False, "calendar_checked_at": None,  # US 4.4.4
+    }
 
 
 def test_connect_then_status_shows_the_account(app_state):
@@ -472,6 +475,9 @@ def test_the_supabase_store_upserts_one_row_per_student():
         "scopes": "email openid",
         "connected_at": when.isoformat(),
         "calendar_id": None,
+        "reconnect_needed": False,  # US 4.4.4: a new connection always starts usable
+        "calendar_checked_at": None,
+        "notices_seen_at": None,
     }
     assert kwargs == {"on_conflict": "user_id"}
 

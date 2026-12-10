@@ -44,11 +44,13 @@ App (routes, session)
 ├── /signup → SignupPage         US 1.1.5: create account, then "Confirm your email"
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
+             ├── "Last update from Moodle"  US 3.3.2: the newest synced_at of the tasks
              ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
              ├── DeadlineFilter    US 4.2.2: All / Today / This week / This month / Custom (From, To)
              ├── SearchResults     US 4.3.1: the matching tasks while the box has text (filtered by the range too)
              └── TaskCard × n      title, course, deadline, status, AI summary,
                                    the student's notes and the "deadline changed" notice (US 3.3.3),
+                                   "Updated on Moodle <time>" on a changed task (US 3.3.2),
                                    the searched words marked (US 4.3.1)
 ```
 
@@ -162,6 +164,45 @@ Moodle owns the title, the description and the deadline: every sync overwrites t
 - **When the notice appears:** the sync sees a new deadline on a task with notes. Tasks without notes only get the "Recently Modified" flag. If the deadline moves again before "Got it", the notice still starts from the deadline the student last saw; if it moves back to that deadline, the notice is withdrawn.
 - **Errors:** while saving, the buttons are disabled ("Saving…"). A failure shows a message on the card (`role="alert"`) and keeps what was typed. A 401 signs out and goes to `/login`, like the rest of the dashboard.
 - Tests: `src/test/taskNotes.test.jsx` (frontend), `backend/tests/test_task_notes.py` (several syncs in a row).
+
+## Course filter (US 4.3.2, AB#28)
+
+A **Course** dropdown under the deadline filter: "All courses" and each of the student's courses with its number of tasks, sorted by name ("No course" last). Choosing a course shows only its tasks; "Show all courses" clears it.
+
+- **Remembered between sessions** (the acceptance criterion): the chosen course is kept in this browser's `localStorage` under a key for each student (`taskhub.courseFilter.<user id>`, the id read from the access token), so it is still chosen after closing the tab, a reload or signing in again, and another student who signs in on the same browser does not get it. If that course has no tasks any more, the dashboard shows all courses instead of an empty list.
+- **Combines** with the deadline filter and with the search: the line above the list says both ("2 of 9 tasks due this week in Algorithms").
+- A course is identified by Moodle's course id when the task has one, else by its name (`frontend/src/tasks/courseFilter.js`, the same rule as `backend/app/courses.py`).
+- The list is built from the tasks the dashboard already has, so the page still loads with one request (US 4.1.2) and the filter works on the saved tasks offline. `GET /api/courses` returns the same list, in the same order (case-insensitive, by character code, like the server's `casefold()` sort), for other clients.
+- Hidden when all the tasks are from one course.
+- Tests: `frontend/src/test/courseFilter.test.jsx`, `backend/tests/test_courses.py`.
+
+## "Add to calendar" on the task card (US 4.4.2, AB#449)
+
+Tasks AB#450 to AB#453. Uses the single-deadline export of US 3.4.1 (`POST /api/tasks/calendar`).
+
+```
+┌───────────────────────────────────────────────┐
+│ Homework 3                               Open │
+│ Algorithms                                    │
+│ 10 Dec 23:59 · 1 day 13 hours                 │
+│ [Add to calendar]                             │   ← before
+│ (✓ In calendar) [Update in calendar]          │   ← after a successful export
+│ Google Calendar is busy. Please try again…    │   ← after a failure (the button works again)
+└───────────────────────────────────────────────┘
+```
+
+| Rule | How |
+|---|---|
+| When it shows | On every card with a deadline, when a Google account is connected (US 4.4.1). Hidden when Google is not connected, when the task has no deadline, and while the dashboard shows its saved copy before the fresh answer arrives |
+| Where the state comes from | `GET /api/dashboard` returns `calendar: { connected, in_calendar: { moodle_id: added_at } }` with the tasks, so the dashboard still loads with one request (US 4.1.2). `calendar` is `null` if it could not be read: the tasks still load and the button is hidden |
+| While adding | "Adding…", disabled |
+| After it worked | The green "✓ In calendar" badge (the time it was added in its tooltip); the button becomes "Update in calendar", since exporting again updates the event if Moodle moved the deadline |
+| When it fails | The server's message under the button (`role="alert"`), and the button can be clicked again. If Google's access expired (409), a "Connect Google again" link to `/google`. A failure on one card leaves the others alone |
+| Session expired (401) | Signs out, like the rest of the dashboard |
+| In search results | The same button |
+
+Code: `frontend/src/components/CalendarButton.jsx`, `TaskCard.jsx`, `DashboardPage.jsx`, and `_calendar_status` in
+`backend/app/main.py`. Tests: `frontend/src/test/calendarButton.test.jsx`, `backend/tests/test_dashboard_calendar.py`.
 
 ## Decisions
 

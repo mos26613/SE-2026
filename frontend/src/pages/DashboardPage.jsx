@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { fetchDashboard, updateTask } from '../api'
+import { exportTaskToGoogle, fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
+import CourseFilter from '../components/CourseFilter'
 import DeadlineFilter from '../components/DeadlineFilter'
 import ExportMenu from '../components/ExportMenu'
 import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
 import { useNow } from '../tasks/countdown'
+import { ALL_COURSES, coursesFromTasks, filterByCourse, readSavedCourse, saveCourse, userIdFromToken } from '../tasks/courseFilter'
+import { formatDeadline } from '../format'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
 import { groupIntoSections } from '../tasks/sections'
+import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
@@ -35,6 +39,8 @@ function formatSavedAt(savedAt) {
  *   deadline filter under the search box (US 4.2.2, AB#24): All / Today / This week / This month /
  *     Custom range, kept in the URL (?due=week). It filters the sections and the search results;
  *     the summary widgets keep counting every task (see tasks/filters.js)
+ *   course filter next to it (US 4.3.2, AB#28): a dropdown of the student's courses, remembered in
+ *     this browser between sessions; it combines with the deadline filter and the search
  *
  * Loading (US 4.1.2, AB#20, docs/performance/dashboard_load.md): one request, GET /api/dashboard,
  * for the list and the counts. The last list this tab saw is shown at once while it loads.
@@ -42,8 +48,11 @@ function formatSavedAt(savedAt) {
 // The first state: the tasks this tab saw last time, if any, so they appear at once (US 4.1.2).
 function initialState(token) {
   const cached = readDashboardCache(token)
-  if (!cached) return { status: 'loading', tasks: [], summary: null, savedAt: null, refreshing: false, error: '' }
-  return { status: 'ready', tasks: cached.tasks, summary: cached.summary, savedAt: cached.savedAt, refreshing: true, error: '' }
+  // `calendar` (US 4.4.2) is not cached: until the fresh answer arrives the "Add to calendar" button is hidden.
+  if (!cached) return { status: 'loading', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: '' }
+  return {
+    status: 'ready', tasks: cached.tasks, summary: cached.summary, calendar: null, savedAt: cached.savedAt, refreshing: true, error: '',
+  }
 }
 
 export default function DashboardPage({ token }) {
@@ -59,6 +68,14 @@ export default function DashboardPage({ token }) {
     [setSearchParams],
   )
 
+  // The course filter (US 4.3.2) is remembered between sessions, for each student (tasks/courseFilter.js).
+  const userId = userIdFromToken(token)
+  const [course, setCourseState] = useState(() => readSavedCourse(userId))
+  const setCourse = useCallback((key) => {
+    setCourseState(key)
+    saveCourse(userId, key)
+  }, [userId])
+
   const signOut = useCallback(async () => {
     clearChatHistory() // the conversation belongs to this login session (US 5.3.1)
     clearDashboardCache() // and so do the saved tasks (US 4.1.2)
@@ -71,8 +88,8 @@ export default function DashboardPage({ token }) {
   const load = useCallback(async () => {
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      const { tasks, summary } = await fetchDashboard(token)
-      setState({ status: 'ready', tasks, summary, savedAt: Date.now(), refreshing: false, error: '' })
+      const { tasks, summary, calendar = null } = await fetchDashboard(token)
+      setState({ status: 'ready', tasks, summary, calendar, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -81,7 +98,7 @@ export default function DashboardPage({ token }) {
       setState((s) =>
         s.status === 'ready'
           ? { ...s, refreshing: false, error: err.message } // keep showing the saved tasks
-          : { status: 'error', tasks: [], summary: null, savedAt: null, refreshing: false, error: err.message },
+          : { status: 'error', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: err.message },
       )
     }
   }, [token, signOut])
@@ -114,6 +131,27 @@ export default function DashboardPage({ token }) {
 
   // Whatever is on screen is saved for the next visit, with the time it came from the server
   // (a saved note included).
+  // US 4.4.2: add one deadline to Google Calendar from its card; the card then shows "In calendar".
+  const addToCalendar = useCallback(async (moodleId) => {
+    try {
+      await exportTaskToGoogle(token, moodleId)
+    } catch (err) {
+      if (err.status === 401) {
+        await signOut()
+        return
+      }
+      throw err
+    }
+    const addedAt = new Date().toISOString()
+    setState((s) => (s.calendar
+      ? { ...s, calendar: { ...s.calendar, in_calendar: { ...s.calendar.in_calendar, [moodleId]: addedAt } } }
+      : s))
+  }, [token, signOut])
+  const calendarFor = (task) =>
+    state.calendar?.connected
+      ? { connected: true, addedAt: state.calendar.in_calendar?.[task.moodle_id] ?? null, onAdd: () => addToCalendar(task.moodle_id) }
+      : null
+
   useEffect(() => {
     if (state.status === 'ready' && state.savedAt !== null) {
       writeDashboardCache(token, { tasks: state.tasks, summary: state.summary, savedAt: state.savedAt })
@@ -131,16 +169,30 @@ export default function DashboardPage({ token }) {
   // task that passes its deadline while the page is open moves to Overdue without a reload.
   // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
   const now = new Date(useNow())
-  const filtering = isFiltering(filter, now)
-  const shown = filterTasks(state.tasks, filter, now)
+  const courses = coursesFromTasks(state.tasks)
+  // A remembered course that has no tasks any more: show all courses rather than an empty list.
+  const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
+  const courseName = courses.find((c) => c.key === activeCourse)?.name ?? ''
+  const filtering = isFiltering(filter, now) || activeCourse !== ALL_COURSES
+  const shown = filterByCourse(filterTasks(state.tasks, filter, now), activeCourse)
   const courseCount = new Set(shown.map((t) => t.course_name ?? '')).size
-  const filterText = describeFilter(filter, now)
+  const filterText = [isFiltering(filter, now) ? describeFilter(filter, now) : '', courseName ? `in ${courseName}` : '']
+    .filter(Boolean)
+    .join(' ')
+  const clearFilters = () => {
+    setFilter(NO_FILTER)
+    setCourse(ALL_COURSES)
+  }
+  // US 3.3.2: the newest change the sync saved from Moodle, so the student sees how fresh the list is.
+  const syncedAt = lastSyncedAt(state.tasks)
 
   return (
     <div className="dashboard">
+      {/* US 4.1.4: keyboard users can jump past the header links straight to the tasks. */}
+      <a className="skip-link" href="#main-content">Skip to tasks</a>
       <header className="dashboard-header">
         <h1>My tasks</h1>
-        <nav className="header-links">
+        <nav className="header-links" aria-label="Dashboard">
           <Link to="/calendar">Calendar</Link>
           <Link to="/google">Google Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
@@ -152,7 +204,13 @@ export default function DashboardPage({ token }) {
 
       {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}
 
-      <main>
+      {state.status === 'ready' && syncedAt && (
+        <p className="hint last-synced">
+          Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+        </p>
+      )}
+
+      <main id="main-content" tabIndex={-1}>
         {state.status === 'loading' && (
           <p className="status" role="status" aria-live="polite">Loading your tasks…</p>
         )}
@@ -188,18 +246,28 @@ export default function DashboardPage({ token }) {
           <>
             <SearchBar onSearch={setQuery} />
             <DeadlineFilter filter={filter} onChange={setFilter} />
+            <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
           </>
         )}
 
         {state.status === 'ready' && state.tasks.length > 0 && searching && (
-          <SearchResults search={search} filter={filter} now={now} saveTask={saveTask} onClearFilter={() => setFilter(NO_FILTER)} />
+          <SearchResults
+            search={search}
+            filter={filter}
+            course={activeCourse}
+            filterText={filterText}
+            now={now}
+            saveTask={saveTask}
+            calendarFor={calendarFor}
+            onClearFilter={clearFilters}
+          />
         )}
 
         {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && shown.length === 0 && (
           <div className="status empty" role="status" aria-live="polite">
             <h2>No tasks {filterText}</h2>
-            <p>None of your {state.tasks.length} tasks has a deadline in this range.</p>
-            <button type="button" onClick={() => setFilter(NO_FILTER)}>Show all tasks</button>
+            <p>None of your {state.tasks.length} tasks matches the filters.</p>
+            <button type="button" onClick={clearFilters}>Show all tasks</button>
           </div>
         )}
 
@@ -219,7 +287,12 @@ export default function DashboardPage({ token }) {
                   <ul className="task-list" aria-label={section.label}>
                     {section.tasks.map((task) => (
                       <li key={task.moodle_id}>
-                        <TaskCard task={task} now={now} onSave={(changes) => saveTask(task.moodle_id, changes)} />
+                        <TaskCard
+                          task={task}
+                          now={now}
+                          onSave={(changes) => saveTask(task.moodle_id, changes)}
+                          calendar={calendarFor(task)}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -239,11 +312,11 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, now, saveTask, onClearFilter }) {
+function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, onClearFilter }) {
   const { status, query, error } = search
-  // The deadline filter applies to the results too (US 4.2.2): the two combine.
-  const filtering = isFiltering(filter, now)
-  const tasks = filterTasks(search.tasks, filter, now)
+  // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
+  const filtering = isFiltering(filter, now) || course !== ALL_COURSES
+  const tasks = filterByCourse(filterTasks(search.tasks, filter, now), course)
   const hiddenByFilter = search.tasks.length - tasks.length
   const firstSearch = status === 'searching' && search.tasks.length === 0
   return (
@@ -266,9 +339,10 @@ function SearchResults({ search, filter, now, saveTask, onClearFilter }) {
       )}
       {status === 'done' && tasks.length === 0 && hiddenByFilter > 0 && (
         <div className="status empty" role="status" aria-live="polite">
-          <h2>No matching tasks {describeFilter(filter, now)}</h2>
+          <h2>No matching tasks {filterText}</h2>
           <p dir="auto">
-            {hiddenByFilter} {hiddenByFilter === 1 ? 'task matches' : 'tasks match'} “{query}” outside this range.
+            {hiddenByFilter} {hiddenByFilter === 1 ? 'task matches' : 'tasks match'} “{query}”{' '}
+            {course === ALL_COURSES ? 'outside this range.' : 'outside these filters.'}
           </p>
           <button type="button" onClick={onClearFilter}>Show all tasks</button>
         </div>
@@ -277,7 +351,7 @@ function SearchResults({ search, filter, now, saveTask, onClearFilter }) {
         <>
           <p className="summary" role="status" aria-live="polite">
             {tasks.length} {tasks.length === 1 ? 'task matches' : 'tasks match'} “<span dir="auto">{query}</span>”
-            {filtering && ` ${describeFilter(filter, now)}`}
+            {filtering && ` ${filterText}`}
           </p>
           <ul className="task-list" aria-label="Matching tasks">
             {tasks.map((task) => (
@@ -287,6 +361,7 @@ function SearchResults({ search, filter, now, saveTask, onClearFilter }) {
                   now={now}
                   highlight={query}
                   onSave={(changes) => saveTask(task.moodle_id, changes)}
+                  calendar={calendarFor(task)}
                 />
               </li>
             ))}

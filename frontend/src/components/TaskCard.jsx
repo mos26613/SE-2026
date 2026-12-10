@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
+import CalendarButton from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
@@ -13,7 +14,7 @@ import { containsMatch, highlight, snippet } from '../tasks/highlight'
  * The student's own notes, and the "deadline changed" notice (US 3.3.3, AB#418). The title, the
  * description and the deadline always come from Moodle; the student writes only the notes. When
  * Moodle moves the deadline of a task with notes, the card says from when to when, until the
- * student presses "Got it".
+ * student presses "Got it". A task that changed on Moodle says when it was updated (US 3.3.2, AB#413).
  *
  * `onSave(changes)` saves { notes } or { acknowledge_deadline_change: true } and throws an error
  * with a message for the student when it fails. Without it the card is read-only.
@@ -22,8 +23,12 @@ import { containsMatch, highlight, snippet } from '../tasks/highlight'
  * title, the course and the summary. When they are only in the description, which the card does not
  * show otherwise, a short piece of it is shown with the words marked, so it is clear why the task
  * was found.
+ *
+ * `calendar` (optional, US 4.4.2, AB#449): { connected, addedAt, onAdd }. When Google is connected and
+ * the task has a deadline, the card has an "Add to calendar" button (components/CalendarButton.jsx),
+ * and an "In calendar" badge once `addedAt` is set.
  */
-export default function TaskCard({ task, now, onSave, highlight: query = '' }) {
+export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
   const done = task.status === 'done'
   const urgency = urgencyOf(task, now)
   const [editing, setEditing] = useState(false)
@@ -105,6 +110,12 @@ export default function TaskCard({ task, now, onSave, highlight: query = '' }) {
         </div>
       )}
 
+      {task.is_modified && task.synced_at && (
+        <p className="task-updated">
+          Updated on Moodle <time dateTime={task.synced_at}>{formatDeadline(task.synced_at)}</time>
+        </p>
+      )}
+
       {task.ai_summary && <p className="task-summary" dir="auto">{highlight(task.ai_summary, query)}</p>}
 
       {descriptionMatch && (
@@ -149,6 +160,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '' }) {
       )}
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
+
+      {calendar?.connected && task.due_date && (
+        <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
+      )}
     </article>
   )
 }

@@ -16,6 +16,7 @@ from the moment of the request, not from calendar days:
                   includes the tasks of due_today.
 """
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -31,11 +32,26 @@ class TaskSummary(BaseModel):
     as_of: datetime = Field(..., description="The moment the counts were computed")
 
 
+class CalendarStatus(BaseModel):
+    """The Google Calendar state of the task cards (US 4.4.2, AB#449)."""
+
+    connected: bool = Field(..., description="Is a Google account connected? The button shows only then")
+    in_calendar: dict[str, datetime] = Field(
+        default_factory=dict,
+        description="moodle_id -> when it was added to Google Calendar (the \"In calendar\" badge)",
+    )
+
+
 class DashboardData(BaseModel):
     """Everything the dashboard shows on load, from one database query (US 4.1.2, AB#20)."""
 
     tasks: list[TaskOut] = Field(..., description="The relevant tasks, soonest deadline first (as GET /api/tasks)")
     summary: TaskSummary = Field(..., description="The widget counts of those tasks (as GET /api/tasks/summary)")
+    calendar: Optional[CalendarStatus] = Field(
+        None,
+        description="For the \"Add to calendar\" button (US 4.4.2): is Google connected, and which tasks are already "
+        "in the calendar. null when it could not be read: the dashboard then hides the button.",
+    )
 
 
 def summarize(tasks: list[TaskOut], now: datetime | None = None) -> TaskSummary:

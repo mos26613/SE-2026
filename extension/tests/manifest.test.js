@@ -28,7 +28,7 @@ test("the required permissions are declared: storage, scripting, activeTab", () 
 
 test("every chrome.* API the code calls has its permission, and no permission is listed twice", () => {
   // The APIs that need a permission, and the permission each one needs.
-  const needs = { cookies: "cookies", storage: "storage", webNavigation: "webNavigation", scripting: "scripting" };
+  const needs = { alarms: "alarms", cookies: "cookies", storage: "storage", webNavigation: "webNavigation", scripting: "scripting" };
   const code = fs
     .readdirSync(EXTENSION_DIR)
     .filter((f) => f.endsWith(".js"))

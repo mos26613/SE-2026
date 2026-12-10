@@ -17,24 +17,27 @@ Then open:     http://localhost:8000/docs
 import logging
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
 
 from . import ai_filter, ai_gateway, export, supabase_http, sync_worker  # noqa: F401 (tests patch main.ai_filter)
 from . import google_calendar
+from . import courses
 from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
+from .data_crypto import NOT_CONFIGURED_MESSAGE as NOTES_NOT_CONFIGURED_MESSAGE
+from .data_crypto import EncryptingStore, EncryptionNotConfigured, NotesCipher
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy, describe
 from .google_store import GoogleConnectionStore
 from .logging_config import configure_logging
-from .models import AIResult, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
+from .models import AIResult, CourseOut, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .openapi_docs import document_security
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .search import MAX_QUERY_CHARS, MAX_RESULTS, search_terms
@@ -43,7 +46,7 @@ from .routers import appeals as appeals_router
 from .routers import google as google_router
 from .routers import chat as chat_router
 from .routers import semester as semester_router
-from .summary import DashboardData, TaskSummary, summarize
+from .summary import CalendarStatus, DashboardData, TaskSummary, summarize
 from .transport import HttpsOnlyMiddleware, cors_options
 
 
@@ -124,10 +127,17 @@ def get_store(
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> TaskStore:
+    # The notes are encrypted before they reach either store (US 3.4.3, data_crypto.py).
+    try:
+        cipher = NotesCipher.from_settings(settings)
+    except EncryptionNotConfigured:  # a broken key: the tasks still load, saving notes is refused
+        log.error("DATA_ENCRYPTION_KEYS is not a valid Fernet key list (US 3.4.3)")
+        cipher = None
     if settings.dev_mode:
-        return _memory_store
+        return EncryptingStore(_memory_store, cipher) if cipher else _memory_store
     # Transient database errors are retried with backoff before the request fails (US 3.2.3).
-    return RetryingStore(SupabaseStore(settings, user.access_token), RetryPolicy.from_settings(settings))
+    inner = RetryingStore(SupabaseStore(settings, user.access_token), RetryPolicy.from_settings(settings))
+    return EncryptingStore(inner, cipher)
 
 
 # Fields that only some pages of Moodle give us. When missing, the saved value is kept.
@@ -201,6 +211,10 @@ def health_db(settings: Settings = Depends(get_settings)):
     return {"status": result.status}
 
 
+def get_calendar_client(settings: Settings = Depends(get_settings)) -> google_calendar.CalendarClient:
+    return google_calendar.HttpCalendarClient(settings)
+
+
 def _sync_message(count: int) -> str:
     """The success message the extension shows after a sync (US 3.1.1)."""
     return f"Synced {count} task" + ("" if count == 1 else "s")
@@ -212,8 +226,14 @@ def sync_tasks(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
     settings: Settings = Depends(get_settings),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+    calendar_client: google_calendar.CalendarClient = Depends(get_calendar_client),
 ):
-    """Called by the Chrome extension with every assignment it found on Moodle."""
+    """Called by the Chrome extension with every assignment it found on Moodle.
+
+    After saving, the Google Calendar events of exported tasks that changed are updated (US 3.3.2);
+    a failure there never fails the sync, see google_calendar.refresh_exported().
+    """
     if len(body.tasks) > settings.max_tasks_per_sync:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
@@ -257,11 +277,21 @@ def sync_tasks(
             to_save.append(row)
         # Otherwise the task is identical to what we have: no database write.
 
+    # When Moodle's details were last saved (US 3.3.2): shown on the dashboard, and an exported task
+    # whose event was written before this is updated in Google Calendar below.
+    synced_at = datetime.now(timezone.utc).isoformat()
+    to_save = [{**row, "synced_at": synced_at} for row in to_save]
+
     try:
         store.upsert(user.id, to_save)
     except Exception as e:
         _log_db_failure("Saving tasks failed", "upsert", user, len(to_save), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
+
+    # The tasks are saved: now bring the student's Google Calendar up to date (never raises).
+    calendar = google_calendar.refresh_exported(
+        user.id, lambda: store.list_tasks(user.id, include_filtered=True), google_store, calendar_client, settings
+    )
 
     response = SyncResponse(
         message=_sync_message(len(body.tasks)),
@@ -271,6 +301,8 @@ def sync_tasks(
         unchanged=len(diff.unchanged),
         filtered_out=sum(1 for r in ai_results.values() if not r.is_relevant),
         ai_applied=bool(ai_results),
+        calendar_updated=calendar.updated,
+        calendar_failed=calendar.failed,
     )
     _log_sync_finished(user, response, len(unique), len(to_save), started)
     return response
@@ -296,6 +328,8 @@ def _log_sync_finished(user: CurrentUser, response: SyncResponse, unique: int, w
         "unchanged": response.unchanged,
         "filtered_out": response.filtered_out,
         "ai_applied": response.ai_applied,
+        "calendar_updated": response.calendar_updated,
+        "calendar_failed": response.calendar_failed,
         "rows_written": written,
         "duration_ms": _elapsed_ms(started),
     }
@@ -405,6 +439,9 @@ def update_task(
     """
     try:
         task = store.update_task(user.id, moodle_id, body.changes())
+    except EncryptionNotConfigured:
+        log.error("Notes not saved: DATA_ENCRYPTION_KEYS is not set (US 3.4.3)")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NOTES_NOT_CONFIGURED_MESSAGE)
     except Exception:
         log.exception("Updating a task failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save the task to the database")
@@ -457,8 +494,21 @@ def export_tasks(
     )
 
 
-def get_calendar_client(settings: Settings = Depends(get_settings)) -> google_calendar.CalendarClient:
-    return google_calendar.HttpCalendarClient(settings)
+@app.get("/api/courses", response_model=list[CourseOut], tags=["tasks"])
+def list_student_courses(
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """The student's courses, for the course filter on the dashboard (US 4.3.2, AB#28).
+
+    Built from the same tasks the dashboard shows, sorted by name, each with its number of tasks.
+    """
+    try:
+        tasks = store.list_tasks(user.id, include_filtered=False)
+    except Exception:
+        log.exception("Reading tasks for the course list failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read your courses from the database")
+    return courses.list_courses(tasks)
 
 
 @app.post(
@@ -514,22 +564,75 @@ def tasks_in_google_calendar(
     return [google_calendar.ExportedTask(moodle_id=m, exported_at=at) for m, at in sorted(exported.items())]
 
 
+@app.get("/api/tasks/calendar/updates", response_model=list[google_calendar.CalendarUpdate], tags=["tasks"])
+def calendar_updates(
+    response: Response,
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+):
+    """The events the sync updated because Moodle changed, since the student last dismissed the notice
+    (US 4.4.4, AB#459: the status panel). Newest first; empty when not connected."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        connection = google_store.get(user.id)
+        if connection is None:
+            return []
+        updates = google_store.sync_updates(user.id)
+        if not updates:
+            return []
+        tasks = store.list_tasks(user.id, include_filtered=True)
+    except Exception:
+        log.exception("Reading the calendar updates failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, google_router.DATABASE_FAILED_MESSAGE)
+    return google_calendar.unseen_updates(updates, connection.notices_seen_at, tasks)
+
+
+@app.post("/api/tasks/calendar/updates/seen", status_code=status.HTTP_204_NO_CONTENT, tags=["tasks"])
+def calendar_updates_seen(
+    user: CurrentUser = Depends(get_current_user),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+):
+    """The student dismissed the notice ("Got it", US 4.4.4): the updates so far are not shown again."""
+    try:
+        google_store.set_notices_seen(user.id, datetime.now(timezone.utc))
+    except Exception:
+        log.exception("Saving that the calendar updates were seen failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, google_router.DATABASE_FAILED_MESSAGE)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _calendar_status(google_store: GoogleConnectionStore, user_id: str) -> CalendarStatus | None:
+    """Is Google connected, and which tasks are in the calendar (US 4.4.2). None if it cannot be read."""
+    try:
+        if google_store.get(user_id) is None:
+            return CalendarStatus(connected=False)
+        return CalendarStatus(connected=True, in_calendar=google_store.exported(user_id))
+    except Exception:
+        log.exception("Reading the Google Calendar state for the dashboard failed")
+        return None
+
+
 @app.get("/api/dashboard", response_model=DashboardData, tags=["tasks"])
 def dashboard(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
 ):
     """Called by the dashboard when it opens (US 4.1.2): the task list and the widget counts together.
 
-    One request and one database query, instead of GET /api/tasks plus GET /api/tasks/summary, which
-    read the same tasks twice. The two endpoints stay for the other clients.
+    One request and one query for the tasks, instead of GET /api/tasks plus GET /api/tasks/summary, which
+    read the same tasks twice. The two endpoints stay for the other clients. `calendar` (US 4.4.2) says
+    whether Google is connected and which tasks are already in the calendar.
     """
     try:
         tasks = store.list_tasks(user.id, include_filtered=False)
     except Exception:
         log.exception("Reading tasks for the dashboard failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
-    return DashboardData(tasks=tasks, summary=summarize(tasks))
+    # US 4.4.2: the Google Calendar state comes with the tasks, so the dashboard still loads with one
+    # request. If it cannot be read, the tasks still load and the "Add to calendar" button is hidden.
+    return DashboardData(tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id))
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])

@@ -70,12 +70,28 @@ class TaskOut(BaseModel):
     status: str = "open"
     is_modified: bool = Field(False, description="The details changed on Moodle after we first saved the task")
     notes: Optional[str] = Field(None, description="The student's own notes. The sync never changes them (US 3.3.3)")
+    # The stored ciphertext of the notes (US 3.4.3, data_crypto.py). Never sent to the dashboard.
+    notes_encrypted: Optional[str] = Field(None, exclude=True)
     previous_due_date: Optional[datetime] = Field(
         None, description="While deadline_change_pending: the deadline before Moodle moved it"
     )
     deadline_change_pending: bool = Field(
         False, description="Moodle moved the deadline of a task with notes, and the student has not acknowledged it yet"
     )
+    synced_at: Optional[datetime] = Field(
+        None, description="When the sync last saved Moodle's details of this task (US 3.3.2). Not changed by notes"
+    )
+
+
+class CourseOut(BaseModel):
+    """One of the student's courses, for the course filter (US 4.3.2)."""
+
+    key: str = Field(
+        ..., description='How the dashboard identifies the course: "id:<moodle_course_id>", "name:<name>" or "none"'
+    )
+    name: str
+    moodle_course_id: Optional[int] = None
+    task_count: int = Field(..., ge=0, description="How many of the student's tasks belong to this course")
 
 
 # The longest note a student can save (the database checks the same limit).
@@ -122,3 +138,9 @@ class SyncResponse(BaseModel):
     unchanged: int = Field(0, description="Saved tasks that came back identical; not rewritten")
     filtered_out: int = Field(..., description="Tasks Gemini marked as not relevant (still saved, hidden by default)")
     ai_applied: bool = Field(..., description="False if Gemini was skipped or failed; tasks were saved anyway")
+    calendar_updated: int = Field(
+        0, description="Google Calendar events updated because their task changed on Moodle (US 3.3.2)"
+    )
+    calendar_failed: int = Field(
+        0, description="Events still out of date after this sync (Google busy or not connected); the next sync retries"
+    )
