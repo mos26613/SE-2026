@@ -1,0 +1,15 @@
+/* The bulk export screen (US 4.4.3). Its own file, loaded with the page. */
+.bulk-export main { display: grid; gap: 1rem; }
+.bulk-tools { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; justify-content: space-between; }
+.bulk-tools select { font: inherit; max-width: 100%; padding: 0.35rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.bulk-list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+.bulk-list li + li { border-top: 1px solid var(--border); }
+.bulk-list label { display: grid; grid-template-columns: auto 1fr auto; gap: 0.1rem 0.75rem; align-items: center; padding: 0.75rem 1rem; cursor: pointer; }
+.bulk-title { justify-self: start; font-weight: 600; overflow-wrap: anywhere; }
+.bulk-details { grid-column: 2; color: var(--muted); font-size: 0.9rem; }
+.bulk-badge { grid-column: 3; grid-row: 1; color: var(--ok); font-size: 0.85rem; white-space: nowrap; }
+.bulk-panel { display: grid; gap: 0.75rem; padding: 1.25rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+.bulk-panel h2, .bulk-panel p, .bulk-panel ul { margin: 0; }
+.bulk-panel progress { width: 100%; accent-color: var(--accent); }
+.bulk-actions { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; }
+.bulk-failed { color: var(--danger); }

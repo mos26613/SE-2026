@@ -1,12 +1,14 @@
 import { API_URL } from './config'
 
 export class ApiError extends Error {
-  constructor(status, message, { retryable = false } = {}) {
+  constructor(status, message, { retryable = false, retryAfter = 0 } = {}) {
     super(message)
     this.status = status
     // true when the same request may well work if the student tries again (US 5.1.3): no
     // connection, a timeout, or the assistant was busy or slow (503).
     this.retryable = retryable
+    // Seconds to wait before trying again, when the server said so (429); 0 when it didn't.
+    this.retryAfter = retryAfter
   }
 }
 
@@ -170,7 +172,10 @@ export async function exportTaskToGoogle(accessToken, moodleId) {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
   }
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
-  if (response.status === 429) throw new ApiError(429, 'Too many at once. Please wait a moment and try again.')
+  if (response.status === 429) {
+    const retryAfter = Number(response.headers?.get?.('Retry-After')) || 0
+    throw new ApiError(429, 'Too many at once. Please wait a moment and try again.', { retryAfter })
+  }
   if (!response.ok) {
     // 409, 422, 502 and 503 carry a message for the student (google_calendar.py).
     let detail = ''

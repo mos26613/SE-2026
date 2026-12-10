@@ -31,6 +31,8 @@ from .auth import CurrentUser, get_current_user
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
+from .data_crypto import NOT_CONFIGURED_MESSAGE as NOTES_NOT_CONFIGURED_MESSAGE
+from .data_crypto import EncryptingStore, EncryptionNotConfigured, NotesCipher
 from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy, describe
 from .google_store import GoogleConnectionStore
@@ -44,7 +46,7 @@ from .routers import appeals as appeals_router
 from .routers import google as google_router
 from .routers import chat as chat_router
 from .routers import semester as semester_router
-from .summary import DashboardData, TaskSummary, summarize
+from .summary import CalendarStatus, DashboardData, TaskSummary, summarize
 from .transport import HttpsOnlyMiddleware, cors_options
 
 
@@ -125,10 +127,17 @@ def get_store(
     user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> TaskStore:
+    # The notes are encrypted before they reach either store (US 3.4.3, data_crypto.py).
+    try:
+        cipher = NotesCipher.from_settings(settings)
+    except EncryptionNotConfigured:  # a broken key: the tasks still load, saving notes is refused
+        log.error("DATA_ENCRYPTION_KEYS is not a valid Fernet key list (US 3.4.3)")
+        cipher = None
     if settings.dev_mode:
-        return _memory_store
+        return EncryptingStore(_memory_store, cipher) if cipher else _memory_store
     # Transient database errors are retried with backoff before the request fails (US 3.2.3).
-    return RetryingStore(SupabaseStore(settings, user.access_token), RetryPolicy.from_settings(settings))
+    inner = RetryingStore(SupabaseStore(settings, user.access_token), RetryPolicy.from_settings(settings))
+    return EncryptingStore(inner, cipher)
 
 
 # Fields that only some pages of Moodle give us. When missing, the saved value is kept.
@@ -430,6 +439,9 @@ def update_task(
     """
     try:
         task = store.update_task(user.id, moodle_id, body.changes())
+    except EncryptionNotConfigured:
+        log.error("Notes not saved: DATA_ENCRYPTION_KEYS is not set (US 3.4.3)")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NOTES_NOT_CONFIGURED_MESSAGE)
     except Exception:
         log.exception("Updating a task failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save the task to the database")
@@ -590,22 +602,37 @@ def calendar_updates_seen(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _calendar_status(google_store: GoogleConnectionStore, user_id: str) -> CalendarStatus | None:
+    """Is Google connected, and which tasks are in the calendar (US 4.4.2). None if it cannot be read."""
+    try:
+        if google_store.get(user_id) is None:
+            return CalendarStatus(connected=False)
+        return CalendarStatus(connected=True, in_calendar=google_store.exported(user_id))
+    except Exception:
+        log.exception("Reading the Google Calendar state for the dashboard failed")
+        return None
+
+
 @app.get("/api/dashboard", response_model=DashboardData, tags=["tasks"])
 def dashboard(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
 ):
     """Called by the dashboard when it opens (US 4.1.2): the task list and the widget counts together.
 
-    One request and one database query, instead of GET /api/tasks plus GET /api/tasks/summary, which
-    read the same tasks twice. The two endpoints stay for the other clients.
+    One request and one query for the tasks, instead of GET /api/tasks plus GET /api/tasks/summary, which
+    read the same tasks twice. The two endpoints stay for the other clients. `calendar` (US 4.4.2) says
+    whether Google is connected and which tasks are already in the calendar.
     """
     try:
         tasks = store.list_tasks(user.id, include_filtered=False)
     except Exception:
         log.exception("Reading tasks for the dashboard failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
-    return DashboardData(tasks=tasks, summary=summarize(tasks))
+    # US 4.4.2: the Google Calendar state comes with the tasks, so the dashboard still loads with one
+    # request. If it cannot be read, the tasks still load and the "Add to calendar" button is hidden.
+    return DashboardData(tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id))
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])

@@ -16,7 +16,7 @@ const past = Date.now() / 1000 - 60;
 test("every listener is registered at the top level when the worker starts", async (t) => {
   const bg = await loadBackground();
   t.after(bg.restore);
-  for (const name of ["installed", "startup", "message", "cookie", "navigation"]) {
+  for (const name of ["installed", "startup", "message", "cookie", "navigation", "alarm"]) {
     assert.equal(typeof bg.listeners[name], "function", `missing listener: ${name}`);
   }
 });
