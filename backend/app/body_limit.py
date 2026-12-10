@@ -5,7 +5,8 @@ would be read in full and only then refused. This middleware refuses it first:
 
 - With a Content-Length header over the limit: 413 at once, nothing is read.
 - Without one (a chunked body): the bytes are counted as they arrive, and the request is answered
-  413 as soon as the limit is passed; the rest is never read into memory.
+  413 as soon as the limit is passed; the rest is never read into memory. This goes through FastAPI's
+  own HTTPException handler (see BodyTooLarge).
 
 The limit is MAX_REQUEST_BYTES (8 MB by default: a sync of 200 tasks with full Hebrew descriptions is
 about 4.4 MB). The one bigger request is the appeal with the exam pages (US 5.4.5): its own limit
@@ -17,6 +18,8 @@ client_max_body_size there would not protect it. That is why the limit is here.
 """
 import json
 
+from starlette.exceptions import HTTPException
+
 from . import appeal
 
 TOO_LARGE_MESSAGE = "The request is too large."
@@ -26,8 +29,17 @@ PAGES_PATH = "/api/appeals/analyze-with-pages"
 PAGES_REQUEST_BYTES = appeal.MAX_TOTAL_PAGE_BASE64_CHARS + 1024 * 1024
 
 
-class BodyTooLarge(Exception):
-    pass
+class BodyTooLarge(HTTPException):
+    """Raised while the body is read, once it passes the limit.
+
+    It is an HTTPException on purpose: FastAPI turns any other error raised while it reads the body
+    into 400 "There was an error parsing the body", but raises an HTTPException on as it is, so the
+    app's own handler answers 413 (and the CORS headers are added on the way out). The middleware
+    also catches it, for an app that does not handle HTTPException.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(status_code=413, detail=TOO_LARGE_MESSAGE)
 
 
 def limit_for(path: str, default: int) -> int:

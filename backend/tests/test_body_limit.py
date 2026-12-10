@@ -44,6 +44,34 @@ def test_a_big_body_is_refused_through_the_real_app_with_cors(monkeypatch):
         get_settings.cache_clear()
 
 
+def test_a_chunked_body_is_refused_through_the_real_app_with_cors(monkeypatch):
+    # No Content-Length: FastAPI is already reading the body when the limit is passed. Any error other
+    # than an HTTPException would become 400 "There was an error parsing the body" there.
+    monkeypatch.setenv("MAX_REQUEST_BYTES", "1000")
+    get_settings.cache_clear()
+    sent = 0
+
+    def chunks():
+        nonlocal sent
+        for _ in range(50):  # 20,000 bytes in all
+            sent += 400
+            yield b"x" * 400
+
+    try:
+        client = TestClient(main.app)
+        r = client.post(
+            "/api/tasks/sync",
+            content=chunks(),
+            headers={"Content-Type": "application/json", "Origin": "http://localhost:5173"},
+        )
+        assert r.status_code == 413
+        assert r.json() == {"detail": body_limit.TOO_LARGE_MESSAGE}
+        assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    finally:
+        monkeypatch.delenv("MAX_REQUEST_BYTES")
+        get_settings.cache_clear()
+
+
 # --- the middleware alone, with a fake app that records what it read -----------------------------
 
 
