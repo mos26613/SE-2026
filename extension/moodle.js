@@ -1,6 +1,6 @@
 // Moodle data extraction helpers (User Story 2.3.1, AB#478).
 //
-// Loaded as a content script before content.js (see manifest.json), and by the tests
+// Loaded as a content script before content.js (see moodle_sites.js), and by the tests
 // in extension/tests/ through Node's require(). No DOM or chrome.* APIs in here, so it
 // can be tested without a browser.
 //

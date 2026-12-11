@@ -22,14 +22,5 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "Smart Student Task Hub"
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "*://moodle.jct.ac.il/*"
-      ],
-      "js": ["redact.js", "messages.js", "moodle.js", "date_parser.js", "dom_scraper.js", "content.js"],
-      "run_at": "document_idle"
-    }
-  ]
+  }
 }
