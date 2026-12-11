@@ -110,6 +110,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  database:
+    name: Database Migrations (Supabase CLI)
+    runs-on: ubuntu-latest
+    # US 1.2.3 (AB#216): the migrations apply on an empty database, a pending one applies with the
+    # CLI without data loss, every file is safe to run twice, and the rollbacks work.
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check the migration file names and that they are safe to run twice
+        run: python3 supabase/scripts/check_migrations.py
+
+      - name: Set up the Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start a local Supabase database
+        run: supabase db start
+
+      - name: Forward, re-run and rollback test
+        run: bash supabase/scripts/test_migrations.sh
+
   docker-build:
     name: Docker Build & Compose Validation
     runs-on: ubuntu-latest
