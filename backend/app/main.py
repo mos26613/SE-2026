@@ -28,6 +28,7 @@ from . import ai_filter, ai_gateway, export, supabase_http, sync_worker  # noqa:
 from . import google_calendar
 from . import courses
 from .auth import CurrentUser, get_current_user
+from .body_limit import BodySizeLimitMiddleware
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
@@ -89,6 +90,10 @@ app.add_middleware(RateLimitMiddleware)
 # HTTPS only in production (US 2.4.4, see transport.py). Inside CORS too, so the extension and the
 # dashboard can read the 403 "HTTPS is required" answer.
 app.add_middleware(HttpsOnlyMiddleware, settings_provider=get_settings)
+
+# A size limit on request bodies, checked before the body is read (US 1.4.3, see body_limit.py): 413 for
+# a body over MAX_REQUEST_BYTES (the appeal with pages has its own). Inside CORS, so the answer is readable.
+app.add_middleware(BodySizeLimitMiddleware, settings_provider=get_settings)
 
 app.add_middleware(
     CORSMiddleware,

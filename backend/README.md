@@ -21,6 +21,7 @@ Related work items: US 3.1.1 (AB#366), US 3.1.2 (AB#371), US 5.1.3 (AB#37), US 5
 | File | What it does |
 |---|---|
 | `app/main.py` | The endpoints |
+| `app/body_limit.py` | Refuses a request body over its size limit (413) before it is read (US 1.4.3, AB#256): `MAX_REQUEST_BYTES`, 8 MB by default; the appeal with pages about 54 MB. See `docs/infrastructure/docker.md` |
 | `app/models.py` | Request/response shapes. Bad data is rejected automatically (422). Dates without a time zone are treated as Israel time |
 | `app/anonymizer.py` | Removes personal data (Israeli ID numbers so far) before anything is sent to Gemini, and puts it back in Gemini's answer. See "Anonymization" below |
 | `app/ai_gateway.py` | The AI Gateway (US 5.1.1, AB#35): the only module that talks to Gemini. Creates the client from `GEMINI_API_KEY`, retries timeouts and busy answers with exponential backoff within a time budget (US 5.1.3, AB#37), logs each call without its content (a failure with its kind and attempts), counts failures for `GET /health` (`ai_errors`) and has the student-facing message for each kind of error (`student_message`). Every AI feature calls Gemini through it; `tests/test_ai_gateway.py` fails if another module calls Gemini directly |
@@ -121,13 +122,13 @@ Dates are ISO 8601. A date without a time zone is treated as Israel time. The da
 cd backend
 python -m venv venv
 venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python -m uvicorn app.main:app --reload
 ```
 
 The backend reads the `.env` file at the repo root (copy it from `.env.example`).
 
-**Tests:** from `backend/`, run `python -m pytest -v`.
+**Tests:** from `backend/`, run `python -m pytest -v`. `requirements-dev.txt` is what the API needs plus the test tools; the Docker image installs only `requirements.txt` (US 1.4.3, see docs/infrastructure/docker.md).
 
 **Techloq users:** if `pip install` or the Gemini/Supabase calls fail with an SSL / certificate error, set up the Techloq certificate as admin, then open a new terminal:
 
