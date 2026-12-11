@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     # Safety limit on how many tasks one sync request may send.
     max_tasks_per_sync: int = 200
 
+    # The largest request body, in bytes, before the API reads it (US 1.4.3, see body_limit.py). A sync of
+    # 200 tasks with full Hebrew descriptions is about 4.4 MB. The appeal with exam pages has its own,
+    # larger limit, from the 40 MB of pages it may carry.
+    max_request_bytes: int = 8 * 1024 * 1024
+
     # Requests per minute from one IP address, to the whole API together (US 1.3.3, see rate_limit.py).
     api_rate_limit_per_minute: int = Field(100, ge=1)
     # Rate limiting of the sync endpoint (US 3.1.4, see rate_limit.py). The extension syncs at most once

@@ -100,7 +100,8 @@ Current:
 │   ├── tests/              # Pytest API tests
 │   ├── Dockerfile
 │   ├── README.md           # How the backend works and how to run it
-│   └── requirements.txt
+│   ├── requirements.txt    # What the API needs to run (the image installs only this)
+│   └── requirements-dev.txt  # Plus the test tools
 ├── frontend/               # Dashboard (placeholder Node server; React comes in Epic 4)
 │   ├── Dockerfile
 │   ├── package.json
