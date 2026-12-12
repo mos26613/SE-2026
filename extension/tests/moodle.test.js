@@ -28,7 +28,7 @@ const EVENTS = [
 function fakeFetch(pages) {
   const calls = [];
   const fn = async (url, options) => {
-    calls.push({ url, body: JSON.parse(options.body), redirect: options.redirect });
+    calls.push({ url, body: JSON.parse(options.body), redirect: options.redirect, signal: options.signal });
     const page = pages.shift();
     if (page instanceof Error) throw page;
     return {
@@ -188,4 +188,58 @@ test("isLoginUrl recognises Moodle's login page only", () => {
   assert.equal(M.isLoginUrl("https://moodle.jct.ac.il/login/logout.php"), false);
   assert.equal(M.isLoginUrl("https://moodle.jct.ac.il/my/"), false);
   assert.equal(M.isLoginUrl("not a url"), false);
+});
+
+// --- Bug AB#596: a request to Moodle never waits forever ---
+
+// A fetch that never answers on its own; it fails when its signal is aborted, like the real one.
+function hangingFetch({ honorSignal = true } = {}) {
+  const fn = (url, init) => {
+    fn.signals.push(init.signal);
+    return new Promise((resolve, reject) => {
+      if (honorSignal) init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
+  };
+  fn.signals = [];
+  return fn;
+}
+
+test("a Moodle request that never answers is stopped after the time limit (AB#596)", async () => {
+  const fetchFn = hangingFetch();
+  const started = Date.now();
+  await assert.rejects(
+    M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn, now: NOW, timeoutMs: 30 }),
+    (error) => error.code === "TIMEOUT" && /did not answer within/.test(error.message) && !M.isSessionError(error),
+  );
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(fetchFn.signals[0].aborted, true); // the request itself was cancelled
+});
+
+test("the time limit holds even for a fetch that ignores its signal, and for a body that never arrives", async () => {
+  await assert.rejects(
+    M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn: hangingFetch({ honorSignal: false }), now: NOW, timeoutMs: 30 }),
+    { code: "TIMEOUT" },
+  );
+  const slowBody = async () => ({ ok: true, status: 200, type: "basic", redirected: false, url: "https://m/lib/ajax/service.php", json: () => new Promise(() => {}) });
+  await assert.rejects(
+    M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn: slowBody, now: NOW, timeoutMs: 30 }),
+    { code: "TIMEOUT" },
+  );
+});
+
+test("each page gets its own time limit of 15 seconds by default, and a quick answer is not affected", async () => {
+  assert.equal(M.REQUEST_TIMEOUT_MS, 15000);
+  const page1 = Array.from({ length: 50 }, (_, i) => ({ ...EVENTS[1], id: i + 1, url: `https://m/mod/assign/view.php?id=${i + 1}` }));
+  const fetchFn = fakeFetch([ok(page1), ok([EVENTS[2]])]);
+  const tasks = await M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn, now: NOW });
+  assert.equal(tasks.length, 51);
+  for (const call of fetchFn.calls) assert.ok(call.signal instanceof AbortSignal && !call.signal.aborted);
+});
+
+test("a network error is still a network error, not a timeout", async () => {
+  const fetchFn = async () => { throw new TypeError("Failed to fetch"); };
+  await assert.rejects(
+    M.fetchEventsFromMoodle({ baseUrl: "https://m", sesskey: "KEY123abc", fetchFn, now: NOW, timeoutMs: 1000 }),
+    (error) => error instanceof TypeError && error.code === undefined,
+  );
 });

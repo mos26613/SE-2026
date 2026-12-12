@@ -183,7 +183,9 @@ test("background: the end of a sync is one write with status, lastSyncTime and t
   t.after(bg.restore);
   await pageLoad(bg.send);
   const last = bg.storage.writes.at(-1);
-  assert.deepEqual(Object.keys(last).sort(), ["lastSyncTime", "syncLock", "syncStatus"]);
+  // statusBeforeSync is cleared with them: the sync ended, so there is nothing to go back to (AB#596).
+  assert.deepEqual(Object.keys(last).sort(), ["lastSyncTime", "statusBeforeSync", "syncLock", "syncStatus"]);
+  assert.equal(last.statusBeforeSync, null);
   assert.equal(last.syncStatus, "CONNECTED");
   assert.equal(last.syncLock, null);
   assert.ok(!Number.isNaN(Date.parse(last.lastSyncTime)));
