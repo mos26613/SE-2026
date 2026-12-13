@@ -30,10 +30,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
 
+      # requirements-dev.txt: what the API needs plus the test tools (US 1.4.3). The image installs
+      # only requirements.txt.
       - name: Install Python dependencies
-        run: python -m pip install --upgrade pip && pip install -r requirements.txt flake8
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt flake8
 
       - name: Lint backend with flake8
         run: flake8
@@ -127,8 +131,17 @@ jobs:
           file: ./backend/Dockerfile
           push: false
           tags: se-2026-backend:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # load: keep the image in the runner's Docker, for the size and startup check below.
+          load: true
+          # Each image keeps its own layer cache (US 1.4.3, task AB#260): without a scope both used the
+          # same one, and the second build replaced the first one's.
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      # Under 250 MB, no test tools or compilers inside, and the time until /health answers
+      # (US 1.4.3, tasks AB#259). The numbers are in this step's log.
+      - name: Check the backend image (size, contents, startup)
+        run: bash .github/scripts/check_backend_image.sh se-2026-backend:ci
 
       - name: Build frontend Docker image
         uses: docker/build-push-action@v6
@@ -139,5 +152,5 @@ jobs:
           tags: se-2026-frontend:ci
           build-args: |
             VITE_API_URL=http://localhost:8000
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

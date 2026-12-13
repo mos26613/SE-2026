@@ -1,0 +1,4 @@
+# Everything to develop and test the backend: what the API needs, plus the test tools (US 1.4.3).
+# The production image (Dockerfile) installs only requirements.txt.
+-r requirements.txt
+pytest==9.2.0

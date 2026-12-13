@@ -10,6 +10,8 @@ const EXTENSION_DIR = path.join(__dirname, "..", "..");
 // background.js and every file it imports.
 const BACKGROUND_FILES = [
   "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js", "auth.js",
+  "moodle_sites.js",
+  "sync_queue.js",
 ];
 const { memoryKeyStore, createSecureStorage } = require("../../secure_storage.js");
 // A token shaped like a Supabase login token (a JWT): api.js refuses to send anything else (US 2.4.4).
@@ -66,6 +68,7 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   const fetches = [];
   const moodleFetches = [];
   const broadcasts = [];
+  const alarms = {}; // the alarms that are set now: name -> minutes (US 2.2.4)
   const badge = { text: "", color: null, title: null };
   const future = Date.now() / 1000 + 3600;
   // An array, so a test can change the cookie jar after loading (cookieList.splice(...)).
@@ -95,6 +98,11 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
       onChanged: { addListener: (fn) => { listeners.cookie = fn; } },
       getAll: async () => cookieList,
     },
+    alarms: {
+      onAlarm: { addListener: (fn) => { listeners.alarm = fn; } },
+      create: async (name, { delayInMinutes }) => { alarms[name] = delayInMinutes; },
+      clear: async (name) => delete alarms[name],
+    },
     // The toolbar badge as it stands now (US 2.4.2): text, color and tooltip.
     action: {
       setBadgeText: ({ text }) => { badge.text = text; },
@@ -102,8 +110,22 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
       setTitle: ({ title }) => { badge.title = title; },
     },
     tabs: {
-      query: async () => [{ id: 7, url: activeUrl }],
-      sendMessage: (id, msg, cb) => setImmediate(() => cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] })),
+      // With a url pattern: the Moodle tabs that are open. Otherwise the active tab.
+      query: async (query) => (query && query.url ? tabs.open || [] : [{ id: 7, url: activeUrl }]),
+      sendMessage: (id, msg, cb) => setImmediate(() => {
+        if (tabs.noReceiver && tabs.noReceiver()) {
+          chrome.runtime.lastError = { message: "Receiving end does not exist." };
+          cb();
+          chrome.runtime.lastError = undefined;
+        } else cb(tabs.forceScrape ? tabs.forceScrape() : { tasks: [] });
+      }),
+    },
+    // Running code in a page (US 2.2.2); see tests/navigation.test.js.
+    scripting: {
+      executeScript: async (injection) => {
+        if (!tabs.executeScript) throw new Error("No tab with this id");
+        return tabs.executeScript(injection);
+      },
     },
   };
   const previous = { chrome: globalThis.chrome, fetch: globalThis.fetch };
@@ -140,7 +162,7 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
     delete globalThis.TaskHubKeyStore;
     fs.rmSync(dir, { recursive: true, force: true });
   };
-  return { send, storage, secrets, fetches, moodleFetches, broadcasts, listeners, chrome, badge, cookieList, restore };
+  return { send, storage, secrets, fetches, moodleFetches, broadcasts, listeners, chrome, alarms, badge, cookieList, restore };
 }
 
 // Waits until pending storage calls and listeners have run.

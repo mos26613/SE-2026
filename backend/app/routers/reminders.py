@@ -9,6 +9,7 @@ created, after the student pressed Confirm. Everything is checked again here (ap
 All three need the student's login; Row Level Security limits each student to their own rows.
 """
 import logging
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
@@ -68,12 +69,12 @@ def create_reminder(
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_reminder(
-    item_id: str,
+    item_id: uuid.UUID,  # an id that is not a UUID is a 422 here, not a database error (502)
     user: CurrentUser = Depends(get_current_user),
     store: ReminderStore = Depends(get_reminder_store),
 ):
     try:
-        found = store.delete(user.id, item_id)
+        found = store.delete(user.id, str(item_id))
     except Exception:
         raise _database_failed("Deleting")
     if not found:

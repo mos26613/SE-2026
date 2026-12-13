@@ -7,6 +7,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const Sites = require("../moodle_sites.js");
 
 const EXTENSION_DIR = path.join(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(EXTENSION_DIR, "manifest.json"), "utf8"));
@@ -27,7 +28,7 @@ test("the required permissions are declared: storage, scripting, activeTab", () 
 
 test("every chrome.* API the code calls has its permission, and no permission is listed twice", () => {
   // The APIs that need a permission, and the permission each one needs.
-  const needs = { cookies: "cookies", storage: "storage", webNavigation: "webNavigation", scripting: "scripting" };
+  const needs = { alarms: "alarms", cookies: "cookies", storage: "storage", webNavigation: "webNavigation", scripting: "scripting" };
   const code = fs
     .readdirSync(EXTENSION_DIR)
     .filter((f) => f.endsWith(".js"))
@@ -65,15 +66,14 @@ test("the background is a module service worker, and its file exists", () => {
 
 test("every file the manifest points to exists", () => {
   assert.ok(exists(manifest.action.default_popup), manifest.action.default_popup);
-  for (const script of manifest.content_scripts) {
-    for (const file of script.js) assert.ok(exists(file), `content script missing: ${file}`);
-  }
+  for (const file of Sites.CONTENT_SCRIPTS) assert.ok(exists(file), `content script missing: ${file}`);
 });
 
-test("content scripts run on Moodle only, and content.js loads last (it uses the helpers)", () => {
-  const [script] = manifest.content_scripts;
-  for (const match of script.matches) assert.match(match, /moodle\.jct\.ac\.il/);
-  assert.equal(script.js.at(-1), "content.js");
+test("content scripts run only from the worker (US 2.2.2), on sites the manifest allows, content.js last", () => {
+  assert.equal(manifest.content_scripts, undefined);
+  assert.deepEqual(Sites.MOODLE_HOSTS, ["moodle.jct.ac.il"]);
+  for (const pattern of Sites.MATCH_PATTERNS) assert.ok(manifest.host_permissions.includes(pattern), pattern);
+  assert.equal(Sites.CONTENT_SCRIPTS.at(-1), "content.js");
 });
 
 test("the popup loads only local scripts (no remote code in MV3), popup.js last", () => {

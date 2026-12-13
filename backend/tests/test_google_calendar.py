@@ -492,7 +492,10 @@ def test_the_supabase_store_keeps_one_row_per_added_deadline():
     store.save_exported(ALICE, "971083", "e" * 64, NOW)
     table, name, args, kwargs = calls[0]
     assert table == "google_calendar_events" and name == "upsert"
-    assert args[0] == {"user_id": ALICE, "moodle_id": "971083", "event_id": "e" * 64, "exported_at": NOW.isoformat()}
+    assert args[0] == {
+        "user_id": ALICE, "moodle_id": "971083", "event_id": "e" * 64, "exported_at": NOW.isoformat(),
+        "sync_updated_at": None,  # US 4.4.4: an export by the student is not a sync update
+    }
     assert kwargs == {"on_conflict": "user_id,moodle_id"}
     calls.clear()
     store.clear_exported(ALICE)

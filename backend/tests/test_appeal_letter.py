@@ -220,3 +220,59 @@ def test_prompt_version_v1_still_uses_json(fake):
     assert r.status_code == 200
     assert DRAFT["opening"] in r.json()["letter"]
     assert gemini.calls[0]["config"].response_schema is appeal_letter.LetterDraft
+
+
+# --- US 5.4.4 (AB#177): writing the letter again in another tone ---
+
+MANY = as_text({**DRAFT, "arguments": [f"טענה מספר {i}" for i in range(1, 8)]})
+
+
+def test_the_tone_is_formal_by_default(client, fake):
+    gemini = fake(TEXT)
+    assert post(client).status_code == 200
+    prompt = gemini.calls[0]["config"].system_instruction
+    assert "write the formal letter" in prompt
+    assert "1 to 6 in all" in prompt
+    assert "{{" not in prompt
+
+
+def test_a_brief_letter_asks_for_a_short_letter_with_at_most_three_arguments(client, fake):
+    gemini = fake(MANY)
+    r = post(client, tone="brief")
+    assert r.status_code == 200
+    prompt = gemini.calls[0]["config"].system_instruction
+    assert "write the brief letter" in prompt and "1 to 3 in all" in prompt
+    letter = r.json()["letter"]
+    assert "3. טענה מספר 3" in letter and "טענה מספר 4" not in letter
+    # Same frame, same blanks: only the length changes.
+    assert r.json()["blanks"] == BLANKS
+    assert appeal_letter.GREETING in letter and appeal_letter.SIGN_OFF in letter
+
+
+def test_the_tone_changes_only_the_instructions_never_the_students_texts(client, fake):
+    gemini = fake(TEXT, TEXT)
+    post(client, tone="formal")
+    post(client, tone="brief")
+    formal, brief = gemini.calls
+    assert formal["contents"] == brief["contents"]
+    assert "brief" not in brief["contents"] and "tone" not in brief["contents"]
+    assert formal["config"].system_instruction != brief["config"].system_instruction
+
+
+@pytest.mark.parametrize("tone", ["casual", "", None, 1, "BRIEF"])
+def test_an_unknown_tone_is_refused_without_calling_gemini(client, fake, tone):
+    gemini = fake(TEXT)
+    assert post(client, tone=tone).status_code == 422
+    assert gemini.calls == []
+
+
+def test_brief_with_an_older_prompt_version_still_gives_a_letter(fake):
+    gemini = fake(MANY)
+    main.app.dependency_overrides[get_settings] = lambda: settings(prompt_versions="appeal-letter:v2")
+    try:
+        r = TestClient(main.app).post("/api/appeals/letter", json={**LETTER_BODY, "tone": "brief"})
+    finally:
+        main.app.dependency_overrides.clear()
+    assert r.status_code == 200
+    assert "Length:" not in gemini.calls[0]["config"].system_instruction  # v2 has no tones
+    assert "טענה מספר 4" not in r.json()["letter"]

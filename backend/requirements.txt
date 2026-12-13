@@ -1,3 +1,5 @@
+# What the API needs to run: the production image installs only these (US 1.4.3).
+# Tests and tools: requirements-dev.txt.
 fastapi==0.163.2
 uvicorn==0.54.0
 pydantic-settings==2.16.3
@@ -8,6 +10,3 @@ supabase==2.34.1
 cryptography==50.0.1  # Fernet: encrypts the Google refresh token (US 4.4.1)
 httpx==0.28.1  # calls Supabase Auth directly (password reset, signing keys)
 tzdata==2026.6  # time zone data; Windows needs it for Asia/Jerusalem
-
-# tests
-pytest==9.2.0

@@ -1,0 +1,7 @@
+/* US 5.4.4 (AB#50): the letter's style, writing it again, and the questions before copying or replacing it. */
+.tone-choice { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; align-items: center; margin: 0; padding: 0; border: 0; }
+.tone-choice legend { float: left; margin-inline-end: 0.75rem; padding: 0; font-weight: 500; }
+.tone-choice .hint { font-size: 0.85rem; }
+.letter-rewrite { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; justify-content: space-between; }
+.letter-confirm { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.letter-confirm p { flex-basis: 100%; margin: 0; }

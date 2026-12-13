@@ -261,6 +261,16 @@ def test_an_item_can_be_deleted_and_each_student_sees_only_their_own(api):
     assert c.get("/api/reminders").json() == []
 
 
+def test_an_id_that_is_not_a_uuid_is_refused_before_the_database(api):
+    class Watched(MemoryReminderStore):
+        def delete(self, user_id, item_id):
+            raise AssertionError("the database must not be asked")
+
+    api["store"] = Watched()
+    r = api["client"].delete("/api/reminders/not-a-uuid")
+    assert r.status_code == 422
+
+
 def test_a_database_failure_is_a_502(api):
     class Broken(MemoryReminderStore):
         def list(self, user_id):

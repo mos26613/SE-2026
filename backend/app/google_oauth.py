@@ -216,6 +216,13 @@ class Connection:
     connected_at: datetime
     # The app's own "Moodle deadlines" calendar in this account, once created (US 3.4.1, google_calendar.py).
     calendar_id: str | None = None
+    # US 4.4.4 (AB#459): Google refused the saved token (the access was removed or expired). The sync
+    # stops calling Google until the student connects again; a new connection starts with False.
+    reconnect_needed: bool = False
+    # When the sync last found the calendar up to date with Moodle (the status panel's "last sync").
+    calendar_checked_at: datetime | None = None
+    # When the student last dismissed the "updated because Moodle changed" notice.
+    notices_seen_at: datetime | None = None
 
 
 def connection_from_tokens(tokens: dict, settings: Settings) -> Connection:

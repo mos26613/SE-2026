@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { disconnectGoogle, fetchGoogleStatus, startGoogleConnect } from '../api'
 import { supabase } from '../supabase'
+import CalendarStatusPanel from '../components/CalendarStatusPanel'
 
 /**
  * Connect or disconnect a Google account (User Story 4.4.1, AB#31). Page: /google, linked from the
@@ -10,6 +11,9 @@ import { supabase } from '../supabase'
  *
  * The app asks only for its own calendar (calendar.app.created): it can add a "Moodle deadlines"
  * calendar and its events (US 4.4.2-4.4.4), and cannot read the student's other calendars.
+ *
+ * When connected, the status panel (US 4.4.4, AB#459) shows the calendar's last sync with Moodle and
+ * the events the sync updated; if Google refused the access, the page asks to connect again.
  */
 export default function GoogleCalendarPage({ token, redirect = (url) => window.location.assign(url) }) {
   const navigate = useNavigate()
@@ -75,6 +79,7 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
       <header className="dashboard-header">
         <h1>Google Calendar</h1>
         <nav className="header-links">
+          <Link to="/google/export">Export deadlines</Link>
           <Link to="/">Back to my tasks</Link>
         </nav>
       </header>
@@ -102,6 +107,18 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
                 <p>
                   Connected as <strong dir="auto">{google.google_email || 'your Google account'}</strong>.
                 </p>
+                {google.reconnect_needed && (
+                  <div className="google-reconnect" role="alert">
+                    <p>
+                      Your Google connection has expired or was removed, so your calendar is not being updated.
+                      Connect again to keep it in sync with Moodle.
+                    </p>
+                    <button type="button" onClick={connect} disabled={busy || !google.available}>
+                      {busy ? 'Opening Google…' : 'Connect again'}
+                    </button>
+                  </div>
+                )}
+                <CalendarStatusPanel token={token} google={google} onError={handleError} />
                 <p className="google-hint">
                   The app can only add and update its own &quot;Moodle deadlines&quot; calendar. It cannot read
                   your other calendars.

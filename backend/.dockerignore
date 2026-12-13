@@ -1,5 +1,18 @@
+# Only what the API needs to run goes into the image (US 1.4.3): no tests, tools or local files.
 venv/
 .venv/
-__pycache__/
+**/__pycache__/
+**/*.pyc
 .pytest_cache/
 .env
+.env.*
+tests/
+scripts/
+loadtests/
+# Local CSV backups of students' tasks (scripts/export_tasks.py): never in an image
+backups/
+*.csv
+requirements-dev.txt
+README.md
+Dockerfile
+.dockerignore

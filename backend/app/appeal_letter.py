@@ -12,6 +12,10 @@ grounds.
 - The student's name, ID, the lecturer's name and the date are fixed blanks (BLANKS). The AI never
   gets these details; the dashboard fills the blanks in the browser.
 
+- US 5.4.4 (AB#177): the student can ask for the letter again in another tone, `formal` (the default)
+  or `brief` (at most BRIEF_ARGUMENTS arguments, each short). The tone goes into the instructions
+  (appeal-letter v3), never into the student's texts.
+
 Nothing is stored on the server.
 """
 import itertools
@@ -19,7 +23,7 @@ import json
 import logging
 import re
 import time
-from typing import Iterator
+from typing import Iterator, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -31,6 +35,10 @@ log = logging.getLogger(__name__)
 
 MAX_ANALYSIS_CHARS = 8000
 MAX_ARGUMENTS = 6
+BRIEF_ARGUMENTS = 3
+
+Tone = Literal["formal", "brief"]
+TONE_ARGUMENTS: dict[str, int] = {"formal": MAX_ARGUMENTS, "brief": BRIEF_ARGUMENTS}
 
 BLANK_LECTURER = "[שם המרצה]"
 BLANK_DATE = "[תאריך]"
@@ -47,18 +55,21 @@ UNAVAILABLE = "The letter could not be written right now. Please try again."
 
 # The instructions live in app/prompts/appeal-letter/ (US 5.1.4); this is the active version.
 LETTER_PROMPT = prompts.load(
-    "appeal-letter", hidden_text=HIDDEN_TEXT, blank_lecturer=BLANK_LECTURER, max_arguments=MAX_ARGUMENTS
+    "appeal-letter", hidden_text=HIDDEN_TEXT, blank_lecturer=BLANK_LECTURER, max_arguments=MAX_ARGUMENTS,
+    tone="formal",
 ).text
 
 
-def letter_prompt(settings: Settings) -> prompts.Prompt:
-    """The letter instructions at the active version, or the one PROMPT_VERSIONS picks."""
+def letter_prompt(settings: Settings, tone: Tone = "formal") -> prompts.Prompt:
+    """The letter instructions at the active version, or the one PROMPT_VERSIONS picks, for `tone`.
+    v1 and v2 have no {{tone}}: with them every letter is formal (the extra values are ignored)."""
     return prompts.load(
         "appeal-letter",
         overrides=settings.prompt_versions,
         hidden_text=HIDDEN_TEXT,
         blank_lecturer=BLANK_LECTURER,
-        max_arguments=MAX_ARGUMENTS,
+        max_arguments=TONE_ARGUMENTS[tone],
+        tone=tone,
     )
 
 
@@ -76,6 +87,7 @@ class AppealLetterRequest(AppealRequest):
         max_length=MAX_ANALYSIS_CHARS,
         description="The analysis from POST /api/appeals/analyze, if the student got one",
     )
+    tone: Tone = Field("formal", description="formal: the full letter; brief: a short one, at most 3 arguments")
 
 
 class AppealLetter(BaseModel):
@@ -94,7 +106,7 @@ def _clean(text: str) -> str:
     return " ".join(str(text).split())
 
 
-def parse_draft(raw: str) -> LetterDraft:
+def parse_draft(raw: str, limit: int = MAX_ARGUMENTS) -> LetterDraft:
     """Gemini's JSON, checked: all three parts present and not empty. Raises AnalysisUnavailable."""
     try:
         draft = LetterDraft.model_validate(json.loads(raw))
@@ -102,7 +114,7 @@ def parse_draft(raw: str) -> LetterDraft:
         # Never the error text: a pydantic error quotes the letter, which quotes the student (US 1.3.4).
         log.warning("Gemini letter was not valid JSON: %s", log_privacy.describe_error(e))
         raise AnalysisUnavailable(UNAVAILABLE) from e
-    arguments = [_clean(a) for a in draft.arguments if _clean(a)][:MAX_ARGUMENTS]
+    arguments = [_clean(a) for a in draft.arguments if _clean(a)][:limit]
     opening, request = _clean(draft.opening), _clean(draft.request)
     if not (opening and arguments and request):
         log.warning(
@@ -150,7 +162,7 @@ _HALF_MARKER = re.compile(r"\n[ \t*#]*[A-Z]{1,8}$")
 LETTER_MAX_OUTPUT_TOKENS = 1500  # a letter is about 300-600 words; a cap stops a runaway answer
 
 
-def _sections(text: str) -> tuple[str, list[str], str]:
+def _sections(text: str, limit: int = MAX_ARGUMENTS) -> tuple[str, list[str], str]:
     """The opening, arguments and request found so far in `text` (cleaned; parts not reached yet are empty)."""
     opening, arguments, request = "", [], ""
     marks = list(_MARKER.finditer(text))
@@ -164,12 +176,12 @@ def _sections(text: str) -> tuple[str, list[str], str]:
                 arguments.append(body)
         else:
             request = request or body
-    return opening, arguments[:MAX_ARGUMENTS], request
+    return opening, arguments[:limit], request
 
 
-def parse_sections(text: str) -> LetterDraft:
-    """The finished v2 answer, checked like parse_draft(): an opening, 1 to 6 arguments and a request."""
-    opening, arguments, request = _sections(text)
+def parse_sections(text: str, limit: int = MAX_ARGUMENTS) -> LetterDraft:
+    """The finished v2/v3 answer, checked like parse_draft(): an opening, 1 to `limit` arguments and a request."""
+    opening, arguments, request = _sections(text, limit)
     if not (opening and arguments and request):
         log.warning(
             "Gemini letter is missing a part (opening=%s, arguments=%d, request=%s)",
@@ -179,22 +191,26 @@ def parse_sections(text: str) -> LetterDraft:
     return LetterDraft(opening=opening, arguments=arguments, request=request)
 
 
+def _limit(req: AppealRequest) -> int:
+    return TONE_ARGUMENTS[getattr(req, "tone", "formal")]
+
+
 def partial_letter(req: AppealRequest, text_so_far: str) -> str:
     """The letter as far as Gemini has written it, in the same frame as the finished one (for streaming)."""
-    opening, arguments, request = _sections(_HALF_MARKER.sub("", text_so_far))
+    opening, arguments, request = _sections(_HALF_MARKER.sub("", text_so_far), _limit(req))
     return build_letter(req, LetterDraft(opening=opening, arguments=arguments, request=request))
 
 
 def write_letter(req: AppealLetterRequest, settings: Settings) -> AppealLetter:
-    prompt = letter_prompt(settings)
+    prompt = letter_prompt(settings, req.tone)
     if prompt.version == "v1":  # PROMPT_VERSIONS=appeal-letter:v1: the JSON version
         raw = _generate(
             prompt, _letter_prompt(req), settings, UNAVAILABLE,
             response_mime_type="application/json", response_schema=LetterDraft,
         )
-        return AppealLetter(letter=build_letter(req, parse_draft(raw)), blanks=BLANKS)
+        return AppealLetter(letter=build_letter(req, parse_draft(raw, _limit(req))), blanks=BLANKS)
     raw = _generate(prompt, _letter_prompt(req), settings, UNAVAILABLE, max_output_tokens=LETTER_MAX_OUTPUT_TOKENS)
-    return AppealLetter(letter=build_letter(req, parse_sections(raw)), blanks=BLANKS)
+    return AppealLetter(letter=build_letter(req, parse_sections(raw, _limit(req))), blanks=BLANKS)
 
 
 class LetterTooSlow(TimeoutError):
@@ -208,7 +224,7 @@ def stream_letter(req: AppealLetterRequest, settings: Settings) -> Iterator[str 
     The fixed frame is yielded first, before Gemini answers, so the student sees the letter start at once.
     The whole letter must arrive within GEMINI_TOTAL_SECONDS, as for a call that is not streamed.
     """
-    prompt = letter_prompt(settings)
+    prompt = letter_prompt(settings, req.tone)
     if prompt.version == "v1":  # the JSON version can't be shown in parts: write it in one go
         yield write_letter(req, settings)
         return
@@ -246,4 +262,4 @@ def stream_letter(req: AppealLetterRequest, settings: Settings) -> Iterator[str 
     except Exception as e:
         log.warning("Gemini letter stream failed: %s", e)
         raise AnalysisUnavailable(ai_gateway.student_message(e, UNAVAILABLE)) from e
-    yield AppealLetter(letter=build_letter(req, parse_sections(text)), blanks=BLANKS)
+    yield AppealLetter(letter=build_letter(req, parse_sections(text, _limit(req))), blanks=BLANKS)

@@ -140,13 +140,17 @@
     }
 
     async function authorizedFetch(path, options = {}) {
+      const started = generation;
       const token = await accessToken();
       try {
         return await api.authorizedFetch(path, { ...options, token });
       } catch (error) {
         if (error.httpStatus !== 401) throw error;
       }
-      return api.authorizedFetch(path, { ...options, token: await refreshOnce(token) });
+      const next = await refreshOnce(token);
+      // Signed out or in again meanwhile, perhaps as someone else: this request is not theirs to send.
+      if (generation !== started) throw new api.ApiError(api.CODES.NO_TOKEN);
+      return api.authorizedFetch(path, { ...options, token: next });
     }
 
     return { signIn, signOut, state, authorizedFetch };

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { analyzeAppeal, analyzeAppealWithPages, fetchTasks, writeAppealLetter } from '../api'
-import AppealLetter from '../components/AppealLetter'
+import AppealLetter, { ToneChoice } from '../components/AppealLetter'
 import ConfirmSend from '../components/ConfirmSend'
 import TextMarker from '../components/TextMarker'
 import { LIMITS, validateAppeal } from '../appeal/validate'
@@ -22,7 +22,10 @@ import { supabase } from '../supabase'
  *              responsibility statement (task 165). "Back to edit" keeps everything typed and marked.
  *   3. result  the possible grounds for an appeal, and on request the formal letter (US 5.4.2,
  *              AB#48), written from the same confirmed text. Its blanks for names, ID and date
- *              are filled in on the page and never sent.
+ *              are filled in on the page and never sent. The letter can be edited, copied, and
+ *              written again as a formal or a brief letter (US 5.4.4, AB#50): the blanks the student
+ *              filled in are kept on the page and put into the new letter, and a letter the student
+ *              changed is replaced only after asking.
  *
  * Exam pages (US 5.4.5, AB#585): on the form the student can also attach the pages of the exam.
  * "Attach exam pages" opens the marking screen of Feature 5.2 inside this page (step 'attach'):
@@ -51,6 +54,8 @@ export default function AppealPage({ token }) {
   const [writing, setWriting] = useState(false)
   const [letterError, setLetterError] = useState('')
   const [draft, setDraft] = useState('') // the letter while it is written (US 5.4.3)
+  const [tone, setTone] = useState('formal') // US 5.4.4: 'formal' or 'brief'
+  const [filled, setFilled] = useState({}) // the blanks the student filled in; never sent
   const [seconds, setSeconds] = useState(0)
   const [pages, setPages] = useState([]) // confirmed, flattened pages: [{ name, blob, url, width, height }]
   const pagesRef = useRef(pages)
@@ -174,6 +179,7 @@ export default function AppealPage({ token }) {
             grader_comments: outgoing.graderComments,
             my_answer: outgoing.myAnswer,
             analysis,
+            tone,
             confirmed: true, // the same text the student confirmed for the analysis
           },
           { onPartial: setDraft },
@@ -202,6 +208,8 @@ export default function AppealPage({ token }) {
     setAnalysis('')
     setLetter(null)
     setLetterError('')
+    setTone('formal')
+    setFilled({})
     removePages()
     setStep('form')
   }
@@ -354,7 +362,8 @@ export default function AppealPage({ token }) {
             course rules.
           </p>
           <div dir="auto" className="sent-text analysis">{analysis}</div>
-          {letterError && <p className="error-text" role="alert">{letterError}</p>}
+          {letterError && !letter && <p className="error-text" role="alert">{letterError}</p>}
+          {!letter && <ToneChoice value={tone} onChange={setTone} disabled={writing} />}
           <div className="marker-footer">
             <button type="button" className="link-button" onClick={() => setStep('review')} disabled={writing}>Back</button>
             <button type="button" onClick={startOver} disabled={writing}>New appeal</button>
@@ -364,13 +373,13 @@ export default function AppealPage({ token }) {
               </button>
             )}
           </div>
-          {writing && (
-            <p className="status" role="status">
-              Writing the letter…<span aria-hidden="true"> {seconds} s</span>
-            </p>
-          )}
+          {writing && !letter && <Writing seconds={seconds} />}
         </section>
       )}
+
+      {/* Writing it again (US 5.4.4): the progress and any error, above the letter. */}
+      {step === 'result' && letter && writing && <Writing seconds={seconds} />}
+      {step === 'result' && letter && letterError && <p className="error-text" role="alert">{letterError}</p>}
 
       {step === 'result' && writing && draft && (
         <section aria-label="Letter being written" className="appeal-letter">
@@ -381,8 +390,31 @@ export default function AppealPage({ token }) {
         </section>
       )}
 
-      {step === 'result' && letter && <AppealLetter key={letter.letter} letter={letter.letter} blanks={letter.blanks} />}
+      {step === 'result' && letter && (
+        // Hidden, not removed, while a new one is written: if that fails, the student's letter is still here.
+        <div hidden={writing && Boolean(draft)}>
+          <AppealLetter
+            key={letter.letter}
+            letter={letter.letter}
+            blanks={letter.blanks}
+            filled={filled}
+            onFill={(values) => setFilled((before) => ({ ...before, ...values }))}
+            tone={tone}
+            onToneChange={setTone}
+            onRewrite={writeLetter}
+            writing={writing}
+          />
+        </div>
+      )}
     </div>
+  )
+}
+
+function Writing({ seconds }) {
+  return (
+    <p className="status" role="status">
+      Writing the letter…<span aria-hidden="true"> {seconds} s</span>
+    </p>
   )
 }
 

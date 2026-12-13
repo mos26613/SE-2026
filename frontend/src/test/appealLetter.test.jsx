@@ -102,6 +102,7 @@ describe('AppealPage letter (US 5.4.2)', () => {
       grader_comments: 'Missing proof.',
       my_answer: 'The proof is in line 4.',
       analysis: ANALYSIS,
+      tone: 'formal',
       confirmed: true,
     })
     expect(screen.queryByRole('button', { name: 'Write the appeal letter' })).not.toBeInTheDocument()
@@ -144,8 +145,9 @@ describe('AppealPage letter (US 5.4.2)', () => {
     const text = await screen.findByLabelText('Letter text')
     await user.type(text, '\nתודה מראש.')
     await user.click(screen.getByRole('button', { name: 'Copy letter' }))
+    await user.click(screen.getByRole('button', { name: 'Copy anyway' })) // the blanks are still there (US 5.4.4)
     expect(writeText).toHaveBeenCalledWith(`${LETTER}\nתודה מראש.`)
-    expect(screen.getByText('Copied.')).toBeInTheDocument()
+    expect(screen.getByText(/^Copied\./)).toBeInTheDocument()
   })
 
   it('shows the server message when the letter fails, and lets me try again', async () => {

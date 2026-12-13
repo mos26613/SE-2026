@@ -275,3 +275,15 @@ def test_partials_are_skipped_when_nobody_reads_them(fake, usage, monkeypatch):
     assert len(got) <= 3
     assert got[-1].startswith("event: done")
     assert usage.rows[0]["succeeded"] is True
+
+
+def test_a_brief_letter_streams_with_the_brief_instructions_and_at_most_three_arguments(client, fake):
+    from tests.test_appeal_letter import MANY
+
+    gemini = fake(chunked(MANY, 9))
+    got = events(client.post(URL, json={**LETTER_BODY, "tone": "brief"}))
+    assert "write the brief letter" in gemini.calls[0]["config"].system_instruction
+    assert got[-1][0] == "done"
+    for _, data in got:
+        assert "טענה מספר 4" not in data["letter"]
+    assert "3. טענה מספר 3" in got[-1][1]["letter"]
