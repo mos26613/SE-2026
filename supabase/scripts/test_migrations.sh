@@ -3,7 +3,7 @@
 # (User Story 1.2.3, AB#216, task AB#219). Run from the repository root after `supabase db start`.
 # CI runs it in the "database" job (.github/workflows/ci.yml). Steps:
 #   1. `supabase db reset`: every migration applied by the CLI on an empty database, in order.
-#   2. Some data: a student, a course and a task with notes.
+#   2. Some data: a student, a course and a task with notes (encrypted, as since US 3.4.3).
 #   3. A pending migration, applied with `supabase migration up` (what `supabase db push` does on the
 #      real project): it is applied, recorded, and the data is still there.
 #   4. Every migration run again by hand, as a first `supabase db push` does on a database built
@@ -30,10 +30,12 @@ psql_run <<'SQL'
 insert into auth.users (id, email) values ('99999999-9999-9999-9999-999999999999', 'migration-test@example.test');
 insert into public.courses (user_id, moodle_course_id, name)
   values ('99999999-9999-9999-9999-999999999999', 500, 'Migration course');
-insert into public.tasks (user_id, moodle_id, moodle_course_id, title, notes)
-  values ('99999999-9999-9999-9999-999999999999', 'm-1', 500, 'Migration task', 'keep me');
+-- Since US 3.4.3 the notes are kept only encrypted: `notes` must stay null (tasks_notes_plain_empty).
+-- Any text stands in for the ciphertext here; the database does not decrypt it.
+insert into public.tasks (user_id, moodle_id, moodle_course_id, title, notes_encrypted)
+  values ('99999999-9999-9999-9999-999999999999', 'm-1', 500, 'Migration task', 'gAAAAA-ci-ciphertext-keep-me');
 SQL
-fingerprint() { value "select count(*) || ':' || string_agg(moodle_id || '/' || title || '/' || coalesce(notes, ''), ',') from public.tasks"; }
+fingerprint() { value "select count(*) || ':' || string_agg(moodle_id || '/' || title || '/' || coalesce(notes_encrypted, ''), ',') from public.tasks"; }
 before=$(fingerprint)
 echo "tasks: $before"
 

@@ -82,7 +82,7 @@ on the real project, write a **new** migration with the contents of its rollback
 On every PR, on a fresh local Supabase database (`supabase/scripts/test_migrations.sh`):
 
 1. `supabase db reset` applies every migration from an empty database, and the CLI records all of them.
-2. A student, a course and a task with notes are added.
+2. A student, a course and a task with (encrypted) notes are added.
 3. A new pending migration is applied with `supabase migration up`, as `db push` would: it is
    applied and recorded, and the data is unchanged.
 4. Every migration runs again by hand, as the first `db push` on the real project would: nothing fails
