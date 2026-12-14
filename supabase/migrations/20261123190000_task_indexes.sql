@@ -1,6 +1,6 @@
 -- User Story 1.2.2 (AB#211): indexes for the task queries.
 --
--- These are created by 001_initial_schema.sql and exist in project dsclfcysdrjchhyynggt.
+-- These are created by 20261101000000_initial_schema.sql and exist in project dsclfcysdrjchhyynggt.
 -- This file documents what each one is for; every statement is idempotent, so running
 -- it again changes nothing. See docs/performance/indexing.md.
 

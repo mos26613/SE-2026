@@ -1,7 +1,7 @@
 # Database schema
 
 The core PostgreSQL schema in Supabase (User Story 1.2.1, AB#206). It is created by
-[`001_initial_schema.sql`](../../supabase/migrations/001_initial_schema.sql). Later migrations
+[`20261101000000_initial_schema.sql`](../../supabase/migrations/20261101000000_initial_schema.sql). Later migrations
 add security rules and indexes; this page covers the three core tables.
 
 ## Entity relationship diagram
@@ -108,6 +108,10 @@ deployed: the sync reads these columns, so every sync fails without them.
 
 **One row per assignment.** The `(user_id, moodle_id)` uniqueness lets the sync update an existing task
 instead of creating a duplicate.
+
+## Migrations
+
+How to add, apply and undo a schema change, and what CI checks: [migrations.md](migrations.md) (US 1.2.3).
 
 ## Check the schema
 
