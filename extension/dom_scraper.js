@@ -1,7 +1,7 @@
 // Fallback: read tasks from the Moodle page itself (User Story 2.3.1, AB#478; US 2.3.2-2.3.4).
 //
 // Used only when Moodle's calendar service (moodle.js) isn't available. Loaded as a content
-// script before content.js (see manifest.json), and by the tests in extension/tests/ with a
+// script before content.js (see moodle_sites.js), and by the tests in extension/tests/ with a
 // saved Moodle page. Every function takes the document and URL as parameters, so it can be
 // tested without a browser.
 //

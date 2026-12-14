@@ -13,7 +13,7 @@
 //   background -> content.js   FORCE_SCRAPE
 //   background -> popup.js     AUTH_STATE_CHANGED
 //
-// Loaded by background.js (import), by the content script (manifest.json, before content.js)
+// Loaded by background.js (import), by the content script (moodle_sites.js, before content.js)
 // and by popup.html (before popup.js). No chrome.* calls here, so tests run it directly.
 (function (root) {
   const MSG = Object.freeze({

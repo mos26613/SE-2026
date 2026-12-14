@@ -19,7 +19,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
@@ -28,6 +28,7 @@ from . import ai_filter, ai_gateway, export, supabase_http, sync_worker  # noqa:
 from . import google_calendar
 from . import courses
 from .auth import CurrentUser, get_current_user
+from .body_limit import BodySizeLimitMiddleware
 from .change_detection import compare_with_stored, deadline_change_fields
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
@@ -89,6 +90,10 @@ app.add_middleware(RateLimitMiddleware)
 # HTTPS only in production (US 2.4.4, see transport.py). Inside CORS too, so the extension and the
 # dashboard can read the 403 "HTTPS is required" answer.
 app.add_middleware(HttpsOnlyMiddleware, settings_provider=get_settings)
+
+# A size limit on request bodies, checked before the body is read (US 1.4.3, see body_limit.py): 413 for
+# a body over MAX_REQUEST_BYTES (the appeal with pages has its own). Inside CORS, so the answer is readable.
+app.add_middleware(BodySizeLimitMiddleware, settings_provider=get_settings)
 
 app.add_middleware(
     CORSMiddleware,
@@ -562,6 +567,44 @@ def tasks_in_google_calendar(
         log.exception("Reading the exported deadlines failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, google_router.DATABASE_FAILED_MESSAGE)
     return [google_calendar.ExportedTask(moodle_id=m, exported_at=at) for m, at in sorted(exported.items())]
+
+
+@app.get("/api/tasks/calendar/updates", response_model=list[google_calendar.CalendarUpdate], tags=["tasks"])
+def calendar_updates(
+    response: Response,
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+):
+    """The events the sync updated because Moodle changed, since the student last dismissed the notice
+    (US 4.4.4, AB#459: the status panel). Newest first; empty when not connected."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        connection = google_store.get(user.id)
+        if connection is None:
+            return []
+        updates = google_store.sync_updates(user.id)
+        if not updates:
+            return []
+        tasks = store.list_tasks(user.id, include_filtered=True)
+    except Exception:
+        log.exception("Reading the calendar updates failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, google_router.DATABASE_FAILED_MESSAGE)
+    return google_calendar.unseen_updates(updates, connection.notices_seen_at, tasks)
+
+
+@app.post("/api/tasks/calendar/updates/seen", status_code=status.HTTP_204_NO_CONTENT, tags=["tasks"])
+def calendar_updates_seen(
+    user: CurrentUser = Depends(get_current_user),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+):
+    """The student dismissed the notice ("Got it", US 4.4.4): the updates so far are not shown again."""
+    try:
+        google_store.set_notices_seen(user.id, datetime.now(timezone.utc))
+    except Exception:
+        log.exception("Saving that the calendar updates were seen failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, google_router.DATABASE_FAILED_MESSAGE)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _calendar_status(google_store: GoogleConnectionStore, user_id: str) -> CalendarStatus | None:

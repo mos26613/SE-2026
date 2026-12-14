@@ -7,6 +7,7 @@ import LoginPage from './pages/LoginPage'
 // Loaded when first opened, so the dashboard's own bundle stays small (US 4.1.2): only the dashboard
 // and the login page, the two a student lands on, are in the first download.
 const AppealPage = lazy(() => import('./pages/AppealPage'))
+const BulkExportPage = lazy(() => import('./pages/BulkExportPage'))
 const CalendarPage = lazy(() => import('./pages/CalendarPage'))
 const GoogleCalendarPage = lazy(() => import('./pages/GoogleCalendarPage'))
 const GoogleCallbackPage = lazy(() => import('./pages/GoogleCallbackPage'))
@@ -59,6 +60,11 @@ export default function App() {
       <Route
         path="/google"
         element={session ? <Later><GoogleCalendarPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
+      />
+      {/* Many deadlines at once (US 4.4.3, AB#454) */}
+      <Route
+        path="/google/export"
+        element={session ? <Later><BulkExportPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
       />
       {/* Open without a session too: the page itself asks the student to sign in (Google's code is single-use). */}
       <Route

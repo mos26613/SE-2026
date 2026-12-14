@@ -47,6 +47,16 @@ class GoogleStatus(BaseModel):
     google_email: str | None = None
     connected_at: datetime | None = None
     available: bool = Field(True, description="False when the server has no Google OAuth settings")
+    # The status panel (US 4.4.4, AB#459):
+    reconnect_needed: bool = Field(
+        False, description="Google refused the saved access (removed or expired): the student must connect again"
+    )
+    has_calendar: bool = Field(
+        False, description='The app\'s "Moodle deadlines" calendar exists; false until the first export'
+    )
+    calendar_checked_at: datetime | None = Field(
+        None, description="When a sync last found the calendar up to date with Moodle"
+    )
 
 
 class AuthorizationUrl(BaseModel):
@@ -75,8 +85,18 @@ def _status(store: GoogleConnectionStore, user_id: str, settings: Settings) -> G
     available = google_oauth.is_configured(settings)
     if connection is None:
         return GoogleStatus(connected=False, available=available)
+    return _connected(connection, available)
+
+
+def _connected(connection: Connection, available: bool) -> GoogleStatus:
     return GoogleStatus(
-        connected=True, google_email=connection.google_email, connected_at=connection.connected_at, available=available
+        connected=True,
+        google_email=connection.google_email,
+        connected_at=connection.connected_at,
+        available=available,
+        reconnect_needed=connection.reconnect_needed,
+        has_calendar=connection.calendar_id is not None,
+        calendar_checked_at=connection.calendar_checked_at,
     )
 
 
@@ -128,7 +148,14 @@ def callback(
         previous = store.get(user.id)
         if _same_account(previous, connection):
             # The same account again: keep its "Moodle deadlines" calendar (US 3.4.1), so no second one is made.
-            connection = replace(connection, calendar_id=previous.calendar_id)
+            # Its last sync time and the notices already seen are kept too (US 4.4.4); reconnect_needed is
+            # not: the new token works.
+            connection = replace(
+                connection,
+                calendar_id=previous.calendar_id,
+                calendar_checked_at=previous.calendar_checked_at,
+                notices_seen_at=previous.notices_seen_at,
+            )
         store.save(user.id, connection)
     except Exception:
         log.exception("Saving the Google connection failed")
@@ -152,9 +179,7 @@ def callback(
         # Connecting the same account again must not revoke anything, for the same reason as above.
         _revoke_saved(previous.refresh_token_encrypted, google, settings)
     log.info("Google account connected")
-    return GoogleStatus(
-        connected=True, google_email=connection.google_email, connected_at=connection.connected_at, available=True
-    )
+    return _connected(connection, True)
 
 
 @router.post("/disconnect", response_model=GoogleStatus)

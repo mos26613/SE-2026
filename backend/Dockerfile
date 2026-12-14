@@ -1,21 +1,31 @@
-# Backend image, built in two stages (User Story 1.4.1).
+# syntax=docker/dockerfile:1
+# Backend image, built in two stages (User Story 1.4.1; made smaller in US 1.4.3, AB#256).
+# Sizes and startup time: docs/infrastructure/docker.md. CI fails if the image reaches 250 MB.
 
-# 1. Install the Python packages into their own folder, so pip and its cache stay out of
-#    the image that runs.
+# 1. Download the packages of requirements.txt as ready-made wheels. --only-binary: never compile a
+#    package here, so no compiler is needed in any stage (a package without a wheel fails the build
+#    instead of quietly pulling in build-essential). pip's download cache is a BuildKit cache, kept
+#    between builds and never part of an image.
 FROM python:3.12-slim AS builder
 WORKDIR /build
 COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip wheel --only-binary=:all: --wheel-dir /wheels -r requirements.txt
 
-# 2. The image that runs: Python, the installed packages and the code.
+# 2. The image that runs: Python, the packages installed from those wheels (offline), and the code.
+#    The wheels are mounted for the install only, so they don't stay in the image. Test tools are in
+#    requirements-dev.txt and never installed here; tests and scripts are left out by .dockerignore.
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
 
-COPY --from=builder /install /usr/local
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+    pip install --no-cache-dir --no-index --find-links /wheels /wheels/*.whl
+
 COPY . .
 
 # Run as a non-root user

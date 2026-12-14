@@ -14,5 +14,6 @@
 | [prompts.md](prompts.md) | The AI system prompts: versions, how to change one, the regression tests (US 5.1.4) |
 | [performance/indexing.md](performance/indexing.md) | Database indexes and query-plan benchmark |
 | [performance/dashboard_load.md](performance/dashboard_load.md) | Dashboard load time under 3 s: measurements before and after, the size budget (US 4.1.2) |
+| [infrastructure/docker.md](infrastructure/docker.md) | The production images: what stays out of the backend image, the 250 MB and startup checks in CI, the request size limit (US 1.4.3) |
 
 Keep these documents up to date as the project evolves. A change that affects requirements or architecture should update the relevant document in the same pull request.
