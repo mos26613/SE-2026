@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { askQuickQuestion, sendChat } from '../api'
+import { askQuickQuestion, createReminder, sendChat } from '../api'
+import ProposalCard from './ProposalCard'
 
 // The Markdown and math libraries are big: load them only when the first reply is shown.
 const AssistantText = lazy(() => import('./AssistantText'))
@@ -36,7 +37,7 @@ export const QUICK_QUESTIONS = [
 // The last MAX_SENT messages, starting with one of the student's: Gemini expects a conversation
 // to open with a user turn, and a cut in the middle could leave an assistant message first.
 export function recentMessages(conversation, max = MAX_SENT) {
-  const recent = conversation.slice(-max)
+  const recent = conversation.slice(-max).map(({ role, content }) => ({ role, content })) // not the proposals
   const firstQuestion = recent.findIndex((m) => m.role === 'user')
   return firstQuestion > 0 ? recent.slice(firstQuestion) : recent
 }
@@ -102,8 +103,15 @@ export default function ChatPanel({ token, onUnauthorized }) {
     setRetryable(false)
     setSending(true)
     try {
-      const reply = await sendChat(token, recentMessages(conversation), { onRequestsLeft: setRequestsLeft })
-      setMessages([...conversation, { role: 'assistant', content: reply }])
+      let proposals = []
+      const reply = await sendChat(token, recentMessages(conversation), {
+        onRequestsLeft: setRequestsLeft,
+        onProposals: (list) => { proposals = list },
+      })
+      // US 5.3.3: a reminder or an event the assistant prepared is shown under its reply, to confirm.
+      const answer = { role: 'assistant', content: reply }
+      if (proposals.length) answer.proposals = proposals.map((p) => ({ ...p, state: 'pending' }))
+      setMessages([...conversation, answer])
     } catch (err) {
       if (err.status === 401 && onUnauthorized) {
         onUnauthorized()
@@ -139,6 +147,29 @@ export default function ChatPanel({ token, onUnauthorized }) {
       setError(err.message)
     } finally {
       setSending(false)
+    }
+  }
+
+  // US 5.3.3: update one proposal (by message index and proposal id) in the conversation.
+  function setProposal(messageIndex, id, changes) {
+    setMessages((current) => current.map((m, i) => (i !== messageIndex ? m : {
+      ...m,
+      proposals: m.proposals.map((p) => (p.id === id ? { ...p, ...changes } : p)),
+    })))
+  }
+
+  async function confirmProposal(messageIndex, proposal) {
+    setProposal(messageIndex, proposal.id, { state: 'saving' })
+    try {
+      await createReminder(token, proposal)
+      setProposal(messageIndex, proposal.id, { state: 'added' })
+    } catch (err) {
+      setProposal(messageIndex, proposal.id, { state: 'pending' })
+      if (err.status === 401 && onUnauthorized) {
+        onUnauthorized()
+        return
+      }
+      throw err
     }
   }
 
@@ -194,6 +225,14 @@ export default function ChatPanel({ token, onUnauthorized }) {
             ) : (
               m.content
             )}
+            {m.proposals?.map((p) => (
+              <ProposalCard
+                key={p.id}
+                proposal={p}
+                onConfirm={() => confirmProposal(i, p)}
+                onCancel={() => setProposal(i, p.id, { state: 'cancelled' })}
+              />
+            ))}
           </li>
         ))}
         {sending && (

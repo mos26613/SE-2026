@@ -73,6 +73,7 @@ erDiagram
 | `courses` | A Moodle course of one student. | `(user_id, moodle_course_id)` |
 | `tasks` | An assignment collected from Moodle. | `(user_id, moodle_id)` |
 | `ai_usage` | One row per AI request: token counts for tracking and the daily AI quota (US 5.1.2). No texts. A student can insert and read only their own rows, never change or delete them. | `id` |
+| `personal_reminders` | Reminders and events the student created from free text in the assistant, after confirming them (US 5.3.3). Checks: kind, title 1–200 characters, an event ends after it starts and lasts at most 24 hours. RLS. Added by `20261209090000_personal_reminders.sql`. | `id` |
 | `semester_settings` | The student's semester first and last day (US 4.3.4); the calendar shows only these days. Checks: end on or after start, at most 366 days. Row Level Security: a student reaches only their own row. Added by `20261208200000_semester_settings.sql`. | `user_id` |
 
 ## Delete behavior

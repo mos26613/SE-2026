@@ -79,7 +79,7 @@ def test_reply_comes_back(client, fake):
     gemini = fake("Start with the Calculus homework.")
     r = ask(client, ("user", "What should I do first?"))
     assert r.status_code == 200
-    assert r.json() == {"reply": "Start with the Calculus homework."}
+    assert r.json() == {"reply": "Start with the Calculus homework.", "proposals": []}
     assert len(gemini.calls) == 1
 
 
@@ -206,11 +206,13 @@ def function_results(gemini_call):
     return [(p.function_response.name, p.function_response.response) for p in last.parts if p.function_response]
 
 
-def test_gemini_is_given_the_two_functions_and_runs_them_itself(client, fake, store):
+def test_gemini_is_given_the_functions_and_runs_them_itself(client, fake, store):
     gemini = fake("No question about tasks.")
     ask(client, ("user", "Hi"))
     config = gemini.calls[0]["config"]
-    assert [f.name for f in config.tools[0].function_declarations] == ["get_tasks", "get_deadlines"]
+    assert [f.name for f in config.tools[0].function_declarations] == [
+        "get_tasks", "get_deadlines", "create_reminder", "create_event",  # the last two: US 5.3.3
+    ]
     assert config.automatic_function_calling.disable is True
     assert "answer ONLY from their results" in config.system_instruction
 
