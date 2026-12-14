@@ -30,6 +30,7 @@ from .config import Settings
 from .chat_guard import looks_like_injection, refusal_for
 from .chat_tools import FUNCTION_DECLARATIONS, TaskTools
 from .models import LOCAL_TIMEZONE, TaskOut
+from .reminders import Proposal
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,8 @@ class ChatRequest(BaseModel):
 
 class ChatReply(BaseModel):
     reply: str
+    # US 5.3.3: reminders and events the assistant prepared; the chat asks the student to confirm each.
+    proposals: list[Proposal] = Field(default_factory=list)
 
 
 class AssistantUnavailable(RuntimeError):
@@ -117,10 +120,13 @@ def answer(
     messages: list[ChatMessage],
     settings: Settings,
     load_tasks: Optional[Callable[[], list[TaskOut]]] = None,
+    proposals: Optional[list[Proposal]] = None,
 ) -> str:
     """Send the conversation to Gemini and return its reply.
 
     `load_tasks` returns the logged-in student's tasks. Without it (None) Gemini gets no functions.
+    `proposals` (US 5.3.3), when given, receives the reminders and events Gemini prepared: they are
+    not created, the student confirms them in the chat.
     """
     question = messages[-1].content
     if looks_like_injection(question):
@@ -193,5 +199,7 @@ def answer(
 
     if not text:
         raise AssistantUnavailable("The assistant could not answer right now. Please try again.")
+    if tools and proposals is not None:
+        proposals.extend(tools.proposals)
     # Put back any real values the task results carried as placeholders (ADR 0003).
     return tools.anonymizer.restore(text) if tools else text

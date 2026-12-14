@@ -47,9 +47,10 @@ def titles(result):
 
 # --- Task 151: the schemas ---
 
-def test_two_functions_with_documented_parameters():
+def test_the_functions_with_documented_parameters():
     by_name = {f["name"]: f for f in FUNCTION_DECLARATIONS}
-    assert set(by_name) == {"get_tasks", "get_deadlines"}
+    # Two that read tasks (US 5.3.2) and two that prepare a reminder or an event (US 5.3.3).
+    assert set(by_name) == {"get_tasks", "get_deadlines", "create_reminder", "create_event"}
     assert set(by_name["get_tasks"]["parameters"]["properties"]) == {
         "from_date", "to_date", "course", "status", "limit"
     }

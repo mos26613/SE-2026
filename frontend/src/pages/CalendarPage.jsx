@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { fetchSemester, fetchTasks } from '../api'
+import { deleteReminder, fetchReminders, fetchSemester, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import { formatDeadline } from '../format'
 import SemesterSettings from '../components/SemesterSettings'
+import { personalItems } from '../calendar/personal'
 import { clampDay, inSemester, parseSemester, periodInSemester } from '../calendar/semester'
 import {
   addDays,
@@ -37,13 +38,15 @@ export default function CalendarPage({ token, initialDay }) {
   const [selected, setSelected] = useState(null)
   const [semester, setSemesterState] = useState(null)
   const [semesterNote, setSemesterNote] = useState('')
+  const [deleteError, setDeleteError] = useState('')
   const today = dayKey(new Date())
 
   const load = useCallback(async () => {
     setState({ status: 'loading', tasks: [], error: '' })
     try {
       // The semester dates are optional: if they cannot be read, the calendar still works, unlimited.
-      const [tasks, saved] = await Promise.all([
+      // The student's reminders and events (US 5.3.3) are optional too: without them, deadlines only.
+      const [tasks, saved, personal] = await Promise.all([
         fetchTasks(token),
         fetchSemester(token).then(
           (data) => ({ semester: parseSemester(data), note: '' }),
@@ -53,12 +56,13 @@ export default function CalendarPage({ token, initialDay }) {
             err,
           }),
         ),
+        fetchReminders(token).then(personalItems, () => []),
       ])
       if (saved.err?.status === 401) throw saved.err
       setSemesterState(saved.semester)
       setSemesterNote(saved.note)
       setDay((d) => clampDay(d, saved.semester))
-      setState({ status: 'ready', tasks, error: '' })
+      setState({ status: 'ready', tasks: [...tasks, ...personal], error: '' })
     } catch (err) {
       if (err.status === 401) {
         await supabase.auth.signOut()
@@ -79,6 +83,21 @@ export default function CalendarPage({ token, initialDay }) {
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
   }, [selected])
+
+  // US 5.3.3: delete one of the student's own reminders or events from its details.
+  const removePersonal = async (item) => {
+    setDeleteError('')
+    try {
+      await deleteReminder(token, item.reminder_id)
+    } catch (err) {
+      if (err.status !== 404) {
+        setDeleteError(err.message)
+        return
+      }
+    }
+    setState((s) => ({ ...s, tasks: s.tasks.filter((t) => t.moodle_id !== item.moodle_id) }))
+    setSelected(null)
+  }
 
   const setSemester = (next) => {
     setSemesterState(next)
@@ -158,18 +177,26 @@ export default function CalendarPage({ token, initialDay }) {
                   if (outside) classes.push('outside-semester')
                   if (view === 'month' && !sameMonth(key, day)) classes.push('other-month')
                   if (key === today) classes.push('today')
-                  if (dayEvents.length >= BUSY_DAY) classes.push('busy')
+                  const deadlines = dayEvents.filter((e) => !e.task.personal).length
+                  const own = dayEvents.length - deadlines
+                  if (deadlines >= BUSY_DAY) classes.push('busy') // only deadlines make a day busy
                   return (
                     <td key={key} className={classes.join(' ')} data-day={key}>
                       <span className="day-number">{dayNumber(key)}</span>
                       {dayEvents.length > 0 && (
-                        <ul className="day-events" aria-label={`${dayEvents.length} ${dayEvents.length === 1 ? 'deadline' : 'deadlines'} on ${key}`}>
+                        <ul
+                          className="day-events"
+                          aria-label={[
+                            deadlines ? `${deadlines} ${deadlines === 1 ? 'deadline' : 'deadlines'}` : '',
+                            own ? `${own} ${own === 1 ? 'reminder or event' : 'reminders and events'}` : '',
+                          ].filter(Boolean).join(' and ') + ` on ${key}`}
+                        >
                           {dayEvents.map(({ task, time }) => (
                             <li key={task.moodle_id}>
                               <button
                                 type="button"
-                                className={`calendar-event${task.status === 'done' ? ' done' : ''}`}
-                                onClick={() => setSelected(task)}
+                                className={`calendar-event${task.status === 'done' ? ' done' : ''}${task.personal ? ' personal' : ''}`}
+                                onClick={() => { setDeleteError(''); setSelected(task) }}
                                 title={`${time} ${task.title}`}
                               >
                                 <span className="event-time">{time}</span> <span dir="auto">{task.title}</span>
@@ -197,6 +224,14 @@ export default function CalendarPage({ token, initialDay }) {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="task-dialog-title" dir="auto">{selected.title}</h2>
+            {selected.personal ? (
+              <dl>
+                <dt>Type</dt>
+                <dd>{selected.personal === 'event' ? 'Event' : 'Reminder'} (added from the assistant)</dd>
+                <dt>When</dt>
+                <dd>{formatDeadline(selected.due_date)}{selected.ends_at && ` – ${formatDeadline(selected.ends_at)}`}</dd>
+              </dl>
+            ) : (
             <dl>
               <dt>Course</dt>
               <dd dir="auto">{selected.course_name || 'No course'}</dd>
@@ -211,7 +246,14 @@ export default function CalendarPage({ token, initialDay }) {
                 </>
               )}
             </dl>
+            )}
+            {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
             <div className="dialog-actions">
+              {selected.personal && (
+                <button type="button" className="link-button" onClick={() => removePersonal(selected)}>
+                  Delete
+                </button>
+              )}
               {selected.moodle_url && (
                 <a href={selected.moodle_url} target="_blank" rel="noreferrer">Open in Moodle</a>
               )}

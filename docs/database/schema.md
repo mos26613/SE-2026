@@ -1,7 +1,7 @@
 # Database schema
 
 The core PostgreSQL schema in Supabase (User Story 1.2.1, AB#206). It is created by
-[`001_initial_schema.sql`](../../supabase/migrations/001_initial_schema.sql). Later migrations
+[`20261101000000_initial_schema.sql`](../../supabase/migrations/20261101000000_initial_schema.sql). Later migrations
 add security rules and indexes; this page covers the three core tables.
 
 ## Entity relationship diagram
@@ -73,6 +73,7 @@ erDiagram
 | `courses` | A Moodle course of one student. | `(user_id, moodle_course_id)` |
 | `tasks` | An assignment collected from Moodle. | `(user_id, moodle_id)` |
 | `ai_usage` | One row per AI request: token counts for tracking and the daily AI quota (US 5.1.2). No texts. A student can insert and read only their own rows, never change or delete them. | `id` |
+| `personal_reminders` | Reminders and events the student created from free text in the assistant, after confirming them (US 5.3.3). Checks: kind, title 1–200 characters, an event ends after it starts and lasts at most 24 hours. RLS. Added by `20261209090000_personal_reminders.sql`. | `id` |
 | `semester_settings` | The student's semester first and last day (US 4.3.4); the calendar shows only these days. Checks: end on or after start, at most 366 days. Row Level Security: a student reaches only their own row. Added by `20261208200000_semester_settings.sql`. | `user_id` |
 
 ## Delete behavior
@@ -108,6 +109,10 @@ deployed: the sync reads these columns, so every sync fails without them.
 
 **One row per assignment.** The `(user_id, moodle_id)` uniqueness lets the sync update an existing task
 instead of creating a duplicate.
+
+## Migrations
+
+How to add, apply and undo a schema change, and what CI checks: [migrations.md](migrations.md) (US 1.2.3).
 
 ## Check the schema
 
