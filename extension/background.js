@@ -39,6 +39,7 @@ const injectContentScripts = Sites.createInjector({
 });
 const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThis.TaskHubMessages;
 const LAST_FETCH_KEY = globalThis.TaskHubScheduler.KEYS.LAST_FETCH;
+const LOCK_KEY = globalThis.TaskHubScheduler.KEYS.LOCK;
 
 // The two sync statuses for "not logged in to Moodle" (US 2.4.2, AB#483). Syncing is paused in
 // both, and the popup shows a link to Moodle's login page.
@@ -116,6 +117,7 @@ const DEFAULT_STATE = {
   syncStatus: "NOT_SYNCED",
   lastSyncTime: null,
   syncLock: null,
+  statusBeforeSync: null,
 };
 
 // onInstalled also fires when the extension or Chrome is updated. Only a first install starts
@@ -128,6 +130,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   } catch (error) {
     Log.error("[TaskHub] Could not initialize the extension state:", error);
   }
+  await recoverStaleSyncing();
   await restoreBadge();
   await refreshSessionState();
   await retryQueue();
@@ -180,6 +183,7 @@ async function secureStorageArea() {
 // Chrome does not keep the icon badge across restarts, so it is drawn again from the saved status.
 chrome.runtime.onStartup.addListener(async () => {
   await secureStorageArea();
+  await recoverStaleSyncing();
   await restoreBadge();
   await refreshSessionState();
   await retryQueue();
@@ -234,7 +238,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // content.js asks before every passive sync, so page loads don't each ask Moodle (US 2.2.3).
   if (message.type === MSG.SYNC_SLOT_REQUEST) {
-    Scheduler.requestSlot({ manual: false })
+    recoverStaleSyncing()
+      .then(() => Scheduler.requestSlot({ manual: false }))
       .then(sendResponse)
       .catch((err) => sendResponse({ granted: false, reason: "ERROR", error: err.message }));
     return true;
@@ -272,7 +277,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === MSG.CHECK_SESSION) {
-    isSignedIn(message.domain)
+    // The popup was opened: it must not show "מסנכרן..." for a sync that is gone (bug AB#596).
+    recoverStaleSyncing()
+      .then(() => isSignedIn(message.domain))
       .then((isValid) => sendResponse({ isValid }))
       .catch(() => sendResponse({ isValid: false }));
     return true;
@@ -523,6 +530,7 @@ async function runSync(tasks, tabUrl, isManual = false, token = null, sessionPro
   }
 
   let finalState = {};
+  let markedSyncing = false;
   try {
     const isSessionActive = await checkMoodleSession(tabUrl); // sets LOGGED_OUT / SESSION_EXPIRED itself
     if (!isSessionActive) {
@@ -552,7 +560,8 @@ async function runSync(tasks, tabUrl, isManual = false, token = null, sessionPro
       return { syncedCount: 0 };
     }
 
-    await updateStatus("SYNCING");
+    await markSyncing();
+    markedSyncing = true;
 
     try {
       const result = await queueAndSend(tasks);
@@ -575,7 +584,43 @@ async function runSync(tasks, tabUrl, isManual = false, token = null, sessionPro
       throw error;
     }
   } finally {
+    if (markedSyncing) finalState.statusBeforeSync = null;
     await Scheduler.finish(token, finalState);
+  }
+}
+
+// "SYNCING" is saved in chrome.storage.local while the tasks are sent, and only the end of the sync
+// (Scheduler.finish) replaces it. If the worker stops in the middle (the extension is reloaded, Chrome
+// stops the worker, a request hangs), that never happens, and the popup would show "מסנכרן..." until
+// the next sync finished (bug AB#596). So the status from before is kept next to it, and
+// recoverStaleSyncing() puts it back once the sync is known to be gone.
+async function markSyncing() {
+  const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
+  const before = syncStatus && syncStatus !== "SYNCING" ? syncStatus : null;
+  await chrome.storage.local.set({ syncStatus: "SYNCING", statusBeforeSync: before });
+}
+
+// A saved "SYNCING" with no sync behind it: none is running in this worker (a new worker runs none,
+// since the old one's state died with it), or the sync's lock has expired (Scheduler.LOCK_TTL_MS).
+// Then the status from before the sync comes back, or ERROR when there is none. Run when the worker
+// starts, when Chrome starts or the extension is installed or updated, when the popup opens and
+// before every sync. The tasks that were being sent are still in the offline queue (US 2.2.4), which
+// sends them again. Never throws. Returns the status it put back, or null.
+async function recoverStaleSyncing() {
+  try {
+    const stored = await chrome.storage.local.get(["syncStatus", "statusBeforeSync", LOCK_KEY]);
+    if (stored.syncStatus !== "SYNCING") return null;
+    const lockActive = globalThis.TaskHubScheduler.isLockActive(stored[LOCK_KEY], Date.now());
+    if (syncsRunning > 0 && lockActive) return null; // a sync in this worker is still sending
+    const before = stored.statusBeforeSync;
+    const status = before && before !== "SYNCING" ? before : "ERROR";
+    await chrome.storage.local.set({ syncStatus: status, statusBeforeSync: null });
+    await showBadge(status);
+    Log.info("[TaskHub] A sync was cut off; the status is back to", status);
+    return status;
+  } catch (error) {
+    Log.error("[TaskHub] Could not check for a sync that was cut off:", error && error.message);
+    return null;
   }
 }
 
@@ -693,6 +738,7 @@ async function triggerManualSync() {
   }
 
   // Sync Now skips the 15-minute wait, but never runs next to another sync (US 2.2.3).
+  await recoverStaleSyncing();
   const slot = await Scheduler.requestSlot({ manual: true });
   if (!slot.granted) {
     throw new Error("A sync is already running. Try again in a moment.");
@@ -803,3 +849,6 @@ async function updateDateReview(issues, tasks) {
 async function updateStatus(status) {
   await chrome.storage.local.set({ syncStatus: status });
 }
+
+// Every start of this worker (bug AB#596): a sync the previous worker was sending died with it.
+recoverStaleSyncing();

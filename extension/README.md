@@ -86,6 +86,8 @@ Why the calendar service is the main source, and the risk that comes with it: [A
 - **Sync Now** skips the 15-minute wait but not the lock ("A sync is already running"), and starts a new 15-minute window.
 - **The end of a sync is one write:** the final `syncStatus`, `lastSyncTime` (only after a successful sync) and the freed lock are saved together, so the popup never shows a new time with an old status.
 - Scraped data has to come back with the slot's token; data without a valid token is not sent to the backend.
+- **A sync that was cut off does not stay on "מסנכרן..."** (bug AB#596). While the tasks are sent, `syncStatus` is `SYNCING` and the status from before is kept in `statusBeforeSync`. If the worker stops in the middle, the end of the sync never comes, so that status is put back (or `ERROR`, when there is none) once the sync is known to be gone: when a worker starts, on Chrome start and install/update, when the popup opens and before the next sync. A sync still sending in the same worker, with its lock not expired, is left alone. Tested in `tests/stale_syncing.test.js`.
+- **Moodle has 15 seconds to answer** each calendar request (`REQUEST_TIMEOUT_MS` in `moodle.js`, like the backend calls in `api.js`). After that the request is cancelled and `content.js` reads the page instead.
 
 We use stored timestamps rather than `chrome.alarms`: syncing needs an open Moodle tab anyway, and alarms would add a permission.
 

@@ -221,6 +221,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   await refreshUI();
 
   // Ask Moodle whether the login still works (bug AB#595): the saved status may be old. If it changed,
-  // the background fires AUTH_STATE_CHANGED and the badge above is refreshed.
-  chrome.runtime.sendMessage({ type: MSG.CHECK_SESSION, domain: MOODLE_LOGIN_URL }, () => void chrome.runtime.lastError);
+  // the background fires AUTH_STATE_CHANGED and the badge above is refreshed. The background also puts
+  // back the status of a sync that was cut off (bug AB#596), so the popup reads the status again.
+  chrome.runtime.sendMessage({ type: MSG.CHECK_SESSION, domain: MOODLE_LOGIN_URL }, () => {
+    if (chrome.runtime.lastError) return;
+    refreshUI();
+  });
 });

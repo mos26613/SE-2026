@@ -14,6 +14,10 @@
   const LOOKBACK_DAYS = 30; // also sync recently overdue tasks
   const PAGE_SIZE = 50;
   const MAX_PAGES = 4;
+  // A request to Moodle (sending it and reading the answer) that takes longer is stopped (bug AB#596),
+  // like the backend calls in api.js. Otherwise a slow or stuck network keeps the sync, and the sync
+  // lock, waiting for minutes. content.js then reads the page instead.
+  const REQUEST_TIMEOUT_MS = 15000;
 
   // Zero-width characters and bidi controls Hebrew Moodle pages are full of.
   const INVISIBLE_CHARS = /[​-‏‪-‮⁠-⁩﻿]/g;
@@ -138,9 +142,37 @@
 
   const isSessionError = (error) => Boolean(error && error.code === "MOODLE_SESSION" && error.sessionProblem);
 
+  // The error for a request to Moodle that took longer than timeoutMs.
+  function timeoutError(timeoutMs) {
+    const error = new Error(`Moodle did not answer within ${Math.round(timeoutMs / 1000)} seconds`);
+    error.code = "TIMEOUT";
+    return error;
+  }
+
+  // Runs request(signal) and reads its answer, within timeoutMs. The signal stops the fetch itself; the
+  // race also ends the wait for a fetch that ignores it. The timer is always cleared.
+  async function withTimeout(request, timeoutMs) {
+    const controller = new AbortController();
+    let timer;
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(timeoutError(timeoutMs));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([request(controller.signal), expired]);
+    } catch (error) {
+      if (controller.signal.aborted) throw timeoutError(timeoutMs);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // Ask Moodle for the student's upcoming (and recently overdue) deadlines.
-  // fetchFn and now are parameters so the tests can replace them.
-  async function fetchEventsFromMoodle({ baseUrl, sesskey, fetchFn, now = Date.now() }) {
+  // fetchFn, now and timeoutMs are parameters so the tests can replace them.
+  async function fetchEventsFromMoodle({ baseUrl, sesskey, fetchFn, now = Date.now(), timeoutMs = REQUEST_TIMEOUT_MS }) {
     if (!sesskey) throw new Error("Moodle sesskey not found on the page");
     const endpoint = `${baseUrl}/lib/ajax/service.php?sesskey=${encodeURIComponent(sesskey)}&info=core_calendar_get_action_events_by_timesort`;
     const events = [];
@@ -154,20 +186,26 @@
       };
       if (afterEventId) args.aftereventid = afterEventId;
 
-      const response = await fetchFn(endpoint, {
-        method: "POST",
-        credentials: "same-origin",
-        // A redirect to Microsoft's sign-in can't be followed from here: it would fail like a network
-        // error and hide that the login is gone. Unfollowed, it is an "opaqueredirect" (AB#595).
-        redirect: "manual",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify([{ index: 0, methodname: "core_calendar_get_action_events_by_timesort", args }]),
-      });
+      const { response, answer } = await withTimeout(async (signal) => {
+        const response = await fetchFn(endpoint, {
+          method: "POST",
+          credentials: "same-origin",
+          // A redirect to Microsoft's sign-in can't be followed from here: it would fail like a network
+          // error and hide that the login is gone. Unfollowed, it is an "opaqueredirect" (AB#595).
+          redirect: "manual",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify([{ index: 0, methodname: "core_calendar_get_action_events_by_timesort", args }]),
+          signal,
+        });
+        // Only a usable answer is read; the checks below decide what the others mean.
+        const usable = !sessionProblemFromResponse(response) && response.ok;
+        return { response, answer: usable ? await response.json() : null };
+      }, timeoutMs);
       const fromResponse = sessionProblemFromResponse(response);
       if (fromResponse) throw sessionError(fromResponse);
       if (!response.ok) throw new Error(`Moodle responded with status ${response.status}`);
 
-      const [result] = await response.json();
+      const [result] = answer;
       if (!result || result.error) {
         const code = result?.exception?.errorcode || "unknown";
         const fromCode = sessionProblemFromErrorCode(code);
@@ -187,6 +225,7 @@
 
   const api = {
     cleanText, stripHtml, cleanEventTitle, extractActivityId, findSesskey, eventToTask, fetchEventsFromMoodle,
+    REQUEST_TIMEOUT_MS,
     DEADLINE_MODULES,
     SESSION_STATES, LOGIN_ERROR_CODES, isLoginUrl, sessionProblemFromPage, sessionProblemFromResponse,
     sessionProblemFromErrorCode, isSessionError,
