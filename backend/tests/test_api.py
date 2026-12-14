@@ -502,3 +502,20 @@ def test_if_anonymization_fails_gemini_is_skipped_but_tasks_are_saved(client, mo
     assert r.json()["ai_applied"] is False
     assert sent == []  # nothing was sent to Google
     assert len(client.get("/api/tasks").json()) == 1
+
+
+def test_assignment_without_due_date_is_synced_and_listed_last(client, monkeypatch):
+    """Assignments with no due date on Moodle are stored with due_date null, after the dated ones."""
+    monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
+    undated = {
+        "moodle_id": "990001", "title": "Final project", "course_name": "Algorithms", "moodle_course_id": 78317,
+        "description": "", "due_date": None, "moodle_url": "https://moodle.example.ac.il/mod/assign/view.php?id=990001",
+    }
+    no_key = {"moodle_id": "990002", "title": "Reading log"}
+    r = client.post("/api/tasks/sync", json={"tasks": [undated, no_key, TASKS[0]]})
+    assert r.status_code == 200
+    assert r.json()["created"] == 3
+
+    tasks = client.get("/api/tasks").json()
+    assert [t["moodle_id"] for t in tasks][-2:] == ["990001", "990002"]
+    assert {t["moodle_id"]: t["due_date"] for t in tasks}["990001"] is None

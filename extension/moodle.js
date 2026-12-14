@@ -170,11 +170,44 @@
     }
   }
 
+  // One request to one of Moodle's AJAX web services, sent from the Moodle tab with the student's
+  // session. Returns the answer's data, or throws: a session error for a login that is gone,
+  // a TIMEOUT error after timeoutMs, or a plain error for anything else.
+  async function callMoodleService({ baseUrl, sesskey, fetchFn, timeoutMs, methodname, args }) {
+    const endpoint = `${baseUrl}/lib/ajax/service.php?sesskey=${encodeURIComponent(sesskey)}&info=${methodname}`;
+    const { response, answer } = await withTimeout(async (signal) => {
+      const response = await fetchFn(endpoint, {
+        method: "POST",
+        credentials: "same-origin",
+        // A redirect to Microsoft's sign-in can't be followed from here: it would fail like a network
+        // error and hide that the login is gone. Unfollowed, it is an "opaqueredirect" (AB#595).
+        redirect: "manual",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify([{ index: 0, methodname, args }]),
+        signal,
+      });
+      // Only a usable answer is read; the checks below decide what the others mean.
+      const usable = !sessionProblemFromResponse(response) && response.ok;
+      return { response, answer: usable ? await response.json() : null };
+    }, timeoutMs);
+    const fromResponse = sessionProblemFromResponse(response);
+    if (fromResponse) throw sessionError(fromResponse);
+    if (!response.ok) throw new Error(`Moodle responded with status ${response.status}`);
+
+    const [result] = answer;
+    if (!result || result.error) {
+      const code = result?.exception?.errorcode || "unknown";
+      const fromCode = sessionProblemFromErrorCode(code);
+      if (fromCode) throw sessionError(fromCode);
+      throw new Error(`Moodle service error (${methodname}): ${code}`);
+    }
+    return result.data;
+  }
+
   // Ask Moodle for the student's upcoming (and recently overdue) deadlines.
   // fetchFn, now and timeoutMs are parameters so the tests can replace them.
   async function fetchEventsFromMoodle({ baseUrl, sesskey, fetchFn, now = Date.now(), timeoutMs = REQUEST_TIMEOUT_MS }) {
     if (!sesskey) throw new Error("Moodle sesskey not found on the page");
-    const endpoint = `${baseUrl}/lib/ajax/service.php?sesskey=${encodeURIComponent(sesskey)}&info=core_calendar_get_action_events_by_timesort`;
     const events = [];
     let afterEventId = 0;
 
@@ -186,34 +219,10 @@
       };
       if (afterEventId) args.aftereventid = afterEventId;
 
-      const { response, answer } = await withTimeout(async (signal) => {
-        const response = await fetchFn(endpoint, {
-          method: "POST",
-          credentials: "same-origin",
-          // A redirect to Microsoft's sign-in can't be followed from here: it would fail like a network
-          // error and hide that the login is gone. Unfollowed, it is an "opaqueredirect" (AB#595).
-          redirect: "manual",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify([{ index: 0, methodname: "core_calendar_get_action_events_by_timesort", args }]),
-          signal,
-        });
-        // Only a usable answer is read; the checks below decide what the others mean.
-        const usable = !sessionProblemFromResponse(response) && response.ok;
-        return { response, answer: usable ? await response.json() : null };
-      }, timeoutMs);
-      const fromResponse = sessionProblemFromResponse(response);
-      if (fromResponse) throw sessionError(fromResponse);
-      if (!response.ok) throw new Error(`Moodle responded with status ${response.status}`);
-
-      const [result] = answer;
-      if (!result || result.error) {
-        const code = result?.exception?.errorcode || "unknown";
-        const fromCode = sessionProblemFromErrorCode(code);
-        if (fromCode) throw sessionError(fromCode);
-        throw new Error(`Moodle calendar service error: ${code}`);
-      }
-
-      const batch = result.data?.events || [];
+      const data = await callMoodleService({
+        baseUrl, sesskey, fetchFn, timeoutMs, methodname: "core_calendar_get_action_events_by_timesort", args,
+      });
+      const batch = data?.events || [];
       events.push(...batch);
       if (batch.length < PAGE_SIZE) break;
       afterEventId = batch[batch.length - 1].id;
@@ -223,8 +232,113 @@
     return Array.from(new Map(tasks.map((t) => [t.moodle_id, t])).values());
   }
 
+  // --- Assignments without a due date -----------------------------------------------------------
+  //
+  // An assignment with no due date has no calendar event, so the calendar service above never lists
+  // it. These are found from the student's current courses instead:
+  //   1. core_course_get_enrolled_courses_by_timeline_classification: the courses in progress
+  //   2. core_courseformat_get_state: each course's activities (no dates in it)
+  //   3. each assignment the calendar did not list is opened (its view.php page) and read by
+  //      readActivityPage(html, url), which content.js gives (the DOM scraper). Only those that are
+  //      positively read as "no due date" are sent, with due_date null. The others are assignments the
+  //      calendar left out for another reason (already submitted, or due over LOOKBACK_DAYS ago).
+  // Both services are the ones Moodle's own pages call over AJAX (Moodle 4.0+). On older Moodle they
+  // fail, and the calendar's tasks are synced alone.
+  const MAX_UNDATED_CHECKS = 15; // assignment pages opened per sync, newest activities first
+  const MAX_COURSES = 30;
+  // The whole search stops after this long, with what it found so far, well inside the sync lock (3 minutes).
+  const UNDATED_TIME_BUDGET_MS = 45000;
+
+  // The `assign` activities the student can open in one course's state (a JSON string, or an object).
+  function assignmentsInCourseState(state, course) {
+    let parsed = state;
+    if (typeof state === "string") {
+      try {
+        parsed = JSON.parse(state);
+      } catch {
+        return [];
+      }
+    }
+    const cms = Array.isArray(parsed?.cm) ? parsed.cm : [];
+    return cms
+      .filter((cm) => cm && cm.module === "assign" && cm.uservisible !== false && cm.url && cm.id)
+      .map((cm) => ({
+        moodle_id: String(cm.id),
+        title: cleanText(cm.name).slice(0, 500),
+        course_name: cleanText(course?.fullname) || null,
+        moodle_course_id: Number.isInteger(course?.id) ? course.id : null,
+        moodle_url: String(cm.url).split("#")[0],
+      }))
+      .filter((a) => a.title);
+  }
+
+  async function fetchUndatedAssignments({
+    baseUrl, sesskey, fetchFn, readActivityPage, knownIds = new Set(),
+    timeoutMs = REQUEST_TIMEOUT_MS, maxChecks = MAX_UNDATED_CHECKS,
+    clock = Date.now, budgetMs = UNDATED_TIME_BUDGET_MS,
+  }) {
+    if (!sesskey) throw new Error("Moodle sesskey not found on the page");
+    const started = clock();
+    const outOfTime = () => clock() - started > budgetMs;
+    const service = (methodname, args) => callMoodleService({ baseUrl, sesskey, fetchFn, timeoutMs, methodname, args });
+
+    const data = await service("core_course_get_enrolled_courses_by_timeline_classification", {
+      classification: "inprogress", limit: 0, offset: 0, sort: "fullname",
+    });
+    const courses = (data?.courses || []).filter((c) => Number.isInteger(c?.id)).slice(0, MAX_COURSES);
+
+    const candidates = [];
+    for (const course of courses) {
+      if (outOfTime()) break;
+      let state;
+      try {
+        state = await service("core_courseformat_get_state", { courseid: course.id });
+      } catch (error) {
+        if (isSessionError(error)) throw error;
+        continue; // one course we can't read doesn't stop the others
+      }
+      for (const a of assignmentsInCourseState(state, course)) {
+        if (!knownIds.has(a.moodle_id)) candidates.push(a);
+      }
+    }
+
+    // Newest activities first: an assignment without a due date is most likely a recent one.
+    candidates.sort((a, b) => Number(b.moodle_id) - Number(a.moodle_id));
+    const unique = Array.from(new Map(candidates.map((a) => [a.moodle_id, a])).values());
+
+    const tasks = [];
+    for (const assignment of unique.slice(0, maxChecks)) {
+      if (outOfTime()) break;
+      let read;
+      try {
+        read = await withTimeout(async (signal) => {
+          const response = await fetchFn(assignment.moodle_url, { credentials: "same-origin", redirect: "manual", signal });
+          const problem = sessionProblemFromResponse(response);
+          if (problem) throw sessionError(problem);
+          if (!response.ok) return null;
+          return readActivityPage(await response.text(), assignment.moodle_url);
+        }, timeoutMs);
+      } catch (error) {
+        if (isSessionError(error)) throw error;
+        continue;
+      }
+      // null: the page could not be read. A due date: the calendar left it out for another reason.
+      if (!read || read.due_date !== null) continue;
+      tasks.push({
+        ...assignment,
+        title: read.title || assignment.title,
+        course_name: assignment.course_name || read.course_name || null,
+        moodle_course_id: assignment.moodle_course_id ?? read.moodle_course_id ?? null,
+        description: String(read.description || "").slice(0, 1500),
+        due_date: null,
+      });
+    }
+    return tasks;
+  }
+
   const api = {
     cleanText, stripHtml, cleanEventTitle, extractActivityId, findSesskey, eventToTask, fetchEventsFromMoodle,
+    assignmentsInCourseState, fetchUndatedAssignments, MAX_UNDATED_CHECKS,
     REQUEST_TIMEOUT_MS,
     DEADLINE_MODULES,
     SESSION_STATES, LOGIN_ERROR_CODES, isLoginUrl, sessionProblemFromPage, sessionProblemFromResponse,

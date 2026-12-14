@@ -30,6 +30,8 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 1. **Moodle's calendar service** `core_calendar_get_action_events_by_timesort`, the same read-only request Moodle's own Timeline block makes. `content.js` sends it from the Moodle tab with the student's existing session and the page's `sesskey`. It returns every upcoming (and up to 30 days overdue) deadline with the exact due time, course name and id, and link, on any Moodle page or theme.
    - Only activity types with real deadlines are kept (`assign`, `quiz`, `workshop`, ... see `DEADLINE_MODULES` in `moodle.js`); Zoom lessons and the like are skipped.
    - Titles are cleaned: Moodle's "יש להגיש את '…'" / "… is due" wrapper, invisible RTL marks and extra whitespace are removed.
+   **Assignments without a due date** have no calendar event, so the calendar never lists them. After it answers, `fetchUndatedAssignments()` (moodle.js) lists the courses in progress (`core_course_get_enrolled_courses_by_timeline_classification`) and their activities (`core_courseformat_get_state`), opens up to 15 assignment pages the calendar did not list (newest first, at most 45 seconds in all), and sends those whose page shows no due date with `due_date: null`. An assignment whose page has a date (already submitted, or overdue for more than 30 days) or can't be read is not sent. On Moodle older than 4.0 this step fails quietly and the calendar's tasks still go.
+
 2. **Fallback: page scraping** (`dom_scraper.js`: the Timeline / Upcoming events blocks, or a single activity page) if the service isn't available, e.g. an old Moodle version.
 
 ### Moodle themes and versions (US 2.3.4, AB#481)

@@ -74,6 +74,27 @@
     return { tasks, source: "dom", scrapeDiagnostics: diagnostics };
   }
 
+  // Assignments without a due date, which the calendar service never lists (moodle.js). A failure
+  // here only means they are left out of this sync: the calendar's tasks still go.
+  async function findUndatedAssignments(service, calendarTasks) {
+    try {
+      return await Moodle.fetchUndatedAssignments({
+        ...service,
+        knownIds: new Set(calendarTasks.map((t) => t.moodle_id)),
+        readActivityPage,
+      });
+    } catch (e) {
+      Log.info("[TaskHub] Could not look for assignments without a due date:", e.message);
+      return [];
+    }
+  }
+
+  // One assignment page fetched by moodle.js -> the DOM scraper's reading of it, or null.
+  function readActivityPage(html, url) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return DomScraper.scrapeSingleActivityPage(doc, url);
+  }
+
   // Returns { tasks, source } or, when the student is not logged in to Moodle (US 2.4.2),
   // { tasks: [], source, sessionProblem }. Tries Moodle's calendar service first.
   async function extractAllMoodleTasks() {
@@ -85,12 +106,13 @@
     if (fromPage) return { tasks: [], source: "page", sessionProblem: fromPage };
 
     try {
-      const tasks = await Moodle.fetchEventsFromMoodle({
+      const service = {
         baseUrl: window.location.origin,
         sesskey: Moodle.findSesskey(document.documentElement.innerHTML),
         fetchFn: window.fetch.bind(window),
-      });
-      return { tasks, source: "calendar-service" };
+      };
+      const tasks = await Moodle.fetchEventsFromMoodle(service);
+      return { tasks: tasks.concat(await findUndatedAssignments(service, tasks)), source: "calendar-service" };
     } catch (e) {
       // Moodle refused the request because the login is gone: say so. Reading the page instead
       // would only find no tasks, and the student would never know why syncing stopped.
