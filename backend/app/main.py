@@ -261,6 +261,13 @@ def sync_tasks(
     # Gemini runs in concurrent batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
     ai_results = sync_worker.classify_in_batches(unique, settings)
     rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
+    # No due date from the extension means "Moodle showed none", which can also be a page we could not
+    # read. Like an empty description, it never erases a deadline we already have: only a new date
+    # replaces one.
+    for row in rows:
+        saved = stored.get(row["moodle_id"])
+        if row["due_date"] is None and saved and saved.get("due_date"):
+            row["due_date"] = saved["due_date"]
 
     # Which tasks are new, which changed on Moodle, and which came back identical (US 3.3.1).
     diff = compare_with_stored(stored, rows)

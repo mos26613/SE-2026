@@ -519,3 +519,21 @@ def test_assignment_without_due_date_is_synced_and_listed_last(client, monkeypat
     tasks = client.get("/api/tasks").json()
     assert [t["moodle_id"] for t in tasks][-2:] == ["990001", "990002"]
     assert {t["moodle_id"]: t["due_date"] for t in tasks}["990001"] is None
+
+
+def test_a_missing_due_date_never_erases_a_saved_one(client, monkeypatch):
+    """An undated reading (an assignment page we misread) keeps the deadline we already have."""
+    monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
+    dated = {"moodle_id": "984039", "title": "HW 3", "due_date": "2026-11-30T23:59:00+02:00"}
+    client.post("/api/tasks/sync", json={"tasks": [dated]})
+
+    r = client.post("/api/tasks/sync", json={"tasks": [{**dated, "due_date": None}]})
+    assert r.json()["updated"] == 0
+    [task] = client.get("/api/tasks").json()
+    assert task["due_date"].startswith("2026-11-30T21:59") or task["due_date"].startswith("2026-11-30T23:59")
+    assert task["is_modified"] is False
+
+    # A new date still replaces it.
+    client.post("/api/tasks/sync", json={"tasks": [{**dated, "due_date": "2026-12-07T23:59:00+02:00"}]})
+    [task] = client.get("/api/tasks").json()
+    assert task["due_date"].startswith("2026-12-07")

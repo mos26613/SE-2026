@@ -362,7 +362,7 @@
       // An assignment without a due date is still a task: it goes with due_date null. Only when the
       // page clearly is an assignment page (its submission status table or activity dates are there)
       // and shows no due row at all, so a theme we can't read never wipes a real deadline.
-      if (!due && (unreadable || !isAssignmentPage(doc, moodleUrl))) return null;
+      if (!due && (unreadable || !isAssignmentPage(doc, moodleUrl) || hasOtherDate(doc, dates))) return null;
       const dueDate = due ? due.parsed.iso : null;
 
       const description = queryFirst(doc, "activityDescription");
@@ -396,6 +396,26 @@
     } catch {
       return false;
     }
+  }
+
+  // Labels of the activity dates that are not a deadline: when submissions open.
+  const OPEN_LABELS = ["נפתח", "Opened", "Opens", "Allow submissions from"];
+
+  // Does the activity dates block show a date other than the opening one? Then the assignment has a
+  // deadline under a label we don't know (for example the wording Moodle uses once it has passed), and
+  // "no due date" would be wrong.
+  function hasOtherDate(doc, dates) {
+    let rows = [];
+    try {
+      rows = Array.from(doc.querySelectorAll("[data-region='activity-dates'] div, .activity-dates div"));
+    } catch {
+      return true;
+    }
+    return rows.some((row) => {
+      const text = cleanText(row.textContent);
+      if (!text || OPEN_LABELS.some((label) => text.includes(label))) return false;
+      return Boolean(DateParser.parseMoodleDate(text, dates).iso);
+    });
   }
 
   // Does `el` match the strategy called `name` of `target`?

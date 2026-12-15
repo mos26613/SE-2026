@@ -150,3 +150,15 @@ test("No due date is only trusted on a page that is clearly an assignment", () =
   const url = "https://moodle.example.ac.il/mod/assign/view.php?id=9";
   assert.deepEqual(S.scrapeDom(new JSDOM(unreadable, { url }).window.document, url), []);
 });
+
+test("A date under a label we don't know is not read as 'no due date'", () => {
+  // For example the wording once the deadline has passed.
+  const html = `<!DOCTYPE html><html><body><h1>הגשה 3</h1>
+    <div data-region="activity-dates" class="activity-dates">
+      <div><strong>נפתח:</strong> יום ראשון, 1 בנובמבר 2026, 12:00 AM</div>
+      <div><strong>הסתיים:</strong> יום רביעי, 18 בנובמבר 2026, 11:59 PM</div>
+    </div>
+    <table class="generaltable submissionstatustable"><tr><th>מצב ההגשה</th><td>הוגש</td></tr></table></body></html>`;
+  const url = "https://moodle.example.ac.il/mod/assign/view.php?id=984039";
+  assert.deepEqual(S.scrapeDom(new JSDOM(html, { url }).window.document, url), []);
+});
