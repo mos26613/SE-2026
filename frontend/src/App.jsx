@@ -7,9 +7,8 @@ import LoginPage from './pages/LoginPage'
 // Loaded when first opened, so the dashboard's own bundle stays small (US 4.1.2): only the dashboard
 // and the login page, the two a student lands on, are in the first download.
 const AppealPage = lazy(() => import('./pages/AppealPage'))
-const BulkExportPage = lazy(() => import('./pages/BulkExportPage'))
-const CalendarPage = lazy(() => import('./pages/CalendarPage'))
-const GoogleCalendarPage = lazy(() => import('./pages/GoogleCalendarPage'))
+// The Calendar page with its tabs (US 4.3.5): the semester calendar, Google Calendar and Export.
+const CalendarHubPage = lazy(() => import('./pages/CalendarHubPage'))
 const GoogleCallbackPage = lazy(() => import('./pages/GoogleCallbackPage'))
 const RedactionPage = lazy(() => import('./pages/RedactionPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
@@ -51,20 +50,20 @@ export default function App() {
         path="/appeal"
         element={session ? <Later><AppealPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
       />
-      {/* Semester calendar (US 4.3.3, AB#29) */}
+      {/* Calendar (US 4.3.5, AB#607): the semester calendar (US 4.3.3), and the Google Calendar and Export tabs (?tab=) */}
       <Route
         path="/calendar"
-        element={session ? <Later><CalendarPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
+        element={session ? <Later><CalendarHubPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
       />
-      {/* Google account (US 4.4.1, AB#31) */}
+      {/* Google account (US 4.4.1, AB#31): the Calendar page's Google tab. Google's sign-in returns here. */}
       <Route
         path="/google"
-        element={session ? <Later><GoogleCalendarPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
+        element={session ? <Later><CalendarHubPage token={session.access_token} tab="google" /></Later> : <Navigate to="/login" replace />}
       />
-      {/* Many deadlines at once (US 4.4.3, AB#454) */}
+      {/* Many deadlines at once (US 4.4.3, AB#454), on the Google tab */}
       <Route
         path="/google/export"
-        element={session ? <Later><BulkExportPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
+        element={session ? <Later><CalendarHubPage token={session.access_token} tab="google" googleView="export" /></Later> : <Navigate to="/login" replace />}
       />
       {/* Open without a session too: the page itself asks the student to sign in (Google's code is single-use). */}
       <Route
