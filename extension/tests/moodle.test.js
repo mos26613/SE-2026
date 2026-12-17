@@ -292,9 +292,11 @@ test("assignments with no due date are found from the courses and sent with due_
       [`${BASE}/mod/assign/view.php?id=990002`]: "dated",
     },
   });
-  const tasks = await M.fetchUndatedAssignments({
+  const { tasks, checkedIds } = await M.fetchUndatedAssignments({
     baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage, knownIds: new Set(["971083"]),
   });
+  // Both pages were read, the dated one too: neither is opened again for 24 hours.
+  assert.deepEqual(checkedIds.sort(), ["990001", "990002"]);
 
   assert.deepEqual(tasks, [{
     moodle_id: "990001",
@@ -317,21 +319,29 @@ test("undated search: pages that can't be read, and courses that fail, are skipp
     failState: [78317],
     pages: { [`${BASE}/mod/assign/view.php?id=990010`]: "unreadable", [`${BASE}/mod/assign/view.php?id=990012`]: "undated" },
   });
-  const tasks = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage });
+  const { tasks, checkedIds } = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage });
   assert.deepEqual(tasks.map((t) => t.moodle_id), ["990012"]);
+  // 990010 could not be read and 990011 is not there (404): both are tried again next time.
+  assert.deepEqual(checkedIds, ["990012"]);
 });
 
 test("undated search opens at most maxChecks pages, newest activities first, and stops when out of time", async () => {
   const many = Array.from({ length: 10 }, (_, i) => cm(990100 + i, `A${i}`));
   const pages = Object.fromEntries(many.map((c) => [c.url, "undated"]));
   const fetchFn = fakeMoodle({ courses: [COURSES[0]], states: { 78317: { cm: many } }, pages });
-  const tasks = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage, maxChecks: 3 });
-  assert.deepEqual(tasks.map((t) => t.moodle_id), ["990109", "990108", "990107"]);
+  const first = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage, maxChecks: 3 });
+  assert.deepEqual(first.tasks.map((t) => t.moodle_id), ["990109", "990108", "990107"]);
+
+  // The next sync skips the pages read before and goes on with the older ones (AB#598 review).
+  const next = await M.fetchUndatedAssignments({
+    baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage, maxChecks: 3, checkedIds: new Set(first.checkedIds),
+  });
+  assert.deepEqual(next.tasks.map((t) => t.moodle_id), ["990106", "990105", "990104"]);
 
   let t = 0;
   const slow = fakeMoodle({ courses: [COURSES[0]], states: { 78317: { cm: many } }, pages });
   const clock = () => (t += 20000);
-  const partial = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn: slow, readActivityPage: readPage, clock, budgetMs: 45000 });
+  const { tasks: partial } = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn: slow, readActivityPage: readPage, clock, budgetMs: 45000 });
   assert.ok(partial.length < 3, `stopped early, got ${partial.length}`);
 });
 

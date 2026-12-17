@@ -238,13 +238,17 @@
   // it. These are found from the student's current courses instead:
   //   1. core_course_get_enrolled_courses_by_timeline_classification: the courses in progress
   //   2. core_courseformat_get_state: each course's activities (no dates in it)
-  //   3. each assignment the calendar did not list is opened (its view.php page) and read by
-  //      readActivityPage(html, url), which content.js gives (the DOM scraper). Only those that are
+  //   3. each assignment the calendar did not list, and that was not read in the last 24 hours
+  //      (checkedIds, kept by the background in assignment_checks.js), is opened (its view.php page)
+  //      and read by readActivityPage(html, url), which content.js gives (the DOM scraper). Only those
   //      positively read as "no due date" are sent, with due_date null. The others are assignments the
   //      calendar left out for another reason (already submitted, or due over LOOKBACK_DAYS ago).
+  //   Returns { tasks, checkedIds }: checkedIds are the pages read this time (with or without a date),
+  //   for the background to remember. A page that could not be read is not in it, so it is tried again.
   // Both services are the ones Moodle's own pages call over AJAX (Moodle 4.0+). On older Moodle they
   // fail, and the calendar's tasks are synced alone.
-  const MAX_UNDATED_CHECKS = 15; // assignment pages opened per sync, newest activities first
+  const MAX_UNDATED_CHECKS = 15; // assignment pages opened per sync, newest activities first. The ones
+  // read in the last 24 hours are skipped, so the next sync goes on with the following ones.
   const MAX_COURSES = 30;
   // The whole search stops after this long, with what it found so far, well inside the sync lock (3 minutes).
   const UNDATED_TIME_BUDGET_MS = 45000;
@@ -273,7 +277,7 @@
   }
 
   async function fetchUndatedAssignments({
-    baseUrl, sesskey, fetchFn, readActivityPage, knownIds = new Set(),
+    baseUrl, sesskey, fetchFn, readActivityPage, knownIds = new Set(), checkedIds = new Set(),
     timeoutMs = REQUEST_TIMEOUT_MS, maxChecks = MAX_UNDATED_CHECKS,
     clock = Date.now, budgetMs = UNDATED_TIME_BUDGET_MS,
   }) {
@@ -298,7 +302,7 @@
         continue; // one course we can't read doesn't stop the others
       }
       for (const a of assignmentsInCourseState(state, course)) {
-        if (!knownIds.has(a.moodle_id)) candidates.push(a);
+        if (!knownIds.has(a.moodle_id) && !checkedIds.has(a.moodle_id)) candidates.push(a);
       }
     }
 
@@ -307,11 +311,12 @@
     const unique = Array.from(new Map(candidates.map((a) => [a.moodle_id, a])).values());
 
     const tasks = [];
+    const read = [];
     for (const assignment of unique.slice(0, maxChecks)) {
       if (outOfTime()) break;
-      let read;
+      let page;
       try {
-        read = await withTimeout(async (signal) => {
+        page = await withTimeout(async (signal) => {
           const response = await fetchFn(assignment.moodle_url, { credentials: "same-origin", redirect: "manual", signal });
           const problem = sessionProblemFromResponse(response);
           if (problem) throw sessionError(problem);
@@ -322,18 +327,21 @@
         if (isSessionError(error)) throw error;
         continue;
       }
-      // null: the page could not be read. A due date: the calendar left it out for another reason.
-      if (!read || read.due_date !== null) continue;
+      // null: the page could not be read (tried again next time). A due date: the calendar left it out
+      // for another reason. Either way a page that was read is not opened again for 24 hours.
+      if (!page) continue;
+      read.push(assignment.moodle_id);
+      if (page.due_date !== null) continue;
       tasks.push({
         ...assignment,
-        title: read.title || assignment.title,
-        course_name: assignment.course_name || read.course_name || null,
-        moodle_course_id: assignment.moodle_course_id ?? read.moodle_course_id ?? null,
-        description: String(read.description || "").slice(0, 1500),
+        title: page.title || assignment.title,
+        course_name: assignment.course_name || page.course_name || null,
+        moodle_course_id: assignment.moodle_course_id ?? page.moodle_course_id ?? null,
+        description: String(page.description || "").slice(0, 1500),
         due_date: null,
       });
     }
-    return tasks;
+    return { tasks, checkedIds: read };
   }
 
   const api = {

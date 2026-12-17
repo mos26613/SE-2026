@@ -74,17 +74,34 @@
     return { tasks, source: "dom", scrapeDiagnostics: diagnostics };
   }
 
-  // Assignments without a due date, which the calendar service never lists (moodle.js). A failure
-  // here only means they are left out of this sync: the calendar's tasks still go.
+  // Assignments without a due date, which the calendar service never lists (moodle.js, bug AB#598).
+  // The pages read in the last 24 hours are skipped; the background remembers them. A failure here
+  // only means they are left out of this sync: the calendar's tasks still go.
   async function findUndatedAssignments(service, calendarTasks) {
     try {
-      return await Moodle.fetchUndatedAssignments({
+      const { tasks, checkedIds } = await Moodle.fetchUndatedAssignments({
         ...service,
         knownIds: new Set(calendarTasks.map((t) => t.moodle_id)),
+        checkedIds: new Set(await recentlyChecked()),
         readActivityPage,
       });
+      if (checkedIds.length > 0) {
+        chrome.runtime.sendMessage({ type: MSG.CHECKED_ASSIGNMENTS_SAVE, ids: checkedIds })
+          .catch((e) => Log.info("[TaskHub] Could not remember the assignment pages read:", describeSendError(e)));
+      }
+      return tasks;
     } catch (e) {
       Log.info("[TaskHub] Could not look for assignments without a due date:", e.message);
+      return [];
+    }
+  }
+
+  // The assignment pages read in the last 24 hours, or none if the background can't say.
+  async function recentlyChecked() {
+    try {
+      const answer = await chrome.runtime.sendMessage({ type: MSG.CHECKED_ASSIGNMENTS_GET });
+      return answer && answer.success && Array.isArray(answer.data?.ids) ? answer.data.ids : [];
+    } catch {
       return [];
     }
   }
