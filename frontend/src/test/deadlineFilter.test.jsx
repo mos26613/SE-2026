@@ -11,7 +11,7 @@ vi.mock('../supabase', () => ({
 import DashboardPage from '../pages/DashboardPage'
 import { SEARCH_DELAY_MS } from '../components/SearchBar'
 
-// "Now" is Wednesday 9 December 2026, 10:00 in Israel. This week = Sunday 6 – Saturday 12 December.
+// "Now" is Wednesday 9 December 2026, 10:00 in Israel. This week = the next 7 days, until 16 December 10:00.
 const NOW = new Date('2026-12-09T10:00:00+02:00')
 const TASKS = [
   { moodle_id: 'today', title: 'Quiz today', course_name: 'Calculus', due_date: '2026-12-09T23:59:00+02:00', status: 'open' },
@@ -175,7 +175,7 @@ describe('Combined with the search box (Task 66)', () => {
     expect(within(results).getAllByRole('article').map((c) => within(c).getByRole('heading').textContent)).toEqual([
       'Homework this week',
     ])
-    expect(screen.getByText(/1 task matches/)).toHaveTextContent('1 task matches “homework” due this week')
+    expect(screen.getByText(/1 task matches/)).toHaveTextContent('1 task matches “homework” due in the next 7 days')
   })
 
   it('when the range hides every match, it says how many match outside it', async () => {

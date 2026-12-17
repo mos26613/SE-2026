@@ -31,7 +31,7 @@ const BUSY_DAY = 3 // a day with this many deadlines or more is marked busy
  * calendar opens on the nearest semester day.
  * Layout and decisions: docs/ui/calendar.md.
  */
-export default function CalendarPage({ token, initialDay }) {
+export default function CalendarPage({ token, initialDay, embedded = false }) {
   const navigate = useNavigate()
   const [state, setState] = useState({ status: 'loading', tasks: [], error: '' })
   const [view, setView] = useState('month')
@@ -117,10 +117,13 @@ export default function CalendarPage({ token, initialDay }) {
 
   return (
     <div className="calendar-page">
-      <header className="dashboard-header">
-        <BackLink to="/">Back to my tasks</BackLink>
-        <h1>Semester calendar</h1>
-      </header>
+      {/* Inside the Calendar page's tabs (US 4.3.5) the page header is the tabs' one. */}
+      {!embedded && (
+        <header className="dashboard-header">
+          <BackLink to="/">Back to my tasks</BackLink>
+          <h1>Semester calendar</h1>
+        </header>
+      )}
 
       <div className="calendar-toolbar">
         <div className="calendar-nav">
@@ -198,7 +201,7 @@ export default function CalendarPage({ token, initialDay }) {
                                 onClick={() => { setDeleteError(''); setSelected(task) }}
                                 title={`${time} ${task.title}`}
                               >
-                                <span className="event-time">{time}</span> <span dir="auto">{task.title}</span>
+                                <span className="event-time">{time}</span> <span className="event-title" dir="auto">{task.title}</span>
                               </button>
                             </li>
                           ))}
