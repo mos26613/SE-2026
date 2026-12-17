@@ -147,6 +147,44 @@ async function addNote(text) {
   return card
 }
 
+describe('Mark as done / Reopen (Bug 597)', () => {
+  it('marks the task done with PATCH { status }, moves it to "Done", reads the widgets again, and reopens it', async () => {
+    // A server that remembers the status, like the real one.
+    let saved = { ...base }
+    const fetch = vi.fn((url, options = {}) => {
+      if (options.method === 'PATCH') {
+        saved = { ...saved, ...JSON.parse(options.body) }
+        return Promise.resolve({ ok: true, status: 200, json: async () => saved })
+      }
+      const summary = { overdue: 0, due_today: 0, due_this_week: saved.status === 'done' ? 0 : 1 }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ tasks: [saved], summary }) })
+    })
+    vi.stubGlobal('fetch', fetch)
+    renderDashboard()
+    const card = await screen.findByRole('article', { name: 'Homework 3' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Mark as done' }))
+
+    expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ status: 'done' }),
+    }))
+    const doneSection = await screen.findByRole('region', { name: /^Done/ })
+    const doneCard = within(doneSection).getByRole('article', { name: 'Homework 3' })
+    expect(within(doneCard).getByText('Done')).toBeInTheDocument()
+    // The widget counts come from the server again (GET /api/dashboard twice: the first load and now).
+    await waitFor(() => expect(fetch.mock.calls.filter(([url]) => url.endsWith('/api/dashboard'))).toHaveLength(2))
+
+    await userEvent.click(within(doneCard).getByRole('button', { name: 'Reopen' }))
+    expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'open' }) }))
+    expect(await screen.findByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('region', { name: /^Done/ })).not.toBeInTheDocument())
+  })
+
+  it('a card that cannot save has no Mark as done button', () => {
+    render(<TaskCard task={base} now={NOW} />)
+    expect(screen.queryByRole('button', { name: 'Mark as done' })).not.toBeInTheDocument()
+  })
+})
+
 describe('Dashboard notes', () => {
   it('sends only the note with PATCH and shows the task the server saved', async () => {
     const fetch = mockServer({ tasks: [base], patch: [{ status: 200, body: { ...base, notes: 'Ask Dana' } }] })

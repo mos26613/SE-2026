@@ -111,14 +111,15 @@ export default function DashboardPage({ token }) {
   const searching = query.trim() !== ''
   const { replaceTask } = search
 
-  // Notes and "Got it" on the deadline notice (US 3.3.3). The saved task replaces the old one in
-  // the list. An expired session signs out like everywhere else; any other error goes back to the
+  // Notes, "Got it" on the deadline notice (US 3.3.3) and Mark as done / Reopen (Bug AB#597). The saved
+  // task replaces the old one in the list; after a status change the widget counts are read again. An expired session signs out like everywhere else; any other error goes back to the
   // card, which shows it.
   const saveTask = useCallback(async (moodleId, changes) => {
     try {
       const updated = await updateTask(token, moodleId, changes)
       setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? updated : t)) }))
       replaceTask(updated) // the same task in the search results, if it is there
+      if ('status' in changes) load() // the widgets count open tasks only (summary.py)
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -126,7 +127,7 @@ export default function DashboardPage({ token }) {
       }
       throw err
     }
-  }, [token, signOut, replaceTask])
+  }, [token, signOut, replaceTask, load])
 
   // Whatever is on screen is saved for the next visit, with the time it came from the server
   // (a saved note included).
