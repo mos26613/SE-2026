@@ -137,6 +137,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
             dir="auto"
             rows={3}
             maxLength={MAX_NOTES_CHARS}
+            // The student pressed "Add a note" or "Edit notes" to type: put the cursor in the box,
+            // after the saved text (Bug 606).
+            autoFocus
+            onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             disabled={saving}
