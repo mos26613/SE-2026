@@ -7,6 +7,7 @@ import { supabase } from '../supabase'
 import { ALL_COURSES, coursesFromTasks, filterByCourse } from '../tasks/courseFilter'
 import './BulkExportPage.css'
 import BackLink from '../components/BackLink'
+import { displayCourseName } from '../tasks/courseName'
 
 const deadlines = (n) => `${n} ${n === 1 ? 'deadline' : 'deadlines'}`
 
@@ -171,7 +172,7 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
                   <select value={course} onChange={(e) => setCourse(e.target.value)}>
                     <option value={ALL_COURSES}>All courses</option>
                     {courses.map((c) => (
-                      <option key={c.key} value={c.key} dir="auto">{c.name} ({c.task_count})</option>
+                      <option key={c.key} value={c.key} dir="auto">{displayCourseName(c.name)} ({c.task_count})</option>
                     ))}
                   </select>
                 </label>
@@ -194,7 +195,7 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
                     <span className="bulk-title" dir="auto">{task.title}</span>
                     {inCalendar.has(task.moodle_id) && <span className="bulk-badge">✓ In calendar</span>}
                     <span className="bulk-details">
-                      {task.course_name && <><span dir="auto">{task.course_name}</span> · </>}
+                      {task.course_name && <><span dir="auto">{displayCourseName(task.course_name)}</span> · </>}
                       {formatDeadline(task.due_date)}
                     </span>
                   </label>
