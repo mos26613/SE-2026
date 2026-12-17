@@ -86,6 +86,9 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
   return (
     <article className={`task-card urgency-${urgency}${done ? ' done' : ''}`} aria-label={task.title}>
+      {/* Bug AB#623: title, course, deadline, status and badge on top; the buttons in a footer at the
+          bottom of the card, so cards side by side end the same way. */}
+      <div className="task-main">
       <h3 className="task-title" dir="auto">{title}</h3>
       <p className="task-course" dir="auto">{task.course_name ? highlight(displayCourseName(task.course_name), query) : 'No course'}</p>
       <p className="task-deadline">
@@ -104,6 +107,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
           {URGENCY[urgency].label}
         </span>
       )}
+      </div>
 
       {task.deadline_change_pending && (
         <div className="deadline-notice" aria-label="Deadline changed">
@@ -165,11 +169,6 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
               <p dir="auto">{task.notes}</p>
             </div>
           )}
-          {onSave && (
-            <button type="button" className="link-button" onClick={startEditing}>
-              {task.notes ? 'Edit notes' : 'Add a note'}
-            </button>
-          )}
         </>
       )}
 
@@ -187,9 +186,24 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
-      {calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed) && (
-        <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
-      )}
+      {/* The card's buttons, at its bottom (Bug AB#623). A done task gets no "Add a note": a note
+          that is already there can still be edited or deleted. */}
+      <div className="task-footer">
+        {onSave && !editing && task.notes && (
+          <>
+            <button type="button" className="link-button" onClick={startEditing}>Edit notes</button>
+            <button type="button" className="link-button note-delete" onClick={() => save({ notes: '' })} disabled={saving}>
+              Delete note
+            </button>
+          </>
+        )}
+        {onSave && !editing && !task.notes && !done && (
+          <button type="button" className="link-button" onClick={startEditing}>Add a note</button>
+        )}
+        {calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed) && (
+          <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
+        )}
+      </div>
     </article>
   )
 }

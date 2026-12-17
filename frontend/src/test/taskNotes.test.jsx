@@ -54,6 +54,22 @@ describe('TaskCard notes', () => {
     expect(screen.getByText('Old note')).toBeInTheDocument()
   })
 
+  it('deletes a saved note in one click (Bug AB#623)', async () => {
+    const onSave = vi.fn().mockResolvedValue()
+    render(<TaskCard task={{ ...base, notes: 'Old note' }} now={NOW} onSave={onSave} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Delete note' }))
+    expect(onSave).toHaveBeenCalledWith({ notes: '' })
+  })
+
+  it('offers no "Add a note" on a done task, but keeps a note it already has (Bug AB#623)', () => {
+    const { rerender } = render(<TaskCard task={{ ...base, status: 'done' }} now={NOW} onSave={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Add a note' })).not.toBeInTheDocument()
+    rerender(<TaskCard task={{ ...base, status: 'done', notes: 'Submitted late' }} now={NOW} onSave={vi.fn()} />)
+    expect(screen.getByText('Submitted late')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit notes' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete note' })).toBeInTheDocument()
+  })
+
   it('puts the cursor in the note box when it opens, after the saved text (Bug 606)', async () => {
     const { unmount } = render(<TaskCard task={base} now={NOW} onSave={vi.fn()} />)
     await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
