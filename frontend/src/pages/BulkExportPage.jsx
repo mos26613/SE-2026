@@ -6,6 +6,7 @@ import { formatDeadline } from '../format'
 import { supabase } from '../supabase'
 import { ALL_COURSES, coursesFromTasks, filterByCourse } from '../tasks/courseFilter'
 import './BulkExportPage.css'
+import BackLink from '../components/BackLink'
 
 const deadlines = (n) => `${n} ${n === 1 ? 'deadline' : 'deadlines'}`
 
@@ -135,10 +136,8 @@ export default function BulkExportPage({ token, waitFor = wait }) {
   return (
     <div className="dashboard bulk-export">
       <header className="dashboard-header">
+        <BackLink to="/google">Back to Google Calendar</BackLink>
         <h1>Export to Google Calendar</h1>
-        <nav className="header-links">
-          <Link to="/google">Back to Google Calendar</Link>
-        </nav>
       </header>
 
       <main>

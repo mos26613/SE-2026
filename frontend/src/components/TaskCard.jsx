@@ -3,11 +3,13 @@ import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
 import CalendarButton from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
+import Icon from './Icon'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
 
 /**
- * One task: title, course, deadline and status (task AB#109).
+ * One task: title, course, deadline and status (task AB#109). The title opens the task on Moodle,
+ * in a new tab, with a small arrow icon that says so (Bug AB#618).
  * A live countdown shows the time left (US 4.2.3, AB#25).
  * Urgent and overdue tasks get a coloured badge and border (US 4.2.4, AB#26, see tasks/urgency.js).
  *
@@ -38,7 +40,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
   const titleText = highlight(task.title, query)
   const title = task.moodle_url ? (
-    <a href={task.moodle_url} target="_blank" rel="noreferrer">{titleText}</a>
+    <a href={task.moodle_url} target="_blank" rel="noreferrer">
+      {titleText}
+      <Icon name="external" className="title-external" />
+    </a>
   ) : (
     titleText
   )
