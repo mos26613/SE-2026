@@ -7,6 +7,7 @@ import Icon from './Icon'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
 import { deadlineOf } from '../tasks/sections'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
+import { displayCourseName } from '../tasks/courseName'
 
 /**
  * One task: title, course, deadline and status (task AB#109). The title opens the task on Moodle,
@@ -86,7 +87,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   return (
     <article className={`task-card urgency-${urgency}${done ? ' done' : ''}`} aria-label={task.title}>
       <h3 className="task-title" dir="auto">{title}</h3>
-      <p className="task-course" dir="auto">{task.course_name ? highlight(task.course_name, query) : 'No course'}</p>
+      <p className="task-course" dir="auto">{task.course_name ? highlight(displayCourseName(task.course_name), query) : 'No course'}</p>
       <p className="task-deadline">
         <span className="visually-hidden">Deadline: </span>
         <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>
