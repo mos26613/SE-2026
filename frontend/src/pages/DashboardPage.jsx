@@ -5,7 +5,6 @@ import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import CourseFilter from '../components/CourseFilter'
 import DeadlineFilter from '../components/DeadlineFilter'
-import ExportMenu from '../components/ExportMenu'
 import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
@@ -193,11 +192,10 @@ export default function DashboardPage({ token }) {
       <header className="dashboard-header">
         <h1>My tasks</h1>
         <nav className="header-links" aria-label="Dashboard">
+          {/* US 4.3.5 (AB#607): one Calendar link; Google Calendar and the .ics/.csv export are its tabs.
+              "Hide personal information" (/redact) is part of "Appeal a grade"; its page stays at /redact. */}
           <Link to="/calendar">Calendar</Link>
-          <Link to="/google">Google Calendar</Link>
           <Link to="/appeal">Appeal a grade</Link>
-          <Link to="/redact">Hide personal information</Link>
-          <ExportMenu token={token} onUnauthorized={signOut} />
           <button type="button" className="link-button" onClick={signOut}>Sign out</button>
         </nav>
       </header>

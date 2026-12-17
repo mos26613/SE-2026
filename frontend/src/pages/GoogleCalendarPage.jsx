@@ -15,7 +15,7 @@ import CalendarStatusPanel from '../components/CalendarStatusPanel'
  * When connected, the status panel (US 4.4.4, AB#459) shows the calendar's last sync with Moodle and
  * the events the sync updated; if Google refused the access, the page asks to connect again.
  */
-export default function GoogleCalendarPage({ token, redirect = (url) => window.location.assign(url) }) {
+export default function GoogleCalendarPage({ token, redirect = (url) => window.location.assign(url), embedded = false }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [state, setState] = useState({ status: 'loading', google: null, error: '' })
@@ -75,14 +75,21 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
   const google = state.google
 
   return (
-    <div className="dashboard google-page">
-      <header className="dashboard-header">
-        <h1>Google Calendar</h1>
-        <nav className="header-links">
-          <Link to="/google/export">Export deadlines</Link>
-          <Link to="/">Back to my tasks</Link>
+    <div className={embedded ? 'google-page' : 'dashboard google-page'}>
+      {/* Inside the Calendar page's tabs (US 4.3.5): no page header, the export link stays. */}
+      {embedded ? (
+        <nav className="header-links tab-links">
+          <Link to="/google/export">Export deadlines to Google Calendar</Link>
         </nav>
-      </header>
+      ) : (
+        <header className="dashboard-header">
+          <h1>Google Calendar</h1>
+          <nav className="header-links">
+            <Link to="/google/export">Export deadlines</Link>
+            <Link to="/">Back to my tasks</Link>
+          </nav>
+        </header>
+      )}
 
       <main>
         {notice && <p className="google-notice" role="status">{notice}</p>}
