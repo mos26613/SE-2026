@@ -101,8 +101,9 @@ MAX_NOTES_CHARS = 2000
 class TaskUpdate(BaseModel):
     """PATCH /api/tasks/{moodle_id} (US 3.3.3): what the student may change on a task.
 
-    Only their own notes, and "I saw that the deadline changed". The title, the description and the
-    deadline come from Moodle, and the status is not part of this story: any other field is rejected.
+    Their own notes, "I saw that the deadline changed", and whether the task is done (Bug AB#597:
+    "Mark as done" / "Reopen" on the card). The title, the description and the deadline come from
+    Moodle: any other field is rejected. The sync never writes the status, so a task marked done stays done.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -111,11 +112,14 @@ class TaskUpdate(BaseModel):
     acknowledge_deadline_change: Optional[Literal[True]] = Field(
         None, description="true hides the 'deadline changed' notice"
     )
+    status: Optional[Literal["open", "done"]] = Field(
+        None, description="'done' marks the task as done, 'open' reopens it"
+    )
 
     @model_validator(mode="after")
     def _something_to_change(self) -> "TaskUpdate":
-        if "notes" not in self.model_fields_set and self.acknowledge_deadline_change is None:
-            raise ValueError("Send notes, acknowledge_deadline_change, or both")
+        if "notes" not in self.model_fields_set and self.acknowledge_deadline_change is None and self.status is None:
+            raise ValueError("Send notes, acknowledge_deadline_change or status")
         return self
 
     def changes(self) -> dict:
@@ -125,6 +129,8 @@ class TaskUpdate(BaseModel):
             changes["notes"] = (self.notes or "").strip() or None
         if self.acknowledge_deadline_change:
             changes.update(deadline_change_pending=False, previous_due_date=None)
+        if self.status is not None:
+            changes["status"] = self.status
         return changes
 
 
