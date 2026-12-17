@@ -361,3 +361,17 @@ a { color: var(--accent); }
 .calendar-event.personal { background: #ede7f6; color: #1d2330; }
 @media (prefers-color-scheme: dark) { .calendar-event.personal { background: #3b2d5c; color: #e7eaf0; } }
 
+
+/* Calendar page with tabs (US 4.3.5, AB#607) */
+.calendar-hub { max-width: 1100px; margin: 0 auto; padding: 0 16px 5rem; }
+.calendar-tabs { display: flex; gap: 0.25rem; margin: 0.5rem 0 1rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.calendar-tab { padding: 0.5rem 0.9rem; border-radius: 6px 6px 0 0; text-decoration: none; color: inherit; border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; }
+.calendar-tab:hover { background: var(--card); }
+.calendar-tab.active { background: var(--card); border-color: var(--border); font-weight: 600; }
+.section-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.tab-links { margin-bottom: 0.75rem; }
+.export-tab-help { padding-inline-start: 1.2rem; line-height: 1.6; }
+.export-tab .export-menu { margin: 0.5rem 0 1rem; }
+@media (max-width: 600px) {
+  .calendar-tab { min-height: 44px; display: inline-flex; align-items: center; }
+}
