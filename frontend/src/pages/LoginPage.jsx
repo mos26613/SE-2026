@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '../config'
 import { supabase } from '../supabase'
+import PasswordInput from '../components/PasswordInput'
 
 // PLACEHOLDER until User Story 1.1.2 (AB#188, student sign-in). Just enough to get a
 // Supabase session so the dashboard can call the API. Password reset (US 1.1.3) starts from the
@@ -40,10 +41,7 @@ export default function LoginPage() {
           Email
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
         </label>
-        <label>
-          Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
-        </label>
+        <PasswordInput label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
         {error && <p role="alert" className="error-text">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         <Link to="/forgot-password">Forgot password?</Link>
