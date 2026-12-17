@@ -137,8 +137,6 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover, select:hover, textarea:hover { border-color: #3d4570; }
 }
 
-.search-bar input { padding: 0.75rem 2.5rem 0.75rem 1rem; border-radius: 12px; box-shadow: var(--shadow-sm); }
-.search-bar input:focus { outline: none; }
 
 /* --- Cards --------------------------------------------------------------------------------- */
 .widget, .task-card, .status, .google-panel, .calendar-status, .text-preview, .bulk-list, .google-notice {
@@ -205,14 +203,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .app-title h1 { margin: 0; font-size: 2rem; line-height: 1.1; }
 .app-name { margin: 0 0 0.1rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
 .brand-mark { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--brand); color: #ffffff; font-size: 1.55rem; box-shadow: 0 6px 16px rgb(79 70 229 / 0.35); transform: rotate(-4deg); }
-.sign-out { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); padding: 0.5rem 0.6rem; }
-.sign-out:hover:not(:disabled) { color: var(--danger); text-decoration: none; }
-.nav-bar .sign-out { margin-inline-start: auto; }
 
-.nav-bar { grid-column: 1 / -1; gap: 0.25rem; padding: 0.35rem; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
-.nav-bar a { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.9rem; border-radius: 10px; color: var(--text); text-decoration: none; font-weight: 500; transition: background-color 0.15s, color 0.15s; }
-.nav-bar a .icon { color: var(--accent); font-size: 1.1em; }
-.nav-bar a:hover { background: var(--accent-soft); color: var(--accent); }
 
 /* The Calendar page's Export tab: the two exports as buttons with icons, side by side. */
 .export-menu { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.5rem 0 1rem; }
@@ -230,8 +221,6 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
   .app-title h1 { font-size: 1.5rem; }
   .brand-mark { width: 40px; height: 40px; font-size: 1.3rem; }
   .app-name { display: none; }
-  .nav-bar { display: grid; grid-template-columns: 1fr 1fr auto; }
-  .nav-bar a { padding: 0.5rem 0.6rem; font-size: 0.92rem; }
   /* Sign out as an icon on a phone; the hidden text still names the button. */
   .sign-out-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .sign-out .icon { font-size: 1.25rem; }
@@ -314,12 +303,43 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .course-clear { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; margin-inline-start: -0.25rem; border-radius: 999px; background: var(--card); border: 1px solid var(--border); box-shadow: none; color: var(--muted); font-size: 0.95rem; }
 .course-clear:hover { color: var(--danger); border-color: var(--danger); }
 
-.last-synced { margin: 0; justify-self: end; align-self: start; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.8rem; border-radius: 999px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
+.last-synced { margin: 0; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.8rem; border-radius: 999px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
 .last-synced time { color: var(--text); font-weight: 600; }
 .sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgb(34 197 94 / 0.2); animation: sync-pulse 2.4s ease-in-out infinite; }
 @keyframes sync-pulse { 50% { box-shadow: 0 0 0 5px rgb(34 197 94 / 0.08); } }
 @media (max-width: 599px) {
-  .app-header > .last-synced { grid-column: 1 / -1; justify-self: start; white-space: normal; }
 }
 .password-label { display: grid; gap: 0.35rem; }
 .password-label > label { font-weight: 500; }
+
+/* --- Header corner, page buttons, toolbar and search magnifier (Bug AB#621) -------------------- */
+.header-corner { justify-self: end; align-self: start; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; justify-content: flex-end; }
+.sign-out { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.4rem 0.85rem; border-radius: 999px; background: var(--card); color: var(--muted); border: 1px solid var(--border); box-shadow: var(--shadow-sm); font-size: 0.88rem; }
+.sign-out:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); background: var(--card); }
+
+.page-buttons { grid-column: 1 / -1; gap: 0.75rem; }
+.page-button { display: inline-flex; align-items: center; gap: 0.65rem; padding: 0.55rem 1.1rem 0.55rem 0.55rem; border-radius: 14px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--text); font-weight: 600; text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.page-button:hover { border-color: var(--accent); box-shadow: var(--shadow-md); transform: translateY(-1px); text-decoration: none; }
+.page-button-icon { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 1.1rem; }
+
+.task-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 1rem 0 0.75rem; }
+.task-toolbar .deadline-filter, .task-toolbar .course-filter { margin: 0; }
+
+/* The search box starts as a round magnifier and opens when it gets the focus or has text. */
+.task-toolbar .search-bar { margin: 0 0 0 auto; }
+.search-icon { position: absolute; inset-inline-start: 0.8rem; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 1.1rem; pointer-events: none; }
+.search-bar input#task-search { width: 2.9rem; height: 2.9rem; padding: 0 0 0 2.6rem; border-radius: 999px; box-shadow: var(--shadow-sm); cursor: pointer; transition: width 0.25s ease, box-shadow 0.15s, border-color 0.15s; }
+.search-bar input::placeholder { color: transparent; }
+.search-bar input:hover { border-color: var(--accent); }
+.search-bar input#task-search:focus, .search-bar input#task-search:not(:placeholder-shown) { width: min(18rem, 80vw); padding-inline-end: 2.5rem; cursor: text; outline: none; }
+.search-bar input:focus::placeholder { color: var(--muted); }
+@media (max-width: 599px) {
+  .task-toolbar .search-bar { margin: 0; }
+  .task-toolbar .search-bar:focus-within, .task-toolbar .search-bar:has(input:not(:placeholder-shown)) { flex-basis: 100%; order: -1; }
+  .search-bar input#task-search:focus, .search-bar input#task-search:not(:placeholder-shown) { width: 100%; }
+  .header-corner { display: contents; }
+  .header-corner > .sign-out { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; }
+  .header-corner > .last-synced { grid-column: 1 / -1; grid-row: 2; justify-self: start; white-space: normal; }
+  .page-buttons { grid-row: 3; }
+  .page-buttons { display: grid; grid-template-columns: 1fr 1fr; }
+}
