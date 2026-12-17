@@ -59,9 +59,11 @@ test('TC: export the upcoming deadlines as an ICS calendar file and a CSV file (
   const saved = Object.fromEntries((await (await request.get(`${API_URL}/api/tasks`)).json()).map((t) => [t.moodle_id, t]))
   let firstIcs
 
-  await test.step('1. Sign in: the dashboard header offers both exports', async () => {
+  await test.step('1. Sign in: the Export menu in the dashboard header offers both exports', async () => {
     await signIn(page)
     await expect(page.getByText(`${ALL_TASKS.length} tasks from ${COURSE_COUNT} courses`)).toBeVisible()
+    // Both exports are in one menu (Bug AB#617). It stays open while a file downloads.
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
     await expect(icsButton).toBeVisible()
     await expect(csvButton).toBeVisible()
   })

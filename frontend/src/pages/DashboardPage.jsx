@@ -6,6 +6,7 @@ import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import CourseFilter from '../components/CourseFilter'
 import DeadlineFilter from '../components/DeadlineFilter'
 import ExportMenu from '../components/ExportMenu'
+import Icon from '../components/Icon'
 import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
@@ -28,7 +29,8 @@ function formatSavedAt(savedAt) {
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, links incl. Google Calendar (US 4.4.1, AB#31), export upcoming deadlines (US 3.4.2, AB#434), sign out)
+ *   header (title, Export menu with the upcoming deadlines (US 3.4.2, AB#434), sign out, then the
+ *     page links incl. Google Calendar (US 4.4.1, AB#31), with icons (Bug AB#617))
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
@@ -190,15 +192,28 @@ export default function DashboardPage({ token }) {
     <div className="dashboard">
       {/* US 4.1.4: keyboard users can jump past the header links straight to the tasks. */}
       <a className="skip-link" href="#main-content">Skip to tasks</a>
-      <header className="dashboard-header">
-        <h1>My tasks</h1>
-        <nav className="header-links" aria-label="Dashboard">
-          <Link to="/calendar">Calendar</Link>
-          <Link to="/google">Google Calendar</Link>
-          <Link to="/appeal">Appeal a grade</Link>
-          <Link to="/redact">Hide personal information</Link>
+      {/* Bug AB#617: the app's name and the actions (Export, Sign out) on top, the pages under them
+          as a bar of links with icons. */}
+      <header className="dashboard-header app-header">
+        <div className="app-title">
+          <span className="brand-mark"><Icon name="check" /></span>
+          <div>
+            <p className="app-name">Smart Student Task Hub</p>
+            <h1>My tasks</h1>
+          </div>
+        </div>
+        <div className="header-actions">
           <ExportMenu token={token} onUnauthorized={signOut} />
-          <button type="button" className="link-button" onClick={signOut}>Sign out</button>
+          <button type="button" className="link-button sign-out" onClick={signOut}>
+            <Icon name="logout" />
+            <span className="sign-out-text">Sign out</span>
+          </button>
+        </div>
+        <nav className="header-links nav-bar" aria-label="Dashboard">
+          <Link to="/calendar"><Icon name="calendar" />Calendar</Link>
+          <Link to="/google"><Icon name="calendarCheck" />Google Calendar</Link>
+          <Link to="/appeal"><Icon name="scale" />Appeal a grade</Link>
+          <Link to="/redact"><Icon name="eyeOff" />Hide personal information</Link>
         </nav>
       </header>
 
