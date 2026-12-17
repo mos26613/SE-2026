@@ -3,11 +3,35 @@
 Used by the system test of "forgot password" (frontend/e2e/password-reset.e2e.js, Test Case for US 1.1.3).
 It must not exist outside dev mode.
 """
+import pytest
 from fastapi.testclient import TestClient
 
 from app import main
 from app.config import Settings, get_settings
-from tests.test_password_reset import EMAIL, NEW_PASSWORD, clock, client, resetter  # noqa: F401 (fixtures)
+from app.routers import auth as auth_module
+from app.routers.auth import MemoryRegistrar, MemoryResetter
+from tests.test_password_reset import EMAIL, NEW_PASSWORD, Clock
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def resetter(monkeypatch, clock):
+    registrar = MemoryRegistrar()
+    registrar.emails.add(EMAIL)
+    r = MemoryResetter(known_emails=lambda: registrar.emails, clock=clock)
+    monkeypatch.setattr(auth_module, "_memory_resetter", r)
+    return r
+
+
+@pytest.fixture
+def client(resetter):
+    main.app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, supabase_url="")
+    yield TestClient(main.app)
+    main.app.dependency_overrides.clear()
 
 
 def test_it_gives_the_token_of_the_email_that_was_requested(client, resetter):
