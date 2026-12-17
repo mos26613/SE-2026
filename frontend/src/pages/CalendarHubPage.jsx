@@ -5,6 +5,7 @@ import { supabase } from '../supabase'
 import BulkExportPage from './BulkExportPage'
 import CalendarPage from './CalendarPage'
 import GoogleCalendarPage from './GoogleCalendarPage'
+import BackLink from '../components/BackLink'
 
 /**
  * One Calendar page with tabs (User Story 4.3.5, AB#607), linked once from the dashboard header.
@@ -26,10 +27,8 @@ export default function CalendarHubPage({ token, tab: forcedTab, googleView = 's
   return (
     <div className="calendar-hub">
       <header className="dashboard-header">
+        <BackLink to="/">Back to my tasks</BackLink>
         <h1>Calendar</h1>
-        <nav className="header-links">
-          <Link to="/">Back to my tasks</Link>
-        </nav>
       </header>
       <CalendarTabs active={tab} />
 

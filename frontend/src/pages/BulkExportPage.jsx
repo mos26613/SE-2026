@@ -6,6 +6,7 @@ import { formatDeadline } from '../format'
 import { supabase } from '../supabase'
 import { ALL_COURSES, coursesFromTasks, filterByCourse } from '../tasks/courseFilter'
 import './BulkExportPage.css'
+import BackLink from '../components/BackLink'
 
 const deadlines = (n) => `${n} ${n === 1 ? 'deadline' : 'deadlines'}`
 
@@ -137,9 +138,7 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
       {/* Inside the Calendar page's Google tab (US 4.3.5) the title is a section heading. */}
       <header className={embedded ? 'section-header' : 'dashboard-header'}>
         {embedded ? <h2>Export to Google Calendar</h2> : <h1>Export to Google Calendar</h1>}
-        <nav className="header-links">
-          <Link to="/google">Back to Google Calendar</Link>
-        </nav>
+        {!embedded && <BackLink to="/google">Back to Google Calendar</BackLink>}
       </header>
 
       <main>

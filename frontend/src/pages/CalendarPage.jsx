@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { deleteReminder, fetchReminders, fetchSemester, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import { formatDeadline } from '../format'
 import SemesterSettings from '../components/SemesterSettings'
 import { personalItems } from '../calendar/personal'
 import { clampDay, inSemester, parseSemester, periodInSemester } from '../calendar/semester'
+import BackLink from '../components/BackLink'
 import {
   addDays,
   addMonths,
@@ -119,10 +120,8 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
       {/* Inside the Calendar page's tabs (US 4.3.5) the page header is the tabs' one. */}
       {!embedded && (
         <header className="dashboard-header">
+          <BackLink to="/">Back to my tasks</BackLink>
           <h1>Semester calendar</h1>
-          <nav className="header-links">
-            <Link to="/">Back to my tasks</Link>
-          </nav>
         </header>
       )}
 

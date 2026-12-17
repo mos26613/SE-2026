@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { disconnectGoogle, fetchGoogleStatus, startGoogleConnect } from '../api'
 import { supabase } from '../supabase'
 import CalendarStatusPanel from '../components/CalendarStatusPanel'
+import BackLink from '../components/BackLink'
 
 /**
  * Connect or disconnect a Google account (User Story 4.4.1, AB#31). Page: /google, linked from the
@@ -83,10 +84,10 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
         </nav>
       ) : (
         <header className="dashboard-header">
+          <BackLink to="/">Back to my tasks</BackLink>
           <h1>Google Calendar</h1>
           <nav className="header-links">
             <Link to="/google/export">Export deadlines</Link>
-            <Link to="/">Back to my tasks</Link>
           </nav>
         </header>
       )}
