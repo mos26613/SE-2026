@@ -172,18 +172,6 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
         </>
       )}
 
-      {onSave && !editing && (
-        // Bug AB#597: the student marks the task done (it moves to "Done") or opens it again.
-        <button
-          type="button"
-          className="link-button done-toggle"
-          onClick={() => save({ status: done ? 'open' : 'done' })}
-          disabled={saving}
-        >
-          {done ? 'Reopen' : 'Mark as done'}
-        </button>
-      )}
-
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
       {/* The card's buttons, at its bottom (Bug AB#623). A done task gets no "Add a note": a note
@@ -199,6 +187,17 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
         )}
         {onSave && !editing && !task.notes && !done && (
           <button type="button" className="link-button" onClick={startEditing}>Add a note</button>
+        )}
+        {onSave && !editing && (
+          // Bug AB#597: the student marks the task done (it moves to "Done") or opens it again.
+          <button
+            type="button"
+            className="link-button done-toggle"
+            onClick={() => save({ status: done ? 'open' : 'done' })}
+            disabled={saving}
+          >
+            {done ? 'Reopen' : 'Mark as done'}
+          </button>
         )}
         {calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed) && (
           <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
