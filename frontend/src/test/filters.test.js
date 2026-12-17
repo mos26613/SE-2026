@@ -22,24 +22,19 @@ describe('dayRange', () => {
     expect(dayRange({ range: 'today' }, NOW)).toEqual({ from: '2026-12-09', to: '2026-12-09' })
   })
 
-  it('this week is Sunday to Saturday, the Israeli week', () => {
-    expect(dayRange({ range: 'week' }, NOW)).toEqual({ from: '2026-12-06', to: '2026-12-12' })
-    // On Sunday and on Saturday it is still the same week.
-    expect(dayRange({ range: 'week' }, new Date('2026-12-06T00:05:00+02:00'))).toEqual({ from: '2026-12-06', to: '2026-12-12' })
-    expect(dayRange({ range: 'week' }, new Date('2026-12-12T23:55:00+02:00'))).toEqual({ from: '2026-12-06', to: '2026-12-12' })
+  it('this week is the next 7 days, like the widget and the assistant (Bug 602)', () => {
+    expect(dayRange({ range: 'week' }, NOW)).toEqual({ from: '2026-12-09', to: '2026-12-16' })
+    // The same on a Saturday night: no reset to Sunday.
+    expect(dayRange({ range: 'week' }, new Date('2026-12-12T23:55:00+02:00'))).toEqual({ from: '2026-12-12', to: '2026-12-19' })
   })
 
   it('a week that crosses into the next month or year', () => {
-    expect(dayRange({ range: 'week' }, new Date('2026-12-31T12:00:00+02:00'))).toEqual({ from: '2026-12-27', to: '2027-01-02' })
+    expect(dayRange({ range: 'week' }, new Date('2026-12-31T12:00:00+02:00'))).toEqual({ from: '2026-12-31', to: '2027-01-07' })
   })
 
-  it('this month is the whole calendar month', () => {
-    const range = dayRange({ range: 'month' }, NOW)
-    expect(range.from).toBe('2026-12-01')
-    expect('2026-12-31' <= range.to).toBe(true)
-    expect('2027-01-01' > range.to).toBe(true)
-    const feb = dayRange({ range: 'month' }, new Date('2027-02-10T12:00:00+02:00'))
-    expect(['2027-02-28' >= feb.from, '2027-02-28' <= feb.to, '2027-03-01' > feb.to]).toEqual([true, true, true])
+  it('this month is the next 30 days, like the assistant (Bug 602)', () => {
+    expect(dayRange({ range: 'month' }, NOW)).toEqual({ from: '2026-12-09', to: '2027-01-08' })
+    expect(dayRange({ range: 'month' }, new Date('2027-02-10T12:00:00+02:00'))).toEqual({ from: '2027-02-10', to: '2027-03-12' })
   })
 
   it('custom: both ends, one end, or swapped when typed the wrong way round', () => {
@@ -74,14 +69,18 @@ describe('matchesFilter / filterTasks', () => {
     expect(ids({ range: 'today' })).toEqual(['today-passed', 'today-late'])
   })
 
-  it('this week: both ends of the week are in, the days around them are out', () => {
-    expect(ids({ range: 'week' })).toEqual(['sunday-start', 'today-passed', 'today-late', 'saturday-end'])
+  it('this week: from now until the same time 7 days later; a deadline that already passed is out (Bug 602)', () => {
+    expect(ids({ range: 'week' })).toEqual(['today-late', 'saturday-end', 'next-sunday'])
+    const week = { range: 'week' }
+    expect(matchesFilter(due('2026-12-16T09:59:00+02:00'), week, NOW)).toBe(true) // 6 days 23:59 hours ahead
+    expect(matchesFilter(due('2026-12-16T10:00:00+02:00'), week, NOW)).toBe(false) // exactly 7 days ahead
+    expect(matchesFilter(due('2026-12-09T09:59:00+02:00'), week, NOW)).toBe(false) // a minute ago
   })
 
-  it('this month: 1 to 31 December', () => {
-    expect(ids({ range: 'month' })).toEqual([
-      'saturday-before', 'sunday-start', 'today-passed', 'today-late', 'saturday-end', 'next-sunday', 'new-years-eve',
-    ])
+  it('this month: from now until the same time 30 days later; a deadline that already passed is out (Bug 602)', () => {
+    expect(ids({ range: 'month' })).toEqual(['today-late', 'saturday-end', 'next-sunday', 'new-years-eve', 'january'])
+    expect(matchesFilter(due('2027-01-08T09:59:00+02:00'), { range: 'month' }, NOW)).toBe(true)
+    expect(matchesFilter(due('2027-01-08T10:00:00+02:00'), { range: 'month' }, NOW)).toBe(false) // exactly 30 days ahead
   })
 
   it('custom: both days included, and open ends', () => {
@@ -97,8 +96,9 @@ describe('matchesFilter / filterTasks', () => {
   })
 
   it('a deadline given in UTC or another offset is placed on its Israel day', () => {
-    expect(matchesFilter(due('2026-12-12T21:59:00Z'), { range: 'week' }, NOW)).toBe(true) // 23:59 Saturday in Israel
-    expect(matchesFilter(due('2026-12-12T22:00:00Z'), { range: 'week' }, NOW)).toBe(false) // 00:00 Sunday in Israel
+    const range = { range: 'custom', from: '2026-12-31', to: '2026-12-31' }
+    expect(matchesFilter(due('2026-12-31T21:59:00Z'), range, NOW)).toBe(true) // 23:59 on 31 December in Israel
+    expect(matchesFilter(due('2026-12-31T22:00:00Z'), range, NOW)).toBe(false) // 00:00 on 1 January in Israel
   })
 })
 
@@ -142,8 +142,8 @@ describe('the URL form', () => {
 describe('describeFilter / isFiltering', () => {
   it('says what is shown', () => {
     expect(describeFilter({ range: 'today' }, NOW)).toBe('due today')
-    expect(describeFilter({ range: 'week' }, NOW)).toBe('due this week')
-    expect(describeFilter({ range: 'month' }, NOW)).toBe('due this month')
+    expect(describeFilter({ range: 'week' }, NOW)).toBe('due in the next 7 days')
+    expect(describeFilter({ range: 'month' }, NOW)).toBe('due in the next 30 days')
     expect(describeFilter({ range: 'custom', from: '2026-12-01', to: '2026-12-15' }, NOW)).toBe('due 1/12/2026 – 15/12/2026')
     expect(describeFilter({ range: 'custom', from: '2026-12-03', to: '2026-12-03' }, NOW)).toBe('due on 3/12/2026')
     expect(describeFilter({ range: 'custom', from: '2026-12-03', to: '' }, NOW)).toBe('due from 3/12/2026')

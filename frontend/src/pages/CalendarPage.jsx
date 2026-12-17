@@ -202,7 +202,7 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
                                 onClick={() => { setDeleteError(''); setSelected(task) }}
                                 title={`${time} ${task.title}`}
                               >
-                                <span className="event-time">{time}</span> <span dir="auto">{task.title}</span>
+                                <span className="event-time">{time}</span> <span className="event-title" dir="auto">{task.title}</span>
                               </button>
                             </li>
                           ))}
