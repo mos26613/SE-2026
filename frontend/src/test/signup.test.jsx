@@ -56,6 +56,24 @@ describe('SignupPage', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('shows the password rule once: as a hint, or as the error instead of it (Bug 605)', async () => {
+    render(<MemoryRouter><SignupPage /></MemoryRouter>)
+    expect(screen.getAllByText(PASSWORD_RULES)).toHaveLength(1) // the hint, before any error
+    await userEvent.type(screen.getByLabelText('Email'), 'new@student.ac.il')
+    await userEvent.type(screen.getByLabelText('Password'), 'abc')
+    await userEvent.type(screen.getByLabelText('Repeat password'), 'abc')
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(PASSWORD_RULES)
+    expect(screen.getAllByText(PASSWORD_RULES)).toHaveLength(1) // the error only
+
+    // Another error (the passwords differ) brings the hint back next to it.
+    await userEvent.clear(screen.getByLabelText('Password'))
+    await userEvent.type(screen.getByLabelText('Password'), 'Secret123')
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The two passwords do not match.')
+    expect(screen.getAllByText(PASSWORD_RULES)).toHaveLength(1)
+  })
+
   it('checks the email in the browser and sends nothing', async () => {
     await fillIn({ email: 'not-an-email' })
     expect(await screen.findByRole('alert')).toHaveTextContent('Please enter a valid email address.')
