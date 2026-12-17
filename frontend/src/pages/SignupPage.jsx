@@ -58,7 +58,8 @@ export default function SignupPage() {
           Repeat password
           <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
         </label>
-        <small>{PASSWORD_RULES}</small>
+        {/* The rule is shown once: as a hint, or as the error when the password breaks it (Bug 605). */}
+        {error !== PASSWORD_RULES && <small>{PASSWORD_RULES}</small>}
         {error && <p role="alert" className="error-text">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
         <Link to="/login">Already have an account? Sign in</Link>

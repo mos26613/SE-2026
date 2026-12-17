@@ -17,7 +17,7 @@ const deadlines = (n) => `${n} ${n === 1 ? 'deadline' : 'deadlines'}`
  *   2. progress: one deadline after the other (calendar/bulkExport.js), with a Stop button
  *   3. summary: what was added, updated, failed and not exported; the last two can be tried again
  */
-export default function BulkExportPage({ token, waitFor = wait }) {
+export default function BulkExportPage({ token, waitFor = wait, embedded = false }) {
   const navigate = useNavigate()
   const [page, setPage] = useState({ status: 'loading', google: null, tasks: [], error: '' })
   const [inCalendar, setInCalendar] = useState(() => new Set())
@@ -133,9 +133,10 @@ export default function BulkExportPage({ token, waitFor = wait }) {
   const choosing = connected && !run && !report
 
   return (
-    <div className="dashboard bulk-export">
-      <header className="dashboard-header">
-        <h1>Export to Google Calendar</h1>
+    <div className={embedded ? 'bulk-export' : 'dashboard bulk-export'}>
+      {/* Inside the Calendar page's Google tab (US 4.3.5) the title is a section heading. */}
+      <header className={embedded ? 'section-header' : 'dashboard-header'}>
+        {embedded ? <h2>Export to Google Calendar</h2> : <h1>Export to Google Calendar</h1>}
         <nav className="header-links">
           <Link to="/google">Back to Google Calendar</Link>
         </nav>

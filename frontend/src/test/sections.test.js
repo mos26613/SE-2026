@@ -62,6 +62,13 @@ describe('groupIntoSections', () => {
     expect(sections[1].tasks.map((t) => t.moodle_id)).toEqual(['today-early', 'today-late'])
   })
 
+  it('puts the tasks marked done in "Done", at the end, whatever their deadline (Bug 597)', () => {
+    const done = (id, due) => ({ ...task(id, due), status: 'done' })
+    const sections = groupIntoSections([done('done-past', '2026-12-01T09:00:00+02:00'), task('today', '2026-12-03T20:00:00+02:00'), done('done-none', null)], NOW)
+    expect(sections.map((s) => s.label)).toEqual(['Today', 'Done'])
+    expect(sections[1].tasks.map((t) => t.moodle_id)).toEqual(['done-past', 'done-none'])
+  })
+
   it('returns no sections for no tasks', () => {
     expect(groupIntoSections([], NOW)).toEqual([])
   })
