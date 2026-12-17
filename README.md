@@ -121,13 +121,14 @@ Current:
 └── README.md
 ```
 
+The system (end-to-end) tests are in Playwright, in `frontend/e2e/`, and run with `npm run test:e2e` from `frontend/`. See [docs/testing/system-tests.md](docs/testing/system-tests.md).
+
 Planned folders, to be added as each subsystem starts:
 
 | Folder | Contents | Epic |
 |---|---|---|
 | `extension/` | Chrome extension (Manifest V3) | 2 |
 | `supabase/` | Database migrations and row-level security policies | 1 |
-| `tests/` | Integration and end-to-end tests (Playwright / Selenium) | all |
 
 ## Getting started
 
