@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { downloadExport } from '../api'
+import Icon from './Icon'
 
 /**
  * Bulk export of all upcoming deadlines (US 3.4.2, AB#434): a calendar file (.ics) for Google
- * Calendar / Outlook / Apple Calendar, or a spreadsheet (.csv). Shown in the dashboard header.
+ * Calendar / Outlook / Apple Calendar, or a spreadsheet (.csv). Shown in the Calendar page's Export tab
+ * (US 4.3.5), as two buttons with icons (Bug AB#617).
  */
 export default function ExportMenu({ token, onUnauthorized }) {
   const [busy, setBusy] = useState('')
@@ -35,10 +37,12 @@ export default function ExportMenu({ token, onUnauthorized }) {
 
   return (
     <div className="export-menu" role="group" aria-label="Export deadlines">
-      <button type="button" className="link-button" onClick={() => exportAs('ics')} disabled={Boolean(busy)}>
+      <button type="button" className="export-option" onClick={() => exportAs('ics')} disabled={Boolean(busy)}>
+        <Icon name="calendar" />
         {busy === 'ics' ? 'Exporting…' : 'Export to calendar (.ics)'}
       </button>
-      <button type="button" className="link-button" onClick={() => exportAs('csv')} disabled={Boolean(busy)}>
+      <button type="button" className="export-option" onClick={() => exportAs('csv')} disabled={Boolean(busy)}>
+        <Icon name="sheet" />
         {busy === 'csv' ? 'Exporting…' : 'Export as CSV'}
       </button>
       {error && <span className="export-error" role="alert">{error}</span>}
