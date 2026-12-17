@@ -54,6 +54,23 @@ describe('TaskCard notes', () => {
     expect(screen.getByText('Old note')).toBeInTheDocument()
   })
 
+  it('puts the cursor in the note box when it opens, after the saved text (Bug 606)', async () => {
+    const { unmount } = render(<TaskCard task={base} now={NOW} onSave={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    expect(screen.getByLabelText('My notes')).toHaveFocus()
+    await userEvent.keyboard('Typed straight away')
+    expect(screen.getByLabelText('My notes')).toHaveValue('Typed straight away')
+    unmount()
+
+    render(<TaskCard task={{ ...base, notes: 'Old note' }} now={NOW} onSave={vi.fn()} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Edit notes' }))
+    const box = screen.getByLabelText('My notes')
+    expect(box).toHaveFocus()
+    expect(box.selectionStart).toBe('Old note'.length)
+    await userEvent.keyboard(' and more')
+    expect(box).toHaveValue('Old note and more')
+  })
+
   it('shows "Saving…" while saving, and the error when saving fails, keeping what was typed', async () => {
     let fail
     const onSave = vi.fn(() => new Promise((_, reject) => { fail = reject }))

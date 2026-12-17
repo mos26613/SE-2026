@@ -86,6 +86,19 @@ describe('CalendarPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('keeps a long title to one line in its day, with the full title on hover and in the details (Bug 608)', async () => {
+    const long = 'הגשת תרגיל מעבדה 10 לא למתן ציון למשוב בלבד'
+    mockTasks([{ moodle_id: '9', title: long, course_name: 'מערכות הפעלה', due_date: '2026-12-09T23:54:00+02:00', status: 'open' }])
+    renderCalendar()
+    const event = await screen.findByRole('button', { name: new RegExp(long) })
+    const title = event.querySelector('.event-title')
+    expect(title).toHaveTextContent(long)
+    expect(title).toHaveAttribute('dir', 'auto') // cut at its own end: the start of a Hebrew title stays visible
+    expect(event).toHaveAttribute('title', `23:54 ${long}`)
+    await userEvent.click(event)
+    expect(screen.getByRole('dialog', { name: long })).toBeInTheDocument()
+  })
+
   it('switches between month and week views and pages through them', async () => {
     mockTasks(TASKS)
     renderCalendar()

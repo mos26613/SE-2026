@@ -205,28 +205,21 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .app-title h1 { margin: 0; font-size: 2rem; line-height: 1.1; }
 .app-name { margin: 0 0 0.1rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
 .brand-mark { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--brand); color: #ffffff; font-size: 1.55rem; box-shadow: 0 6px 16px rgb(79 70 229 / 0.35); transform: rotate(-4deg); }
-.header-actions { display: flex; align-items: center; gap: 0.5rem; }
 .sign-out { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); padding: 0.5rem 0.6rem; }
 .sign-out:hover:not(:disabled) { color: var(--danger); text-decoration: none; }
+.nav-bar .sign-out { margin-inline-start: auto; }
 
 .nav-bar { grid-column: 1 / -1; gap: 0.25rem; padding: 0.35rem; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
 .nav-bar a { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.9rem; border-radius: 10px; color: var(--text); text-decoration: none; font-weight: 500; transition: background-color 0.15s, color 0.15s; }
 .nav-bar a .icon { color: var(--accent); font-size: 1.1em; }
 .nav-bar a:hover { background: var(--accent-soft); color: var(--accent); }
 
-.export-menu { position: relative; }
-.export-toggle { display: inline-flex; align-items: center; gap: 0.45rem; background: var(--card); color: var(--text); border-color: var(--border); }
-.export-toggle .icon { color: var(--accent); }
-.export-toggle:hover, .export-toggle[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.export-chevron { transition: transform 0.15s; }
-.export-toggle[aria-expanded="true"] .export-chevron { transform: rotate(180deg); }
-.export-popover { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; z-index: 30; display: grid; gap: 2px; min-width: 17rem; padding: 0.4rem; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-md); animation: pop-in 0.12s ease-out; }
-.export-popover-title { margin: 0.25rem 0.65rem 0.35rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.export-option { display: flex; align-items: center; gap: 0.65rem; width: 100%; text-align: start; padding: 0.6rem 0.7rem; background: transparent; color: var(--text); border-color: transparent; box-shadow: none; font-weight: 500; white-space: nowrap; }
+/* The Calendar page's Export tab: the two exports as buttons with icons, side by side. */
+.export-menu { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.5rem 0 1rem; }
+.export-option { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.7rem 1.1rem; background: var(--card); color: var(--text); border-color: var(--border); font-weight: 500; }
 .export-option .icon { color: var(--accent); font-size: 1.15em; }
-.export-option:hover:not(:disabled) { background: var(--accent-soft); }
-.export-error { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; width: max-content; max-width: 18rem; }
-@keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.export-option:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.export-error { flex-basis: 100%; }
 
 .widget-icon { position: absolute; top: 0.9rem; inset-inline-end: 0.9rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 1.15rem; }
 .widget-alert .widget-icon { background: #fdecea; color: var(--danger); }
