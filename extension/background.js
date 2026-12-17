@@ -7,6 +7,7 @@ import "./secure_storage.js"; // the login token encrypted at rest (US 2.4.3); s
 import "./auth.js"; // signing in to Task Hub and refreshing the login (US 2.4.5); sets globalThis.TaskHubAuth
 import "./moodle_sites.js"; // which pages are Moodle, running content.js on them (US 2.2.2); sets globalThis.TaskHubSites
 import "./sync_queue.js"; // scraped tasks saved until the backend has them (US 2.2.4); sets globalThis.TaskHubQueue
+import "./assignment_checks.js"; // assignment pages read in the last 24 hours (AB#598); sets globalThis.TaskHubAssignmentChecks
 
 // Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
 // starts it again for the next event, so:
@@ -80,6 +81,8 @@ function statusForCookie(state) {
 // The only place that decides whether a sync may start: at most one passive sync per
 // 15 minutes, and never two at once (US 2.2.3, see sync_scheduler.js).
 const Scheduler = globalThis.TaskHubScheduler.createScheduler({ storage: chrome.storage.local });
+// Which assignment pages content.js already read for a due date today (bug AB#598).
+const AssignmentChecks = globalThis.TaskHubAssignmentChecks.createChecks({ storage: chrome.storage.local });
 
 // The offline queue (US 2.2.4, AB#477): scraped tasks are saved before they are sent, and an alarm
 // sends again what could not be sent, also after Chrome stopped this worker (see sync_queue.js).
@@ -249,6 +252,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     recordScrapeDiagnostics(message.scrapeDiagnostics, sender.tab?.url, message.payload);
     handleScrapedData(message.payload, sender.tab?.url, message.isManual, message.token, message.sessionProblem)
       .then((res) => sendResponse({ success: true, data: res }))
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  // content.js, around its search for assignments without a due date (bug AB#598). Only from a Moodle tab.
+  if (message.type === MSG.CHECKED_ASSIGNMENTS_GET || message.type === MSG.CHECKED_ASSIGNMENTS_SAVE) {
+    if (!sender.tab || !Sites.isMoodleUrl(sender.tab.url)) {
+      sendResponse({ success: false, error: "Not allowed" });
+      return false;
+    }
+    const work = message.type === MSG.CHECKED_ASSIGNMENTS_GET
+      ? AssignmentChecks.recentIds().then((ids) => ({ ids }))
+      : AssignmentChecks.record(message.ids).then(() => ({}));
+    work
+      .then((data) => sendResponse({ success: true, data }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
   }
