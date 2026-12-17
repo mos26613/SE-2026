@@ -1,5 +1,7 @@
+import { useId } from 'react'
 import Icon from './Icon'
 import { ALL_COURSES } from '../tasks/courseFilter'
+import { displayCourseName } from '../tasks/courseName'
 
 /**
  * Filter the dashboard by course (User Story 4.3.2, AB#28, task AB#80).
@@ -9,28 +11,29 @@ import { ALL_COURSES } from '../tasks/courseFilter'
  * student has tasks from one course only: there is nothing to choose.
  */
 export default function CourseFilter({ courses, value, onChange }) {
+  const id = useId()
   if (courses.length < 2 && !value) return null
   return (
     <div className="course-filter">
-      <label>
-        Course{' '}
-        <span className="course-select">
-          <select value={value} onChange={(e) => onChange(e.target.value)}>
-            <option value={ALL_COURSES}>All courses</option>
-            {courses.map((c) => (
-              <option key={c.key} value={c.key} dir="auto">
-                {c.name} ({c.task_count})
-              </option>
-            ))}
-          </select>
-        </span>
-      </label>
-      {/* An × at the end of the box, like the search box's (Bug AB#620); same name as the old link. */}
-      {value && (
-        <button type="button" className="course-clear" aria-label="Show all courses" title="Show all courses" onClick={() => onChange(ALL_COURSES)}>
-          <Icon name="close" />
-        </button>
-      )}
+      <label htmlFor={id}>Course</label>
+      {/* The × sits inside the box, like the search box's (Bug AB#622); same name as the old link,
+          as hidden text so finding the box by its label "Course" never finds the button too. */}
+      <span className={`course-select${value ? ' has-value' : ''}`}>
+        <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value={ALL_COURSES}>All courses</option>
+          {courses.map((c) => (
+            <option key={c.key} value={c.key} dir="auto">
+              {displayCourseName(c.name)} ({c.task_count})
+            </option>
+          ))}
+        </select>
+        {value && (
+          <button type="button" className="course-clear" title="Show all courses" onClick={() => onChange(ALL_COURSES)}>
+            <Icon name="close" />
+            <span className="visually-hidden">Show all courses</span>
+          </button>
+        )}
+      </span>
     </div>
   )
 }
