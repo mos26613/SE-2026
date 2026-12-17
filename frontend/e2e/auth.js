@@ -1,6 +1,14 @@
-// Sign-in for the system tests. The dashboard signs in with Supabase Auth; the run has no Supabase
-// project, so this answers Supabase Auth's two calls (sign in, sign out) for the test student.
-// Everything after sign-in (the dashboard, the backend, the data) is the real thing.
+// Sign-in for the system tests. The dashboard talks to Supabase Auth itself only to sign in, sign
+// out, and read the session that a password reset email link opens. The run has no Supabase project,
+// so this file answers those calls. Every system test uses it: add here what a new test needs.
+//
+// Sign-up (US 1.1.5) and "forgot password" (US 1.1.3) do NOT go to Supabase from the browser: the
+// dashboard sends them to our backend (POST /api/auth/signup, /api/auth/reset-password-request,
+// /api/auth/reset-password-confirm), which in the test run is in dev mode and keeps the accounts in
+// memory. So those flows run through the real backend, and only these helpers are needed:
+//   - addAccount(email, password): after a test signs up a new student, lets them sign in here.
+//   - openPasswordResetLink(page): opens the reset page the way the link in the email does.
+// Any other Supabase Auth call fails with a 404 that names it, so a missing piece shows at once.
 import { expect } from '@playwright/test'
 import { AUTH_URL } from './env.js'
 
@@ -10,48 +18,89 @@ export const STUDENT = {
   password: 'e2e-Password-1',
 }
 
+// The accounts the fake sign-in accepts: the test student, and any a test adds with addAccount().
+// Every account is the backend's one dev-mode student, so they all see the same tasks.
+const accounts = new Map([[STUDENT.email, STUDENT.password]])
+
+/** Lets `email` / `password` sign in through the login page (for a test that signed up a new student). */
+export function addAccount(email, password) {
+  accounts.set(email.trim().toLowerCase(), password)
+}
+
 const base64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
 
-function accessToken() {
+function user(email) {
+  return { id: STUDENT.id, aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() }
+}
+
+function accessToken(email) {
   const now = Math.floor(Date.now() / 1000)
   return [
     base64url({ alg: 'HS256', typ: 'JWT' }),
-    base64url({ sub: STUDENT.id, email: STUDENT.email, role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 }),
+    base64url({ sub: STUDENT.id, email, role: 'authenticated', aud: 'authenticated', iat: now, exp: now + 3600 }),
     'e2e-signature',
   ].join('.')
 }
 
-async function fakeSupabaseAuth(page) {
+function emailFromToken(authorization = '') {
+  try {
+    return JSON.parse(Buffer.from(authorization.replace(/^Bearer /, '').split('.')[1], 'base64url')).email
+  } catch {
+    return null
+  }
+}
+
+/** Answers Supabase Auth for this page. signIn() and openPasswordResetLink() call it; call it yourself before page.goto() otherwise. */
+export async function fakeSupabaseAuth(page) {
   await page.route(`${AUTH_URL}/auth/v1/**`, async (route) => {
-    const url = new URL(route.request().url())
-    if (url.pathname.endsWith('/token')) {
-      const { email, password } = route.request().postDataJSON() ?? {}
-      if (email !== STUDENT.email || password !== STUDENT.password) {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.replace(/^\/auth\/v1/, '')
+
+    // Sign in with email and password (the login page).
+    if (path === '/token') {
+      const { email = '', password } = request.postDataJSON() ?? {}
+      const address = email.trim().toLowerCase()
+      if (accounts.get(address) !== password) {
         return route.fulfill({ status: 400, json: { code: 'invalid_credentials', message: 'Invalid login credentials' } })
       }
       const now = Math.floor(Date.now() / 1000)
       return route.fulfill({
-        json: {
-          access_token: accessToken(),
-          token_type: 'bearer',
-          expires_in: 3600,
-          expires_at: now + 3600,
-          refresh_token: 'e2e-refresh-token',
-          user: { id: STUDENT.id, aud: 'authenticated', role: 'authenticated', email: STUDENT.email, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() },
-        },
+        json: { access_token: accessToken(address), token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'e2e-refresh-token', user: user(address) },
       })
     }
-    if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204 })
-    return route.fulfill({ status: 404, json: { message: 'not faked in the system tests' } })
+    // Who the session belongs to: supabase-js asks this when a reset link opens the page.
+    if (path === '/user' && request.method() === 'GET') {
+      const email = emailFromToken(request.headers().authorization)
+      return email ? route.fulfill({ json: user(email) }) : route.fulfill({ status: 401, json: { message: 'invalid token' } })
+    }
+    if (path === '/logout') return route.fulfill({ status: 204 })
+    return route.fulfill({ status: 404, json: { message: `Supabase Auth ${request.method()} ${path} is not faked in frontend/e2e/auth.js` } })
   })
 }
 
-/** Signs in through the real login page and waits for the dashboard with the student's tasks. */
-export async function signIn(page) {
+/** Signs in through the real login page and waits for the dashboard. */
+export async function signIn(page, { email = STUDENT.email, password = STUDENT.password } = {}) {
   await fakeSupabaseAuth(page)
   await page.goto('/login')
-  await page.getByLabel('Email').fill(STUDENT.email)
-  await page.getByLabel('Password').fill(STUDENT.password)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible()
+}
+
+/**
+ * Opens /reset-password the way the link in the reset email does (#access_token=...&type=recovery),
+ * for `email`. The page then shows the new-password form; the new password goes to the real backend.
+ */
+export async function openPasswordResetLink(page, email = STUDENT.email) {
+  await fakeSupabaseAuth(page)
+  const hash = new URLSearchParams({
+    access_token: accessToken(email.trim().toLowerCase()),
+    expires_in: '3600',
+    expires_at: String(Math.floor(Date.now() / 1000) + 3600),
+    refresh_token: 'e2e-refresh-token',
+    token_type: 'bearer',
+    type: 'recovery',
+  })
+  await page.goto(`/reset-password#${hash}`)
 }

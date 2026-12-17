@@ -8,12 +8,10 @@ its Summary tab), linked to the User Story it tests, and one code file here.
 ## Run all the system tests
 
 One command runs every test; Playwright starts the backend and the dashboard itself and stops them
-at the end.
-
-Windows (cmd):
+at the end. From the project folder (where you cloned the repository):
 
 ```
-cd %USERPROFILE%\Documents\SE-2026\frontend
+cd frontend
 npm ci
 npx playwright install chromium
 npm run test:e2e
@@ -28,6 +26,17 @@ keeps the report as the `system-tests-report` artifact for 30 days.
 The backend is started with `backend\venv` if it exists (set `E2E_PYTHON` to use another Python).
 Ports 8765 (API) and 5199 (dashboard) must be free.
 
+## Where the tests run: Vite, not Docker Compose
+
+The system tests run against the dashboard's **Vite dev server** and the backend started with
+**uvicorn**, both started by Playwright on ports 5199 and 8765. They do **not** use `docker compose up`
+(nginx on port 3000, the production images). So:
+
+- `npm run test:e2e` needs Python with the backend's requirements and Node, not Docker.
+- The Docker images are checked separately, by the CI job **Docker Build & Compose Validation**
+  (image size, contents, and that `/health` answers). Running the system tests against the Docker
+  stack is not set up.
+
 ## What is real and what stands in
 
 | Part | In the test run |
@@ -37,7 +46,8 @@ Ports 8765 (API) and 5199 (dashboard) must be free.
 | Database | The backend's own in-memory store (dev mode, no `SUPABASE_URL`): empty at the start of every run |
 | Test data | Sent through the real sync endpoint `POST /api/tasks/sync`, as the Chrome extension does (`frontend/e2e/global-setup.js`, `frontend/e2e/test-data.js`). Deadlines are relative to the run time |
 | AI (Gemini) | Off (no `GEMINI_API_KEY`). The quick-questions test relies on this to show they need no AI |
-| Supabase Auth (sign-in) | Answered by the test (`frontend/e2e/auth.js`): the real login page is used, but the sign-in call does not reach Supabase |
+| Supabase Auth | Answered by the test (`frontend/e2e/auth.js`): the real login page is used, but the browser's sign-in, sign-out and reset-link session calls do not reach Supabase |
+| Sign-up and forgot password | Real backend endpoints (`/api/auth/signup`, `/api/auth/reset-password-request`, `/api/auth/reset-password-confirm`), in dev mode: accounts kept in memory, no email is sent. The browser never calls Supabase's `/signup` or `/recover` |
 
 The real keys in the root `.env` are never used: the test run overrides them with empty values.
 
@@ -54,7 +64,9 @@ Each `test.step()` in a file is one step of its Test Case, with the same number.
 
 1. Create the Test Case in Azure DevOps (Sprint 4, tag `System Test`), link it to its User Story
    ("Tests"), and fill in the steps and the Summary tab.
-2. Add `frontend/e2e/<name>.e2e.js` (the `.e2e.js` ending keeps it out of Vitest). Use `signIn(page)`
-   from `e2e/auth.js`, and add any data you need to `e2e/test-data.js`. Remember that every test sees
+2. Add `frontend/e2e/<name>.e2e.js` (the `.e2e.js` ending keeps it out of Vitest). From `e2e/auth.js`:
+   `signIn(page)` signs in the test student; after a test signs up a new student through the sign-up
+   page, `addAccount(email, password)` lets that student sign in; `openPasswordResetLink(page)` opens the
+   reset page the way the email link does. Add any data you need to `e2e/test-data.js`. Remember that every test sees
    all the test data, so a new task can change another test's counts.
 3. Add a row to the table above.
