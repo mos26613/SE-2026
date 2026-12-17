@@ -202,6 +202,13 @@ export default function DashboardPage({ token }) {
             <h1>My tasks</h1>
           </div>
         </div>
+        {/* US 3.3.2: how fresh the list is, as a badge in the corner with a green dot (Bug AB#620). */}
+        {state.status === 'ready' && syncedAt && (
+          <p className="last-synced" title="The newest change the sync brought from Moodle">
+            <span className="sync-dot" aria-hidden="true" />
+            Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+          </p>
+        )}
         <nav className="header-links nav-bar" aria-label="Dashboard">
           <Link to="/calendar"><Icon name="calendar" />Calendar</Link>
           <Link to="/appeal"><Icon name="scale" />Appeal a grade</Link>
@@ -214,11 +221,6 @@ export default function DashboardPage({ token }) {
 
       {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}
 
-      {state.status === 'ready' && syncedAt && (
-        <p className="hint last-synced">
-          Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
-        </p>
-      )}
 
       <main id="main-content" tabIndex={-1}>
         {state.status === 'loading' && (

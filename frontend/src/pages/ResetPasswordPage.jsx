@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PASSWORD_RULES, confirmPasswordReset } from '../api'
 import { OPENED_FROM_RECOVERY_LINK, supabase } from '../supabase'
+import PasswordInput from '../components/PasswordInput'
 
 const EXPIRED = 'This reset link is invalid or has expired.'
 
@@ -84,14 +85,8 @@ export default function ResetPasswordPage() {
     <main className="login">
       <h1>Choose a new password</h1>
       <form onSubmit={handleSubmit}>
-        <label>
-          New password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
-        </label>
-        <label>
-          Repeat new password
-          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
-        </label>
+        <PasswordInput label="New password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
+        <PasswordInput label="Repeat new password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
         <small>{PASSWORD_RULES}</small>
         {error && <p role="alert" className="error-text">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button>
