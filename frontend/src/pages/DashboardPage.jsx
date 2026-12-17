@@ -28,8 +28,8 @@ function formatSavedAt(savedAt) {
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, then a bar with the Calendar and Appeal a grade links and Sign out, with icons
- *     (Bug AB#617); Google Calendar and the export are tabs of the Calendar page (US 4.3.5, AB#607))
+ *   header (title, the sync badge and Sign out in the corner, then Calendar and Appeal a grade as
+ *     two buttons with icons (Bugs AB#617, AB#621); Google Calendar and the export are tabs of the Calendar page (US 4.3.5, AB#607))
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
@@ -191,8 +191,7 @@ export default function DashboardPage({ token }) {
     <div className="dashboard">
       {/* US 4.1.4: keyboard users can jump past the header links straight to the tasks. */}
       <a className="skip-link" href="#main-content">Skip to tasks</a>
-      {/* Bug AB#617: the app's name on top, the pages and Sign out under it as a bar of links with
-          icons. US 4.3.5 (AB#607): one Calendar link; Google Calendar and the .ics/.csv export are its
+      {/* Bug AB#617: the app's name on top, with a logo mark. US 4.3.5 (AB#607): one Calendar link; Google Calendar and the .ics/.csv export are its
           tabs. "Hide personal information" (/redact) is part of "Appeal a grade"; its page stays at /redact. */}
       <header className="dashboard-header app-header">
         <div className="app-title">
@@ -202,20 +201,24 @@ export default function DashboardPage({ token }) {
             <h1>My tasks</h1>
           </div>
         </div>
-        {/* US 3.3.2: how fresh the list is, as a badge in the corner with a green dot (Bug AB#620). */}
-        {state.status === 'ready' && syncedAt && (
-          <p className="last-synced" title="The newest change the sync brought from Moodle">
-            <span className="sync-dot" aria-hidden="true" />
-            Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
-          </p>
-        )}
-        <nav className="header-links nav-bar" aria-label="Dashboard">
-          <Link to="/calendar"><Icon name="calendar" />Calendar</Link>
-          <Link to="/appeal"><Icon name="scale" />Appeal a grade</Link>
-          <button type="button" className="link-button sign-out" onClick={signOut}>
+        {/* Bug AB#621: the sync badge and Sign out in the top corner; the two pages as two buttons
+            of their own under the title. */}
+        <div className="header-corner">
+          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
+          {state.status === 'ready' && syncedAt && (
+            <p className="last-synced" title="The newest change the sync brought from Moodle">
+              <span className="sync-dot" aria-hidden="true" />
+              Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+            </p>
+          )}
+          <button type="button" className="sign-out" onClick={signOut}>
             <Icon name="logout" />
             <span className="sign-out-text">Sign out</span>
           </button>
+        </div>
+        <nav className="header-links page-buttons" aria-label="Dashboard">
+          <Link className="page-button" to="/calendar"><span className="page-button-icon"><Icon name="calendar" /></span>Calendar</Link>
+          <Link className="page-button" to="/appeal"><span className="page-button-icon"><Icon name="scale" /></span>Appeal a grade</Link>
         </nav>
       </header>
 
@@ -256,9 +259,12 @@ export default function DashboardPage({ token }) {
 
         {state.status === 'ready' && state.tasks.length > 0 && (
           <>
-            <SearchBar onSearch={setQuery} />
-            <DeadlineFilter filter={filter} onChange={setFilter} />
-            <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
+            {/* One toolbar row: the range, the course and the search magnifier (Bug AB#621). */}
+            <div className="task-toolbar">
+              <DeadlineFilter filter={filter} onChange={setFilter} />
+              <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
+              <SearchBar onSearch={setQuery} />
+            </div>
           </>
         )}
 
