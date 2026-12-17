@@ -72,6 +72,22 @@ describe('when the button is shown (tasks 450, 453)', () => {
     expect(within(card('Reading')).queryByRole('button', { name: /^(Add to|Update in) calendar$/ })).not.toBeInTheDocument() // no deadline
   })
 
+  it('is not offered on a task whose deadline passed, unless it is already in the calendar (Bug 604)', async () => {
+    mockApi({ calendar: { connected: true, in_calendar: { old2: '2026-12-01T10:00:00Z' } } })
+    TASKS.push(
+      { moodle_id: 'old1', title: 'Old quiz', course_name: 'Calculus', due_date: '2026-12-05T10:00:00+02:00', status: 'open' },
+      { moodle_id: 'old2', title: 'Old lab', course_name: 'Physics', due_date: '2026-12-06T10:00:00+02:00', status: 'open' },
+    )
+    try {
+      await open()
+      expect(within(card('Old quiz')).queryByRole('button', { name: /calendar/ })).not.toBeInTheDocument()
+      expect(within(card('Old lab')).getByText('In calendar')).toBeInTheDocument() // already added: kept
+      expect(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' })).toBeEnabled()
+    } finally {
+      TASKS.splice(-2)
+    }
+  })
+
   it('shows the "In calendar" badge on a task already added, with "Update in calendar"', async () => {
     mockApi()
     await open()
