@@ -355,3 +355,18 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
   .page-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   .page-button { padding-inline-end: 0.6rem; font-size: 0.92rem; }
 }
+
+/* --- Card layout and note buttons (Bug AB#623) --------------------------------------------------- */
+/* The card is a column: the top part keeps its two-column grid, the footer sits at the bottom. */
+.task-card { display: flex; flex-direction: column; gap: 0.3rem; }
+.task-main { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; }
+.task-footer { margin-top: auto; padding-top: 0.6rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
+.task-footer:empty { display: none; }
+.task-footer .calendar-export { margin: 0 0 0 auto; }
+.note-delete { color: var(--danger); }
+.task-card.done { opacity: 0.8; }
+.task-card.done .task-title { text-decoration: line-through; text-decoration-color: var(--muted); }
+@media (max-width: 599px) { .task-main { gap: 0.25rem 0.6rem; } }
+/* "Mark as done" / "Reopen" (Bug AB#597), when it is on the card, goes at the right of the footer. */
+.task-footer .done-toggle { margin-inline-start: auto; }
+.task-footer .done-toggle ~ .calendar-export { margin-left: 0; }
