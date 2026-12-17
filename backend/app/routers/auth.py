@@ -260,6 +260,12 @@ class MemoryResetter:
         self.signed_out.append(email)
         return True
 
+    def latest_token(self, email: str) -> str | None:
+        """The newest unused, unexpired reset token for `email`: what the email would carry (dev mode only)."""
+        now = self._clock()
+        found = [(expires, token) for token, (e, expires) in self._tokens.items() if e == email and expires > now]
+        return max(found)[1] if found else None
+
 
 class SupabaseResetter:
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None) -> None:
@@ -338,6 +344,21 @@ def reset_password_request(body: ResetRequest, resetter: PasswordResetter = Depe
         # Logged, but the caller still gets the generic answer: an error here must not reveal anything.
         log.exception("Password reset request failed")
     return ResetRequestResponse(message=RESET_REQUEST_MESSAGE)
+
+
+@router.get("/dev/reset-link", include_in_schema=False)
+def dev_reset_link(email: EmailStr, settings: Settings = Depends(get_settings)):
+    """Dev mode only: the reset token that the email would have carried, since dev mode sends no email.
+
+    The system tests (frontend/e2e/password-reset.e2e.js) open the reset page with it, like the link in
+    the email. With SUPABASE_URL set (staging, production) this does not exist: 404, like any unknown path.
+    """
+    if not settings.dev_mode:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    token = _memory_resetter.latest_token(email.lower())
+    if token is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No reset link was requested for this email")
+    return {"access_token": token}
 
 
 @router.post("/reset-password-confirm", response_model=ResetConfirmResponse)
