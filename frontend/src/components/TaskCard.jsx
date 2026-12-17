@@ -4,6 +4,7 @@ import { formatDeadline } from '../format'
 import CalendarButton from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
+import { deadlineOf } from '../tasks/sections'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
 
 /**
@@ -26,11 +27,14 @@ import { containsMatch, highlight, snippet } from '../tasks/highlight'
  *
  * `calendar` (optional, US 4.4.2, AB#449): { connected, addedAt, onAdd }. When Google is connected and
  * the task has a deadline, the card has an "Add to calendar" button (components/CalendarButton.jsx),
- * and an "In calendar" badge once `addedAt` is set.
+ * and an "In calendar" badge once `addedAt` is set. A deadline that has passed is not offered for adding,
+ * as on the bulk export screen (Bug 604); a task already in the calendar keeps its badge and "Update".
  */
 export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
   const done = task.status === 'done'
   const urgency = urgencyOf(task, now)
+  const deadline = deadlineOf(task)
+  const deadlinePassed = Boolean(deadline) && deadline < (now ?? new Date())
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
@@ -165,7 +169,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
-      {calendar?.connected && task.due_date && (
+      {calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed) && (
         <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
       )}
     </article>
