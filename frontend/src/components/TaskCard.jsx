@@ -159,6 +159,18 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
         </>
       )}
 
+      {onSave && !editing && (
+        // Bug AB#597: the student marks the task done (it moves to "Done") or opens it again.
+        <button
+          type="button"
+          className="link-button done-toggle"
+          onClick={() => save({ status: done ? 'open' : 'done' })}
+          disabled={saving}
+        >
+          {done ? 'Reopen' : 'Mark as done'}
+        </button>
+      )}
+
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
       {calendar?.connected && task.due_date && (
