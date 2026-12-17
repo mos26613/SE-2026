@@ -59,9 +59,11 @@ test('TC: export the upcoming deadlines as an ICS calendar file and a CSV file (
   const saved = Object.fromEntries((await (await request.get(`${API_URL}/api/tasks`)).json()).map((t) => [t.moodle_id, t]))
   let firstIcs
 
-  await test.step('1. Sign in: the dashboard header offers both exports', async () => {
+  await test.step('1. Sign in and open the Export tab of the Calendar page: it offers both exports', async () => {
     await signIn(page)
     await expect(page.getByText(`${ALL_TASKS.length} tasks from ${COURSE_COUNT} courses`)).toBeVisible()
+    // US 4.3.5 (AB#607): the exports moved from the dashboard header to the Calendar page's Export tab.
+    await page.goto('/calendar?tab=export')
     await expect(icsButton).toBeVisible()
     await expect(csvButton).toBeVisible()
   })
