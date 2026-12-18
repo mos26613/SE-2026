@@ -15,7 +15,9 @@ export default function CourseFilter({ courses, value, onChange }) {
   if (courses.length < 2 && !value) return null
   return (
     <div className="course-filter">
-      <label htmlFor={id}>Course</label>
+      {/* "All courses" in the box already says what it is, so the label is for screen readers only
+          (Bug AB#624). */}
+      <label htmlFor={id} className="visually-hidden">Course</label>
       {/* The × sits inside the box, like the search box's (Bug AB#622); same name as the old link,
           as hidden text so finding the box by its label "Course" never finds the button too. */}
       <span className={`course-select${value ? ' has-value' : ''}`}>

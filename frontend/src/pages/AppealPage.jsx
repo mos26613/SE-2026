@@ -9,6 +9,8 @@ import { releaseFlattened } from '../redaction/flatten'
 import { redactText } from '../redaction/marks'
 import { supabase } from '../supabase'
 import BackLink from '../components/BackLink'
+import Icon from '../components/Icon'
+import PageTitle from '../components/PageTitle'
 
 /**
  * User Story 5.4.1 (AB#47): submit the grader's comments and my answer, so the assistant can
@@ -219,11 +221,11 @@ export default function AppealPage({ token }) {
     <div className="dashboard appeal">
       <header className="dashboard-header">
         <BackLink to="/">Back to my tasks</BackLink>
-        <h1>Appeal a grade</h1>
+        <PageTitle icon="scale">Appeal a grade</PageTitle>
       </header>
 
       {step === 'form' && (
-        <form onSubmit={review} noValidate aria-label="Appeal details">
+        <form onSubmit={review} noValidate aria-label="Appeal details" className="page-card">
           <p className="summary">
             Paste the grader's comments and your answer. Mark anything that must not be sent to the AI
             (names, ID numbers, emails): it becomes [הוסתר]. Nothing is sent until you review and confirm.
@@ -293,7 +295,9 @@ export default function AppealPage({ token }) {
                   Attach the pages of your exam so the assistant can read your answer and the grader's marks. You
                   black out your personal details first, and you confirm the pages before anything is sent.
                 </p>
-                <button type="button" onClick={() => setStep('attach')}>Attach exam pages</button>
+                <button type="button" className="secondary-button" onClick={() => setStep('attach')}>
+                  <Icon name="paperclip" /> Attach exam pages
+                </button>
               </>
             ) : (
               <>
@@ -318,7 +322,7 @@ export default function AppealPage({ token }) {
 
           <div className="marker-footer">
             <span className="summary">Next: check exactly what will be sent.</span>
-            <button type="submit">Review before sending</button>
+            <button type="submit" className="primary-button">Review before sending <Icon name="arrowRight" /></button>
           </div>
         </form>
       )}

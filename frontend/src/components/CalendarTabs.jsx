@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import Icon from './Icon'
 
 /**
  * The tabs of the Calendar page (User Story 4.3.5, AB#607): the app's semester calendar, Google
@@ -9,9 +10,9 @@ import { Link } from 'react-router-dom'
  *   /calendar?tab=export    Export (.ics / .csv)
  */
 export const CALENDAR_TABS = [
-  { key: 'calendar', label: 'Semester calendar', to: '/calendar' },
-  { key: 'google', label: 'Google Calendar', to: '/calendar?tab=google' },
-  { key: 'export', label: 'Export', to: '/calendar?tab=export' },
+  { key: 'calendar', label: 'Semester calendar', to: '/calendar', icon: 'calendar' },
+  { key: 'google', label: 'Google Calendar', to: '/calendar?tab=google', icon: 'refresh' },
+  { key: 'export', label: 'Export', to: '/calendar?tab=export', icon: 'download' },
 ]
 
 const KEYS = new Set(CALENDAR_TABS.map((t) => t.key))
@@ -32,6 +33,7 @@ export default function CalendarTabs({ active }) {
           className={`calendar-tab${tab.key === active ? ' active' : ''}`}
           aria-current={tab.key === active ? 'page' : undefined}
         >
+          <Icon name={tab.icon} />
           {tab.label}
         </Link>
       ))}

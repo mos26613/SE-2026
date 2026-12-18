@@ -6,6 +6,8 @@ import { ACCEPTED_TYPES, FileNotSupportedError, loadPages, releasePages } from '
 import { redactText } from '../redaction/marks'
 import { FlattenError, flattenPages, releaseFlattened } from '../redaction/flatten'
 import BackLink from '../components/BackLink'
+import Icon from '../components/Icon'
+import PageTitle from '../components/PageTitle'
 
 /**
  * User Story 5.2.1 (AB#552): the student marks what must not be sent to the AI.
@@ -153,7 +155,7 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
       ) : (
         <header className="dashboard-header">
           <BackLink to="/">Back to my tasks</BackLink>
-          <h1>Hide personal information</h1>
+          <PageTitle icon="shield">Hide personal information</PageTitle>
         </header>
       )}
 
@@ -185,6 +187,7 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
       {!review && mode === 'file' && (
         <section className="file-marker">
           <label className="file-pick">
+            <Icon name="upload" className="file-pick-icon" />
             Choose a PDF, scan or image
             <input type="file" accept={ACCEPTED_TYPES.join(',')} onChange={pickFile} disabled={preparing} />
           </label>

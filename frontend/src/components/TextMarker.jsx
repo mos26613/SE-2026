@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { HIDDEN_TEXT, addRange, removeRange, splitText } from '../redaction/marks'
+import Icon from './Icon'
 
 /**
  * Pasted text with the parts the student hides (User Story 5.2.1, task AB#555). Marked parts
@@ -39,7 +40,9 @@ export default function TextMarker({ text, ranges, onTextChange, onRangesChange,
         onChange={(e) => onTextChange(e.target.value)}
       />
       <div className="marker-actions">
-        <button type="button" onClick={hideSelection} disabled={!text}>Hide selected text</button>
+        <button type="button" className="secondary-button" onClick={hideSelection} disabled={!text}>
+          <Icon name="eyeOff" /> Hide selected text
+        </button>
         {locked && (
           <button type="button" className="link-button" onClick={editText}>Edit the text (removes all marks)</button>
         )}
