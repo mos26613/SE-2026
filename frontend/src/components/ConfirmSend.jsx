@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { plural, t, useT } from '../i18n'
 
 /**
  * User Story 5.2.3 (AB#562): the student reviews exactly what will be sent, and confirms it.
@@ -26,12 +27,13 @@ export default function ConfirmSend({
   children,
   sendLabel = 'Send',
   sendingLabel = 'Sending…',
-  cancelLabel = 'Back to marking',
+  cancelLabel = 'Back to marking', // the labels come in English and are translated here (Bug AB#626)
   sending = false,
   error = '',
   onConfirm,
   onCancel,
 }) {
+  useT()
   const [accepted, setAccepted] = useState(false)
 
   function confirm() {
@@ -42,20 +44,20 @@ export default function ConfirmSend({
   const pages = content?.kind === 'file' ? content.pages : []
 
   return (
-    <section aria-label="Review before sending" className="confirm-send">
-      <h2>This is exactly what will be sent</h2>
+    <section aria-label={t('Review before sending')} className="confirm-send">
+      <h2>{t('This is exactly what will be sent')}</h2>
 
       {pages.length > 0 && (
         <>
           <p className="hint">
-            {pages.length === 1 ? 'One page' : `${pages.length} pages`}, as plain images. Check that every
-            marked area is black and that nothing else should be hidden.
+            {plural(pages.length, 'One page, as plain images.', '{n} pages, as plain images.')}{' '}
+            {t('Check that every marked area is black and that nothing else should be hidden.')}
           </p>
           <ol className="sent-pages">
             {pages.map((page, i) => (
               <li key={page.url}>
                 <figure>
-                  <img src={page.url} alt={`Page ${i + 1} of ${pages.length}, as it will be sent`} />
+                  <img src={page.url} alt={t('Page {n} of {total}, as it will be sent', { n: i + 1, total: pages.length })} />
                   <figcaption>
                     {page.name} · {page.width} × {page.height}
                   </figcaption>
@@ -81,7 +83,7 @@ export default function ConfirmSend({
           onChange={(e) => setAccepted(e.target.checked)}
           disabled={sending}
         />
-        {RESPONSIBILITY_STATEMENT}
+        {t(RESPONSIBILITY_STATEMENT)}
       </label>
 
       {error && (
@@ -92,10 +94,10 @@ export default function ConfirmSend({
 
       <div className="marker-footer">
         <button type="button" className="link-button" onClick={onCancel} disabled={sending}>
-          {cancelLabel}
+          {t(cancelLabel)}
         </button>
         <button type="button" onClick={confirm} disabled={!accepted || sending}>
-          {sending ? sendingLabel : sendLabel}
+          {sending ? t(sendingLabel) : t(sendLabel)}
         </button>
       </div>
     </section>

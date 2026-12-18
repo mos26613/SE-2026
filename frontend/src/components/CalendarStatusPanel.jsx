@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { fetchCalendarUpdates, markCalendarUpdatesSeen } from '../api'
 import { formatDeadline } from '../format'
 import { displayCourseName } from '../tasks/courseName'
+import { plural, useT } from '../i18n'
 
 /**
  * The Google Calendar status panel (User Story 4.4.4, AB#459), on the Google Calendar page for a
@@ -15,6 +16,7 @@ import { displayCourseName } from '../tasks/courseName'
  * hides the rest of the page; a 401 goes to `onError`, which signs out.
  */
 export default function CalendarStatusPanel({ token, google, onError }) {
+  const t = useT()
   const [updates, setUpdates] = useState({ status: 'loading', items: [], error: '' })
   const [busy, setBusy] = useState(false)
 
@@ -45,29 +47,28 @@ export default function CalendarStatusPanel({ token, google, onError }) {
   }
 
   return (
-    <section className="calendar-status" aria-label="Calendar sync status">
-      <h2>Sync with Moodle</h2>
+    <section className="calendar-status" aria-label={t('Calendar sync status')}>
+      <h2>{t('Sync with Moodle')}</h2>
       {google.has_calendar ? (
         <p>
           {google.calendar_checked_at ? (
             <>
-              Your &quot;Moodle deadlines&quot; calendar was last synced with Moodle on{' '}
+              {t('Your "Moodle deadlines" calendar was last synced with Moodle on')}{' '}
               <time dateTime={google.calendar_checked_at}>{formatDeadline(google.calendar_checked_at)}</time>.
             </>
           ) : (
-            <>Your &quot;Moodle deadlines&quot; calendar has not been synced with Moodle yet.</>
+            <>{t('Your "Moodle deadlines" calendar has not been synced with Moodle yet.')}</>
           )}
         </p>
       ) : (
-        <p>No &quot;Moodle deadlines&quot; calendar yet. It is created when you add your first deadline.</p>
+        <p>{t('No "Moodle deadlines" calendar yet. It is created when you add your first deadline.')}</p>
       )}
 
       {updates.status === 'ready' && updates.items.length > 0 && (
         <div className="calendar-updates" role="status">
           <p>
             <strong>
-              {updates.items.length === 1 ? '1 event was' : `${updates.items.length} events were`} updated because
-              Moodle changed:
+              {plural(updates.items.length, '1 event was updated because Moodle changed:', '{n} events were updated because Moodle changed:')}
             </strong>
           </p>
           <ul>
@@ -79,12 +80,12 @@ export default function CalendarStatusPanel({ token, google, onError }) {
                     {' '}(<span dir="auto">{displayCourseName(u.course_name)}</span>)
                   </>
                 )}
-                {u.due_date && <> — now due {formatDeadline(u.due_date)}</>}
+                {u.due_date && <> — {t('now due {date}', { date: formatDeadline(u.due_date) })}</>}
               </li>
             ))}
           </ul>
           <button type="button" onClick={dismiss} disabled={busy}>
-            {busy ? 'Saving…' : 'Got it'}
+            {busy ? t('Saving…') : t('Got it')}
           </button>
         </div>
       )}

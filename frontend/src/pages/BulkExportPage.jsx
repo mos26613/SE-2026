@@ -8,8 +8,9 @@ import { ALL_COURSES, coursesFromTasks, filterByCourse } from '../tasks/courseFi
 import './BulkExportPage.css'
 import BackLink from '../components/BackLink'
 import { displayCourseName } from '../tasks/courseName'
+import { plural, t, useT } from '../i18n'
 
-const deadlines = (n) => `${n} ${n === 1 ? 'deadline' : 'deadlines'}`
+const deadlines = (n) => plural(n, '1 deadline', '{n} deadlines')
 
 /**
  * Add many deadlines to Google Calendar at once (User Story 4.4.3, AB#454). Page: /google/export,
@@ -20,6 +21,7 @@ const deadlines = (n) => `${n} ${n === 1 ? 'deadline' : 'deadlines'}`
  *   3. summary: what was added, updated, failed and not exported; the last two can be tried again
  */
 export default function BulkExportPage({ token, waitFor = wait, embedded = false }) {
+  useT()
   const navigate = useNavigate()
   const [page, setPage] = useState({ status: 'loading', google: null, tasks: [], error: '' })
   const [inCalendar, setInCalendar] = useState(() => new Set())
@@ -138,29 +140,29 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
     <div className={embedded ? 'bulk-export' : 'dashboard bulk-export'}>
       {/* Inside the Calendar page's Google tab (US 4.3.5) the title is a section heading. */}
       <header className={embedded ? 'section-header' : 'dashboard-header'}>
-        {embedded ? <h2>Export to Google Calendar</h2> : <h1>Export to Google Calendar</h1>}
+        {embedded ? <h2>{t('Export to Google Calendar')}</h2> : <h1>{t('Export to Google Calendar')}</h1>}
         {!embedded && <BackLink to="/google">Back to Google Calendar</BackLink>}
       </header>
 
       <main>
-        {page.status === 'loading' && <p className="status" role="status">Loading your deadlines…</p>}
+        {page.status === 'loading' && <p className="status" role="status">{t('Loading your deadlines…')}</p>}
 
         {page.status === 'error' && (
           <div className="status error" role="alert">
             <p>{page.error}</p>
-            <button type="button" onClick={load}>Retry</button>
+            <button type="button" onClick={load}>{t('Retry')}</button>
           </div>
         )}
 
         {ready && !connected && (
           <div className="status">
-            <p>To export your deadlines, first connect your Google account.</p>
-            <Link to="/google">Connect Google Calendar</Link>
+            <p>{t('To export your deadlines, first connect your Google account.')}</p>
+            <Link to="/google">{t('Connect Google Calendar')}</Link>
           </div>
         )}
 
         {choosing && tasks.length === 0 && (
-          <p className="status empty">You have no upcoming deadlines to export.</p>
+          <p className="status empty">{t('You have no upcoming deadlines to export.')}</p>
         )}
 
         {choosing && tasks.length > 0 && (
@@ -168,9 +170,9 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
             <div className="bulk-tools">
               {courses.length > 1 && (
                 <label>
-                  Course{' '}
+                  {t('Course')}{' '}
                   <select value={course} onChange={(e) => setCourse(e.target.value)}>
-                    <option value={ALL_COURSES}>All courses</option>
+                    <option value={ALL_COURSES}>{t('All courses')}</option>
                     {courses.map((c) => (
                       <option key={c.key} value={c.key} dir="auto">{displayCourseName(c.name)} ({c.task_count})</option>
                     ))}
@@ -179,11 +181,11 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
               )}
               <label>
                 <input type="checkbox" checked={allShownSelected} onChange={() => select(shown, !allShownSelected)} />{' '}
-                Select all {course ? 'in this course' : ''} ({shown.length})
+                {course ? t('Select all in this course ({n})', { n: shown.length }) : t('Select all ({n})', { n: shown.length })}
               </label>
             </div>
 
-            <ul className="bulk-list" aria-label="Upcoming deadlines">
+            <ul className="bulk-list" aria-label={t('Upcoming deadlines')}>
               {shown.map((task) => (
                 <li key={task.moodle_id}>
                   <label>
@@ -193,7 +195,7 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
                       onChange={(e) => select([task], e.target.checked)}
                     />
                     <span className="bulk-title" dir="auto">{task.title}</span>
-                    {inCalendar.has(task.moodle_id) && <span className="bulk-badge">✓ In calendar</span>}
+                    {inCalendar.has(task.moodle_id) && <span className="bulk-badge">✓ {t('In calendar')}</span>}
                     <span className="bulk-details">
                       {task.course_name && <><span dir="auto">{displayCourseName(task.course_name)}</span> · </>}
                       {formatDeadline(task.due_date)}
@@ -205,11 +207,11 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
 
             <div className="bulk-actions">
               <button type="button" disabled={chosen.length === 0} onClick={() => start(chosen)}>
-                Export {deadlines(chosen.length)}
+                {t('Export {deadlines}', { deadlines: deadlines(chosen.length) })}
               </button>
-              {hiddenChosen > 0 && <span className="hint">Including {hiddenChosen} you selected in other courses.</span>}
+              {hiddenChosen > 0 && <span className="hint">{t('Including {n} you selected in other courses.', { n: hiddenChosen })}</span>}
             </div>
-            <p className="hint">A deadline that is already in your calendar is updated, not added again.</p>
+            <p className="hint">{t('A deadline that is already in your calendar is updated, not added again.')}</p>
           </>
         )}
 
@@ -228,18 +230,18 @@ export default function BulkExportPage({ token, waitFor = wait, embedded = false
 }
 
 function Progress({ run, onStop }) {
-  const text = `Exported ${run.done} of ${deadlines(run.total)}`
+  const text = t('Exported {done} of {deadlines}', { done: run.done, deadlines: deadlines(run.total) })
   return (
-    <section className="bulk-panel" aria-label="Export progress">
+    <section className="bulk-panel" aria-label={t('Export progress')}>
       <p role="status">{text}</p>
       <progress aria-label={text} value={run.done} max={run.total} />
       <p className="hint">
-        {run.stopping && 'Stopping after this one…'}
-        {!run.stopping && run.waiting > 0 && `Too many at once. Going on by itself in about ${run.waiting} seconds.`}
-        {!run.stopping && !run.waiting && <>Now: <span dir="auto">{run.title}</span></>}
+        {run.stopping && t('Stopping after this one…')}
+        {!run.stopping && run.waiting > 0 && t('Too many at once. Going on by itself in about {n} seconds.', { n: run.waiting })}
+        {!run.stopping && !run.waiting && <>{t('Now:')} <span dir="auto">{run.title}</span></>}
       </p>
       <div className="bulk-actions">
-        <button type="button" onClick={onStop} disabled={run.stopping}>Stop</button>
+        <button type="button" onClick={onStop} disabled={run.stopping}>{t('Stop')}</button>
       </div>
     </section>
   )
@@ -254,19 +256,20 @@ const TITLES = {
 function Summary({ report, onRetry, onChooseAgain }) {
   const { created, updated, failed, left } = summarize(report.tasks, report.results)
   return (
-    <section className="bulk-panel" aria-label="Export summary">
-      <h2>{report.ended === 'finished' && left.length > 0 ? 'Some deadlines were not exported' : TITLES[report.ended]}</h2>
+    <section className="bulk-panel" aria-label={t('Export summary')}>
+      <h2>{report.ended === 'finished' && left.length > 0 ? t('Some deadlines were not exported') : t(TITLES[report.ended])}</h2>
       <div role="status">
         <p>
-          {deadlines(created.length + updated.length)} of {report.tasks.length} exported: {created.length} added,{' '}
-          {updated.length} updated.
+          {t('{deadlines} of {total} exported: {added} added, {updated} updated.', {
+            deadlines: deadlines(created.length + updated.length), total: report.tasks.length, added: created.length, updated: updated.length,
+          })}
         </p>
-        {failed.length > 0 && <p className="bulk-failed">{failed.length} failed.</p>}
-        {left.length > 0 && <p>{left.length} not exported.</p>}
+        {failed.length > 0 && <p className="bulk-failed">{t('{n} failed.', { n: failed.length })}</p>}
+        {left.length > 0 && <p>{t('{n} not exported.', { n: left.length })}</p>}
       </div>
 
       {failed.length > 0 && (
-        <ul aria-label="Failed">
+        <ul aria-label={t('Failed')}>
           {failed.map((task) => (
             <li key={task.moodle_id}>
               <span dir="auto">{task.title}</span>: {report.results[task.moodle_id].message}
@@ -276,22 +279,22 @@ function Summary({ report, onRetry, onChooseAgain }) {
       )}
       {left.length > 0 && (
         <details>
-          <summary>Not exported</summary>
-          <ul aria-label="Not exported">
+          <summary>{t('Not exported')}</summary>
+          <ul aria-label={t('Not exported')}>
             {left.map((task) => <li key={task.moodle_id} dir="auto">{task.title}</li>)}
           </ul>
         </details>
       )}
 
       <div className="bulk-actions">
-        {report.ended === 'google' && <Link to="/google">Connect Google Calendar</Link>}
+        {report.ended === 'google' && <Link to="/google">{t('Connect Google Calendar')}</Link>}
         {failed.length > 0 && (
-          <button type="button" onClick={() => onRetry(failed)}>Try the failed again ({failed.length})</button>
+          <button type="button" onClick={() => onRetry(failed)}>{t('Try the failed again ({n})', { n: failed.length })}</button>
         )}
         {left.length > 0 && (
-          <button type="button" onClick={() => onRetry(left)}>Export the rest ({left.length})</button>
+          <button type="button" onClick={() => onRetry(left)}>{t('Export the rest ({n})', { n: left.length })}</button>
         )}
-        <button type="button" className="link-button" onClick={onChooseAgain}>Choose other deadlines</button>
+        <button type="button" className="link-button" onClick={onChooseAgain}>{t('Choose other deadlines')}</button>
       </div>
     </section>
   )

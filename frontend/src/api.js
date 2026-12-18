@@ -1,8 +1,11 @@
 import { API_URL } from './config'
+import { t } from './i18n'
 
 export class ApiError extends Error {
   constructor(status, message, { retryable = false, retryAfter = 0 } = {}) {
-    super(message)
+    // The app's own messages are shown in the app's language (Bug AB#626); a message from the
+    // server that the app does not know is shown as the server wrote it.
+    super(t(message))
     this.status = status
     // true when the same request may well work if the student tries again (US 5.1.3): no
     // connection, a timeout, or the assistant was busy or slow (503).
@@ -93,7 +96,7 @@ export async function updateTask(accessToken, moodleId, changes) {
   }
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
   if (response.status === 404) throw new ApiError(404, 'This task no longer exists. Reload the page.')
-  if (response.status === 422) throw new ApiError(422, `A note can be up to ${MAX_NOTES_CHARS} characters.`)
+  if (response.status === 422) throw new ApiError(422, t('A note can be up to {n} characters.', { n: MAX_NOTES_CHARS }))
   if (!response.ok) throw new ApiError(response.status, 'Could not save. Please try again.')
   return response.json()
 }
@@ -265,10 +268,12 @@ export async function downloadTaskIcs(accessToken, moodleId) {
  * Answered by the backend from the student's own tasks, without AI and without using the AI quota.
  * Returns { question, reply, count }.
  */
-export async function askQuickQuestion(accessToken, question) {
+export async function askQuickQuestion(accessToken, question, lang = 'en') {
   let response
   try {
-    response = await fetch(`${API_URL}/api/chat/quick?q=${encodeURIComponent(question)}`, {
+    // Bug AB#626: the question and the answer in Hebrew too, when the app is in Hebrew.
+    const language = lang === 'he' ? '&lang=he' : ''
+    response = await fetch(`${API_URL}/api/chat/quick?q=${encodeURIComponent(question)}${language}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {
@@ -548,7 +553,7 @@ const SIGNUP_FAILED_MESSAGE = 'Could not create the account. Please try again la
 
 /** The browser's check of the email before sign-up: '' when it looks valid, else the message. */
 export function emailProblem(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? '' : EMAIL_MESSAGE
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? '' : t(EMAIL_MESSAGE)
 }
 
 /**
@@ -557,8 +562,8 @@ export function emailProblem(email) {
  * '' when it passes, else the message.
  */
 export function passwordProblem(password) {
-  if (password.length < 8 || !/[A-Z]/.test(password) || !/\d/.test(password)) return PASSWORD_RULES
-  if (new TextEncoder().encode(password).length > 72) return 'Password must be at most 72 bytes long'
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/\d/.test(password)) return t(PASSWORD_RULES)
+  if (new TextEncoder().encode(password).length > 72) return t('Password must be at most 72 bytes long')
   return ''
 }
 

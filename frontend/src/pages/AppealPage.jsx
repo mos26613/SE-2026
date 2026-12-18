@@ -11,6 +11,7 @@ import { supabase } from '../supabase'
 import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
+import { plural, t, useT } from '../i18n'
 
 /**
  * User Story 5.4.1 (AB#47): submit the grader's comments and my answer, so the assistant can
@@ -43,6 +44,7 @@ const RedactionPage = lazy(() => import('./RedactionPage'))
 const EMPTY = { course: '', assignment: '', graderComments: '', myAnswer: '' }
 
 export default function AppealPage({ token }) {
+  useT()
   const navigate = useNavigate()
   const [step, setStep] = useState('form')
   const [fields, setFields] = useState(EMPTY)
@@ -225,14 +227,13 @@ export default function AppealPage({ token }) {
       </header>
 
       {step === 'form' && (
-        <form onSubmit={review} noValidate aria-label="Appeal details" className="page-card">
+        <form onSubmit={review} noValidate aria-label={t('Appeal details')} className="page-card">
           <p className="summary">
-            Paste the grader's comments and your answer. Mark anything that must not be sent to the AI
-            (names, ID numbers, emails): it becomes [הוסתר]. Nothing is sent until you review and confirm.
+            {t("Paste the grader's comments and your answer. Mark anything that must not be sent to the AI (names, ID numbers, emails): it becomes [הוסתר]. Nothing is sent until you review and confirm.")}
           </p>
 
           <div className="appeal-row">
-            <Field id="appeal-course" label="Course" error={errors.course}>
+            <Field id="appeal-course" label={t('Course')} error={errors.course}>
               <input
                 id="appeal-course"
                 list="appeal-courses"
@@ -247,7 +248,7 @@ export default function AppealPage({ token }) {
                 {courses.map((c) => <option key={c} value={c} />)}
               </datalist>
             </Field>
-            <Field id="appeal-assignment" label="Assignment or exam" error={errors.assignment}>
+            <Field id="appeal-assignment" label={t('Assignment or exam')} error={errors.assignment}>
               <input
                 id="appeal-assignment"
                 list="appeal-assignments"
@@ -287,48 +288,46 @@ export default function AppealPage({ token }) {
             onRangesChange={(r) => setRanges((all) => ({ ...all, myAnswer: r }))}
           />
 
-          <section className="appeal-field appeal-pages" aria-label="Exam pages">
-            <h2>Exam pages (optional)</h2>
+          <section className="appeal-field appeal-pages" aria-label={t('Exam pages')}>
+            <h2>{t('Exam pages (optional)')}</h2>
             {pages.length === 0 ? (
               <>
                 <p className="hint">
-                  Attach the pages of your exam so the assistant can read your answer and the grader's marks. You
-                  black out your personal details first, and you confirm the pages before anything is sent.
+                  {t("Attach the pages of your exam so the assistant can read your answer and the grader's marks. You black out your personal details first, and you confirm the pages before anything is sent.")}
                 </p>
                 <button type="button" className="secondary-button" onClick={() => setStep('attach')}>
-                  <Icon name="paperclip" /> Attach exam pages
+                  <Icon name="paperclip" /> {t('Attach exam pages')}
                 </button>
               </>
             ) : (
               <>
                 <p className="hint">
-                  {pages.length === 1 ? 'One page is attached' : `${pages.length} pages are attached`}, as plain images
-                  with your marks blacked out.
+                  {plural(pages.length, 'One page is attached, as plain images with your marks blacked out.', '{n} pages are attached, as plain images with your marks blacked out.')}
                 </p>
                 <ol className="sent-pages appeal-page-thumbs">
                   {pages.map((page, i) => (
                     <li key={page.url}>
-                      <img src={page.url} alt={`Attached page ${i + 1} of ${pages.length}`} />
+                      <img src={page.url} alt={t('Attached page {n} of {total}', { n: i + 1, total: pages.length })} />
                     </li>
                   ))}
                 </ol>
                 <div className="marker-footer">
-                  <button type="button" className="link-button" onClick={removePages}>Remove the pages</button>
-                  <button type="button" onClick={() => setStep('attach')}>Attach other pages</button>
+                  <button type="button" className="link-button" onClick={removePages}>{t('Remove the pages')}</button>
+                  <button type="button" onClick={() => setStep('attach')}>{t('Attach other pages')}</button>
                 </div>
               </>
             )}
           </section>
 
           <div className="marker-footer">
-            <span className="summary">Next: check exactly what will be sent.</span>
-            <button type="submit" className="primary-button">Review before sending <Icon name="arrowRight" /></button>
+            <span className="summary">{t('Next: check exactly what will be sent.')}</span>
+            <button type="submit" className="primary-button">{t('Review before sending')} <Icon name="arrowRight" /></button>
           </div>
         </form>
       )}
 
       {step === 'attach' && (
-        <Suspense fallback={<p className="status" role="status">Loading…</p>}>
+        <Suspense fallback={<p className="status" role="status">{t('Loading…')}</p>}>
           <RedactionPage embedded onSend={attachPages} onCancel={() => setStep('form')} />
         </Suspense>
       )}
@@ -346,35 +345,34 @@ export default function AppealPage({ token }) {
           onConfirm={send}
         >
           <dl className="appeal-sent">
-            <dt>Course</dt>
+            <dt>{t('Course')}</dt>
             <dd dir="auto">{outgoing.course}</dd>
-            <dt>Assignment</dt>
+            <dt>{t('Assignment')}</dt>
             <dd dir="auto">{outgoing.assignment}</dd>
-            <dt>The grader's comments</dt>
+            <dt>{t("The grader's comments")}</dt>
             <dd dir="auto" className="sent-text">{outgoing.graderComments}</dd>
-            <dt>My answer</dt>
+            <dt>{t('My answer')}</dt>
             <dd dir="auto" className="sent-text">{outgoing.myAnswer}</dd>
           </dl>
         </ConfirmSend>
       )}
-      {step === 'review' && sending && <p className="status" role="status">Looking for grounds for an appeal…</p>}
+      {step === 'review' && sending && <p className="status" role="status">{t('Looking for grounds for an appeal…')}</p>}
 
       {step === 'result' && (
-        <section aria-label="Grounds for an appeal" className="appeal-result">
-          <h2>Possible grounds for an appeal</h2>
+        <section aria-label={t('Grounds for an appeal')} className="appeal-result">
+          <h2>{t('Possible grounds for an appeal')}</h2>
           <p className="hint">
-            {outgoing.course} · {outgoing.assignment}. This is a starting point, not a promise: check it against the
-            course rules.
+            {outgoing.course} · {outgoing.assignment}. {t('This is a starting point, not a promise: check it against the course rules.')}
           </p>
           <div dir="auto" className="sent-text analysis">{analysis}</div>
           {letterError && !letter && <p className="error-text" role="alert">{letterError}</p>}
           {!letter && <ToneChoice value={tone} onChange={setTone} disabled={writing} />}
           <div className="marker-footer">
-            <button type="button" className="link-button" onClick={() => setStep('review')} disabled={writing}>Back</button>
-            <button type="button" onClick={startOver} disabled={writing}>New appeal</button>
+            <button type="button" className="link-button" onClick={() => setStep('review')} disabled={writing}>{t('Back')}</button>
+            <button type="button" onClick={startOver} disabled={writing}>{t('New appeal')}</button>
             {!letter && (
               <button type="button" onClick={writeLetter} disabled={writing}>
-                {writing ? 'Writing…' : letterError ? 'Try again' : 'Write the appeal letter'}
+                {writing ? t('Writing…') : letterError ? t('Try again') : t('Write the appeal letter')}
               </button>
             )}
           </div>
@@ -387,8 +385,8 @@ export default function AppealPage({ token }) {
       {step === 'result' && letter && letterError && <p className="error-text" role="alert">{letterError}</p>}
 
       {step === 'result' && writing && draft && (
-        <section aria-label="Letter being written" className="appeal-letter">
-          <h2>Appeal letter</h2>
+        <section aria-label={t('Letter being written')} className="appeal-letter">
+          <h2>{t('Appeal letter')}</h2>
           <div dir="auto" className="sent-text letter-preview" aria-busy="true">
             {draft}
           </div>
@@ -418,7 +416,7 @@ export default function AppealPage({ token }) {
 function Writing({ seconds }) {
   return (
     <p className="status" role="status">
-      Writing the letter…<span aria-hidden="true"> {seconds} s</span>
+      {t('Writing the letter…')}<span aria-hidden="true"> {t('{n} s', { n: seconds })}</span>
     </p>
   )
 }
@@ -446,7 +444,7 @@ function MarkedText({ id, label, limit, text, ranges, sentLength, error, onTextC
         onRangesChange={onRangesChange}
       />
       <p className={`hint ${sentLength > limit ? 'error-text' : ''}`}>
-        {sentLength.toLocaleString('en')} / {limit.toLocaleString('en')} characters
+        {t('{n} / {max} characters', { n: sentLength.toLocaleString('en'), max: limit.toLocaleString('en') })}
       </p>
       {error && <p id={`${id}-error`} className="error-text" role="alert">{error}</p>}
     </div>

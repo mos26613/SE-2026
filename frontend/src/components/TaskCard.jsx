@@ -8,6 +8,7 @@ import { URGENCY, urgencyOf } from '../tasks/urgency'
 import { deadlineOf } from '../tasks/sections'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
 import { displayCourseName } from '../tasks/courseName'
+import { useT } from '../i18n'
 
 /**
  * One task: title, course, deadline and status (task AB#109). The title opens the task on Moodle,
@@ -34,6 +35,7 @@ import { displayCourseName } from '../tasks/courseName'
  * as on the bulk export screen (Bug 604); a task already in the calendar keeps its badge and "Update".
  */
 export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
+  const t = useT()
   const done = task.status === 'done'
   const urgency = urgencyOf(task, now)
   const deadline = deadlineOf(task)
@@ -66,7 +68,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       await onSave(changes)
       return true
     } catch (err) {
-      setError(err?.message || 'Could not save. Please try again.')
+      setError(err?.message || t('Could not save. Please try again.'))
       return false
     } finally {
       setSaving(false)
@@ -90,9 +92,9 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
           bottom of the card, so cards side by side end the same way. */}
       <div className="task-main">
       <h3 className="task-title" dir="auto">{title}</h3>
-      <p className="task-course" dir="auto">{task.course_name ? highlight(displayCourseName(task.course_name), query) : 'No course'}</p>
+      <p className="task-course" dir="auto">{task.course_name ? highlight(displayCourseName(task.course_name), query) : t('No course')}</p>
       <p className="task-deadline">
-        <span className="visually-hidden">Deadline: </span>
+        <span className="visually-hidden">{t('Deadline:')} </span>
         <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>
         {!done && task.due_date && (
           <>
@@ -101,24 +103,24 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
           </>
         )}
       </p>
-      <span className={`task-status ${done ? 'status-done' : 'status-open'}`}>{done ? 'Done' : 'Open'}</span>
+      <span className={`task-status ${done ? 'status-done' : 'status-open'}`}>{done ? t('Done') : t('Open')}</span>
       {urgency !== 'normal' && (
         <span className={`urgency-badge badge-${urgency}`}>
-          {URGENCY[urgency].label}
+          {t(URGENCY[urgency].label)}
         </span>
       )}
       </div>
 
       {task.deadline_change_pending && (
-        <div className="deadline-notice" aria-label="Deadline changed">
+        <div className="deadline-notice" aria-label={t('Deadline changed')}>
           <p>
-            <strong>The deadline changed on Moodle:</strong> from{' '}
-            <time dateTime={task.previous_due_date ?? undefined}>{formatDeadline(task.previous_due_date)}</time> to{' '}
-            <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>. Check your notes.
+            <strong>{t('The deadline changed on Moodle:')}</strong> {t('from')}{' '}
+            <time dateTime={task.previous_due_date ?? undefined}>{formatDeadline(task.previous_due_date)}</time> {t('to')}{' '}
+            <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>. {t('Check your notes.')}
           </p>
           {onSave && (
             <button type="button" onClick={() => save({ acknowledge_deadline_change: true })} disabled={saving}>
-              Got it
+              {t('Got it')}
             </button>
           )}
         </div>
@@ -126,7 +128,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {task.is_modified && task.synced_at && (
         <p className="task-updated">
-          Updated on Moodle <time dateTime={task.synced_at}>{formatDeadline(task.synced_at)}</time>
+          {t('Updated on Moodle')} <time dateTime={task.synced_at}>{formatDeadline(task.synced_at)}</time>
         </p>
       )}
 
@@ -134,14 +136,14 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {descriptionMatch && (
         <p className="task-match" dir="auto">
-          <span className="visually-hidden">Found in the description: </span>
+          <span className="visually-hidden">{t('Found in the description:')} </span>
           {highlight(descriptionMatch, query)}
         </p>
       )}
 
       {editing ? (
         <form className="task-notes-form" onSubmit={saveNotes}>
-          <label htmlFor={`notes-${task.moodle_id}`}>My notes</label>
+          <label htmlFor={`notes-${task.moodle_id}`}>{t('My notes')}</label>
           <textarea
             id={`notes-${task.moodle_id}`}
             dir="auto"
@@ -156,16 +158,16 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
             disabled={saving}
           />
           <span className="notes-count">{draft.length}/{MAX_NOTES_CHARS}</span>
-          <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+          <button type="submit" disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
           <button type="button" className="link-button" onClick={() => { setEditing(false); setError('') }} disabled={saving}>
-            Cancel
+            {t('Cancel')}
           </button>
         </form>
       ) : (
         <>
           {task.notes && (
             <div className="task-notes">
-              <h4>My notes</h4>
+              <h4>{t('My notes')}</h4>
               <p dir="auto">{task.notes}</p>
             </div>
           )}
@@ -179,14 +181,14 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       <div className="task-footer">
         {onSave && !editing && task.notes && (
           <>
-            <button type="button" className="link-button" onClick={startEditing}>Edit notes</button>
+            <button type="button" className="link-button" onClick={startEditing}>{t('Edit notes')}</button>
             <button type="button" className="link-button note-delete" onClick={() => save({ notes: '' })} disabled={saving}>
-              Delete note
+              {t('Delete note')}
             </button>
           </>
         )}
         {onSave && !editing && !task.notes && !done && (
-          <button type="button" className="link-button" onClick={startEditing}>Add a note</button>
+          <button type="button" className="link-button" onClick={startEditing}>{t('Add a note')}</button>
         )}
         {calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed) && (
           <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />

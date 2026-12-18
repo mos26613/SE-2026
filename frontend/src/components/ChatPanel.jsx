@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { askQuickQuestion, createReminder, sendChat } from '../api'
 import ProposalCard from './ProposalCard'
 import Icon from './Icon'
+import { getLanguage, plural, t, useT } from '../i18n'
 
 // The Markdown and math libraries are big: load them only when the first reply is shown.
 const AssistantText = lazy(() => import('./AssistantText'))
@@ -69,6 +70,7 @@ export function clearChatHistory() {
 }
 
 export default function ChatPanel({ token, onUnauthorized }) {
+  useT()
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState(loadHistory)
   const [input, setInput] = useState('')
@@ -134,10 +136,10 @@ export default function ChatPanel({ token, onUnauthorized }) {
     setRetryable(false)
     setSending(true)
     try {
-      const { question, reply } = await askQuickQuestion(token, key)
+      const { question, reply } = await askQuickQuestion(token, key, getLanguage())
       setMessages((current) => [
         ...current,
-        { role: 'user', content: question || label },
+        { role: 'user', content: question || t(label) },
         { role: 'assistant', content: reply },
       ])
     } catch (err) {
@@ -188,39 +190,39 @@ export default function ChatPanel({ token, onUnauthorized }) {
 
   if (!open) {
     return (
-      <button type="button" className="chat-toggle" onClick={() => setOpen(true)} aria-label="Open the study assistant">
+      <button type="button" className="chat-toggle" onClick={() => setOpen(true)} aria-label={t('Open the study assistant')}>
         <Icon name="sparkles" />
-        Ask the assistant
+        {t('Ask the assistant')}
       </button>
     )
   }
 
   return (
-    <section className="chat-panel" aria-label="Study assistant">
+    <section className="chat-panel" aria-label={t('Study assistant')}>
       <header className="chat-header">
-        <h2><Icon name="sparkles" />Study assistant</h2>
+        <h2><Icon name="sparkles" />{t('Study assistant')}</h2>
         <div className="chat-actions">
           <button type="button" className="chat-header-button" onClick={newChat} disabled={sending || messages.length === 0}>
             <Icon name="plus" />
-            New chat
+            {t('New chat')}
           </button>
-          <button type="button" className="chat-header-button chat-close" onClick={() => setOpen(false)} aria-label="Close the study assistant" title="Close">
+          <button type="button" className="chat-header-button chat-close" onClick={() => setOpen(false)} aria-label={t('Close the study assistant')} title={t('Close')}>
             <Icon name="close" />
           </button>
         </div>
       </header>
 
-      <ol className="chat-messages" ref={listRef} aria-label="Conversation" aria-live="polite">
+      <ol className="chat-messages" ref={listRef} aria-label={t('Conversation')} aria-live="polite">
         {messages.length === 0 && (
           <li className="chat-hint">
-            Ask about your assignments and deadlines, for example "What's due this week?"
+            {t('Ask about your assignments and deadlines, for example "What\'s due this week?"')}
             <br />
-            Don't type personal details such as your ID number.
+            {t("Don't type personal details such as your ID number.")}
           </li>
         )}
         {messages.map((m, i) => (
           <li key={i} className={`chat-message ${m.role}`} dir="auto">
-            <span className="visually-hidden">{m.role === 'user' ? 'You: ' : 'Assistant: '}</span>
+            <span className="visually-hidden">{m.role === 'user' ? t('You:') : t('Assistant:')} </span>
             {m.role === 'assistant' ? (
               <Suspense fallback={m.content}>
                 <AssistantText text={m.content} />
@@ -240,7 +242,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
         ))}
         {sending && (
           <li className="chat-message assistant typing" role="status">
-            <span className="visually-hidden">The assistant is typing…</span>
+            <span className="visually-hidden">{t('The assistant is typing…')}</span>
             <span className="dot" aria-hidden="true" />
             <span className="dot" aria-hidden="true" />
             <span className="dot" aria-hidden="true" />
@@ -254,7 +256,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
           {retryable && input.trim() && (
             <>
               {' '}
-              <button type="button" className="link-button" onClick={() => send()} disabled={sending}>Try again</button>
+              <button type="button" className="link-button" onClick={() => send()} disabled={sending}>{t('Try again')}</button>
             </>
           )}
         </p>
@@ -262,28 +264,28 @@ export default function ChatPanel({ token, onUnauthorized }) {
       {requestsLeft !== null && requestsLeft <= LOW_QUOTA && !error && (
         <p className="chat-quota" aria-live="polite">
           {requestsLeft === 0
-            ? 'No AI requests left today. The quick questions still work.'
-            : `${requestsLeft} AI request${requestsLeft === 1 ? '' : 's'} left today.`}
+            ? t('No AI requests left today. The quick questions still work.')
+            : plural(requestsLeft, '1 AI request left today.', '{n} AI requests left today.')}
         </p>
       )}
 
-      <div className="chat-quick" role="group" aria-label="Quick questions">
+      <div className="chat-quick" role="group" aria-label={t('Quick questions')}>
         {QUICK_QUESTIONS.map(({ key, label }) => (
           <button key={key} type="button" className="chat-quick-button" onClick={() => askQuick(key, label)} disabled={sending}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>
 
       <form className="chat-form" onSubmit={send}>
-        <label htmlFor="chat-input" className="visually-hidden">Your question</label>
+        <label htmlFor="chat-input" className="visually-hidden">{t('Your question')}</label>
         <textarea
           id="chat-input"
           ref={inputRef}
           dir="auto"
           rows={2}
           maxLength={2000}
-          placeholder="Type a question…"
+          placeholder={t('Type a question…')}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKeyDown}
@@ -291,7 +293,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
         />
         <button type="submit" className="chat-send" disabled={sending || !input.trim()}>
           <Icon name="send" />
-          Send
+          {t('Send')}
         </button>
       </form>
     </section>

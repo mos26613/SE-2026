@@ -58,6 +58,7 @@ def ask(
 @router.get("/quick", response_model=quick_questions.QuickAnswer, dependencies=[Depends(limit_per_student)])
 def quick(
     q: quick_questions.QuickQuestion = Query(..., description="Which quick question: next, week, month or overdue"),
+    lang: quick_questions.Language = Query("en", description="The language of the question and the answer: en or he (Bug AB#626)"),
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(_store),
 ) -> quick_questions.QuickAnswer:
@@ -67,4 +68,4 @@ def quick(
     except Exception:
         log.exception("Reading tasks for a quick question failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
-    return quick_questions.answer(tasks, q)
+    return quick_questions.answer(tasks, q, lang=lang)

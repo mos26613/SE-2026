@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { PASSWORD_RULES, confirmPasswordReset } from '../api'
 import { OPENED_FROM_RECOVERY_LINK, supabase } from '../supabase'
 import PasswordInput from '../components/PasswordInput'
+import LanguageToggle from '../components/LanguageToggle'
+import { t, useT } from '../i18n'
 
 const EXPIRED = 'This reset link is invalid or has expired.'
 
@@ -12,6 +14,7 @@ const EXPIRED = 'This reset link is invalid or has expired.'
 // The form is shown only after that link (or the PASSWORD_RECOVERY event): a student who is just
 // signed in and opens /reset-password gets the "invalid link" page, not a change-password form.
 export default function ResetPasswordPage() {
+  useT()
   const [token, setToken] = useState(undefined) // undefined = still checking, null = no valid link
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -40,7 +43,7 @@ export default function ResetPasswordPage() {
     event.preventDefault()
     setError('')
     if (password !== confirm) {
-      setError('The two passwords do not match.')
+      setError(t('The two passwords do not match.'))
       return
     }
     setBusy(true)
@@ -60,13 +63,14 @@ export default function ResetPasswordPage() {
   if (done) {
     return (
       <main className="login">
-        <h1>Password changed</h1>
+        <LanguageToggle className="page-lang" />
+        <h1>{t('Password changed')}</h1>
         {done.signedOutEverywhere ? (
-          <p role="status">Your password was changed and you were signed out on all devices.</p>
+          <p role="status">{t('Your password was changed and you were signed out on all devices.')}</p>
         ) : (
-          <p role="alert">{done.message}</p>
+          <p role="alert">{t(done.message)}</p>
         )}
-        <Link to="/login">Sign in with your new password</Link>
+        <Link to="/login">{t('Sign in with your new password')}</Link>
       </main>
     )
   }
@@ -74,22 +78,24 @@ export default function ResetPasswordPage() {
   if (!token || !recovery) {
     return (
       <main className="login">
-        <h1>Reset your password</h1>
-        <p role="alert" className="error-text">{EXPIRED} Please request a new one.</p>
-        <Link to="/forgot-password">Request a new link</Link>
+        <LanguageToggle className="page-lang" />
+        <h1>{t('Reset your password')}</h1>
+        <p role="alert" className="error-text">{t(EXPIRED)} {t('Please request a new one.')}</p>
+        <Link to="/forgot-password">{t('Request a new link')}</Link>
       </main>
     )
   }
 
   return (
     <main className="login">
-      <h1>Choose a new password</h1>
+      <LanguageToggle className="page-lang" />
+      <h1>{t('Choose a new password')}</h1>
       <form onSubmit={handleSubmit}>
-        <PasswordInput label="New password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
-        <PasswordInput label="Repeat new password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
-        <small>{PASSWORD_RULES}</small>
+        <PasswordInput label={t('New password')} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
+        <PasswordInput label={t('Repeat new password')} value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
+        <small>{t(PASSWORD_RULES)}</small>
         {error && <p role="alert" className="error-text">{error}</p>}
-        <button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button>
+        <button type="submit" disabled={busy}>{busy ? t('Saving…') : t('Change password')}</button>
       </form>
     </main>
   )

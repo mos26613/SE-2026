@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import Icon from './Icon'
+import { useT } from '../i18n'
 
 /**
  * A labelled password box with an eye button that shows or hides what was typed (Bug AB#620).
@@ -9,6 +10,7 @@ import Icon from './Icon'
  * by its label never finds the button too). It never submits the form, and starts hidden.
  */
 export default function PasswordInput({ label, ...inputProps }) {
+  const t = useT()
   const id = useId()
   const [shown, setShown] = useState(false)
   return (
@@ -20,11 +22,11 @@ export default function PasswordInput({ label, ...inputProps }) {
           type="button"
           className="password-toggle"
           aria-pressed={shown}
-          title={shown ? 'Hide password' : 'Show password'}
+          title={shown ? t('Hide password') : t('Show password')}
           onClick={() => setShown((s) => !s)}
         >
           <Icon name={shown ? 'eyeOff' : 'eye'} />
-          <span className="visually-hidden">{shown ? 'Hide password' : 'Show password'}</span>
+          <span className="visually-hidden">{shown ? t('Hide password') : t('Show password')}</span>
         </button>
       </span>
     </div>

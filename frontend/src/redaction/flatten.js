@@ -12,6 +12,7 @@
  * A PDF never reaches this step as a PDF: loadPages already drew every page to an image, so
  * there is no text layer to remove. Everything runs in the browser; nothing is uploaded here.
  */
+import { t } from '../i18n'
 
 /** The AI Gateway's limits (content_guard.py): at most 20 pages, 10 MB each. */
 export const MAX_PAGES = 20
@@ -26,7 +27,12 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
  */
 export const KEPT_PNG_CHUNKS = ['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND', 'sRGB', 'gAMA', 'cHRM', 'pHYs']
 
-export class FlattenError extends Error {}
+/** The pages could not be prepared; the message is for the student, in the app's language (Bug AB#626). */
+export class FlattenError extends Error {
+  constructor(message) {
+    super(t(message))
+  }
+}
 
 /** page-01.png, page-02.png, ...: the original file name never leaves the browser. */
 export function neutralName(index) {
@@ -171,7 +177,7 @@ export async function flattenPage(page, index, deps = browserDeps) {
     // Too large: shrink by the square root of the overshoot (the size follows the area), a bit more.
     const next = scale * Math.sqrt(MAX_PAGE_BYTES / bytes.length) * 0.9
     if (page.width * next < MIN_PAGE_WIDTH) {
-      throw new FlattenError(`Page ${index + 1} is too large to send, even when made smaller.`)
+      throw new FlattenError(t('Page {n} is too large to send, even when made smaller.', { n: index + 1 }))
     }
     scale = next
   }
@@ -181,7 +187,7 @@ export async function flattenPage(page, index, deps = browserDeps) {
 export async function flattenPages(pages, deps = browserDeps) {
   if (pages.length === 0) throw new FlattenError('There are no pages to send.')
   if (pages.length > MAX_PAGES) {
-    throw new FlattenError(`At most ${MAX_PAGES} pages can be sent to the AI. This file has ${pages.length}.`)
+    throw new FlattenError(t('At most {max} pages can be sent to the AI. This file has {n}.', { max: MAX_PAGES, n: pages.length }))
   }
   const flattened = []
   try {
