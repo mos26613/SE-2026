@@ -8,6 +8,7 @@ import GoogleCalendarPage from './GoogleCalendarPage'
 import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
+import { useT } from '../i18n'
 
 /**
  * One Calendar page with tabs (User Story 4.3.5, AB#607), linked once from the dashboard header.
@@ -19,6 +20,7 @@ import PageTitle from '../components/PageTitle'
  * on the Google tab with the bulk export (`googleView="export"`), so the old addresses keep working.
  */
 export default function CalendarHubPage({ token, tab: forcedTab, googleView = 'status' }) {
+  const t = useT()
   const location = useLocation()
   const tab = forcedTab || tabFromSearch(location.search)
 
@@ -38,25 +40,23 @@ export default function CalendarHubPage({ token, tab: forcedTab, googleView = 's
       {tab === 'google' && googleView === 'export' && <BulkExportPage token={token} embedded />}
       {tab === 'google' && googleView !== 'export' && <GoogleCalendarPage token={token} embedded />}
       {tab === 'export' && (
-        <section className="export-tab" aria-label="Export">
-          <h2><Icon name="download" className="section-icon" />Export your deadlines</h2>
+        <section className="export-tab" aria-label={t('Export')}>
+          <h2><Icon name="download" className="section-icon" />{t('Export your deadlines')}</h2>
           <p>
-            Download all your upcoming deadlines in one file. Nothing is changed in your Google account or in
-            Moodle.
+            {t('Download all your upcoming deadlines in one file. Nothing is changed in your Google account or in Moodle.')}
           </p>
           <ul className="export-tab-help">
             <li>
-              <strong>Calendar file (.ics)</strong>: opens in any calendar app (Google Calendar, Outlook, Apple
-              Calendar). Import it once; it does not update by itself.
+              <strong>{t('Calendar file (.ics)')}</strong>: {t('opens in any calendar app (Google Calendar, Outlook, Apple Calendar). Import it once; it does not update by itself.')}
             </li>
             <li>
-              <strong>Spreadsheet (.csv)</strong>: opens in Excel or Google Sheets.
+              <strong>{t('Spreadsheet (.csv)')}</strong>: {t('opens in Excel or Google Sheets.')}
             </li>
           </ul>
           <ExportMenu token={token} onUnauthorized={signOut} />
           <p className="hint">
-            To keep a calendar up to date automatically instead, use the <Link to="/calendar?tab=google">Google
-            Calendar</Link> tab.
+            {t('To keep a calendar up to date automatically instead, use the')}{' '}
+            <Link to="/calendar?tab=google">{t('Google Calendar')}</Link>{t(' tab.')}
           </p>
         </section>
       )}

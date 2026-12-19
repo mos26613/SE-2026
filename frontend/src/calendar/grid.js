@@ -4,6 +4,7 @@
 //
 // All days are calendar days in Israel time (Moodle deadlines are Israel time), wherever the browser
 // is. A "day" is written as 'YYYY-MM-DD'. Weeks start on Sunday, as in Israel.
+import { dateFormatter, getLanguage } from '../i18n'
 
 export const TIME_ZONE = 'Asia/Jerusalem'
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -67,16 +68,24 @@ export function monthWeeks(key) {
   return weeks
 }
 
-const titleFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' })
-const shortFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })
+// Titles in the app's language (Bug AB#626): "December 2026" or "דצמבר 2026".
+const TITLE = { timeZone: 'UTC', month: 'long', year: 'numeric' }
+const SHORT = { timeZone: 'UTC', day: 'numeric', month: 'short' }
 
 export function monthTitle(key) {
-  return titleFormat.format(toUtc(key))
+  return dateFormatter(TITLE).format(toUtc(key))
 }
 
 export function weekTitle(key) {
   const days = weekDays(key)
-  return `${shortFormat.format(toUtc(days[0]))} – ${shortFormat.format(toUtc(days[6]))} ${days[6].slice(0, 4)}`
+  const short = dateFormatter(SHORT)
+  return `${short.format(toUtc(days[0]))} – ${short.format(toUtc(days[6]))} ${days[6].slice(0, 4)}`
+}
+
+/** The short names of the days, Sunday first: Sun … Sat, or א׳ … ש׳. */
+export function weekdayNames() {
+  const name = dateFormatter({ timeZone: 'UTC', weekday: getLanguage() === 'he' ? 'narrow' : 'short' })
+  return Array.from({ length: 7 }, (_, i) => name.format(new Date(Date.UTC(2026, 0, 4 + i)))) // 4 Jan 2026 is a Sunday
 }
 
 export function dayNumber(key) {

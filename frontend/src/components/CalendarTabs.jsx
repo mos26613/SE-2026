@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
+import { useT } from '../i18n'
 
 /**
  * The tabs of the Calendar page (User Story 4.3.5, AB#607): the app's semester calendar, Google
@@ -24,8 +25,9 @@ export function tabFromSearch(search) {
 }
 
 export default function CalendarTabs({ active }) {
+  const t = useT()
   return (
-    <nav className="calendar-tabs" aria-label="Calendar sections">
+    <nav className="calendar-tabs" aria-label={t('Calendar sections')}>
       {CALENDAR_TABS.map((tab) => (
         <Link
           key={tab.key}
@@ -34,7 +36,7 @@ export default function CalendarTabs({ active }) {
           aria-current={tab.key === active ? 'page' : undefined}
         >
           <Icon name={tab.icon} />
-          {tab.label}
+          {t(tab.label)}
         </Link>
       ))}
     </nav>

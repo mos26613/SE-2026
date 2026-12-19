@@ -21,8 +21,11 @@ const PATHS = {
     'M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6',
     'M9.9 9.9a3 3 0 0 0 4.2 4.2',
   ],
+  globe: [CIRCLE, 'M2 12h20', 'M12 2a15 15 0 0 1 4 10a15 15 0 0 1-4 10a15 15 0 0 1-4-10a15 15 0 0 1 4-10z'],
   external: ['M15 3h6v6', 'M10 14L21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
   download: ['M12 3v12', 'M7 10l5 5 5-5', 'M5 21h14'],
+  chevronLeft: ['M15 18l-6-6 6-6'],
+  chevronRight: ['M9 18l6-6-6-6'],
   close: ['M18 6L6 18', 'M6 6l12 12'],
   logout: ['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'M16 17l5-5-5-5', 'M21 12H9'],
   monitor: ['M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8 20h8', 'M12 16v4'],
@@ -43,7 +46,7 @@ const PATHS = {
 export default function Icon({ name, className = '' }) {
   return (
     <svg
-      className={`icon ${className}`.trim()}
+      className={`icon icon-${name} ${className}`.trim()}
       viewBox="0 0 24 24"
       width="1em"
       height="1em"

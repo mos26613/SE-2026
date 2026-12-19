@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import Icon from './Icon'
+import { t } from '../i18n'
 import { saveTheme, storedTheme } from '../theme/colorScheme'
 
-const OPTIONS = [
-  { value: 'light', label: 'Light', icon: 'sun' },
-  { value: 'dark', label: 'Dark', icon: 'moon' },
-  { value: 'system', label: 'System', icon: 'monitor' },
+export const THEME_OPTIONS = [
+  { value: 'light', label: 'Light', title: 'Light theme', icon: 'sun' },
+  { value: 'dark', label: 'Dark', title: 'Dark theme', icon: 'moon' },
+  { value: 'system', label: 'System', title: 'System theme', icon: 'monitor' },
 ]
 
 /**
@@ -22,18 +23,18 @@ export default function ThemeSwitch() {
   }
 
   return (
-    <div className="theme-switch" role="group" aria-label="Colour theme">
-      {OPTIONS.map((o) => (
+    <div className="theme-switch" role="group" aria-label={t('Colour theme')}>
+      {THEME_OPTIONS.map((o) => (
         <button
           key={o.value}
           type="button"
           className="theme-option"
           aria-pressed={choice === o.value}
-          title={`${o.label} theme`}
+          title={t(o.title)}
           onClick={() => choose(o.value)}
         >
           <Icon name={o.icon} />
-          <span className="visually-hidden">{o.label}</span>
+          <span className="visually-hidden">{t(o.label)}</span>
         </button>
       ))}
     </div>

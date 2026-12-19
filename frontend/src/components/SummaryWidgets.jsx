@@ -8,6 +8,7 @@
  * Each has an icon in the corner (Bug AB#617).
  */
 import Icon from './Icon'
+import { t, useT } from '../i18n'
 
 const WIDGETS = [
   { key: 'overdue', label: 'Overdue', hint: 'deadline passed', icon: 'alert' },
@@ -16,17 +17,18 @@ const WIDGETS = [
 ]
 
 export default function SummaryWidgets({ summary }) {
+  useT()
   return (
-    <section className="widgets" aria-label="Summary">
+    <section className="widgets" aria-label={t('Summary')}>
       {WIDGETS.map(({ key, label, hint, icon }) => {
         const count = summary ? summary[key] : null
         const alert = key === 'overdue' && count > 0
         return (
           <div key={key} className={`widget widget-${key}${alert ? ' widget-alert' : ''}`}>
             <span className="widget-icon"><Icon name={icon} /></span>
-            <span className="widget-count" aria-label={`${label}: ${count ?? 'unavailable'}`}>{count ?? '—'}</span>
-            <span className="widget-label">{label}</span>
-            <span className="widget-hint">{hint}</span>
+            <span className="widget-count" aria-label={`${t(label)}: ${count ?? t('unavailable')}`}>{count ?? '—'}</span>
+            <span className="widget-label">{t(label)}</span>
+            <span className="widget-hint">{t(hint)}</span>
           </div>
         )
       })}
