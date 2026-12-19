@@ -435,7 +435,8 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .page-lang { position: absolute; top: 0.75rem; inset-inline-end: 0; z-index: 2; }
 .login > .page-lang { top: 1.25rem; inset-inline-end: 1.25rem; }
 /* Arrows that mean back, forward or send point the other way in Hebrew. */
-[dir="rtl"] .icon-arrowLeft, [dir="rtl"] .icon-arrowRight, [dir="rtl"] .icon-send { transform: scaleX(-1); }
+/* Icons, not the ‹ › characters, so every browser shows them the same way (some mirror ‹ › in Hebrew, some don't). */
+[dir="rtl"] .icon-arrowLeft, [dir="rtl"] .icon-arrowRight, [dir="rtl"] .icon-send, [dir="rtl"] .icon-chevronLeft, [dir="rtl"] .icon-chevronRight { transform: scaleX(-1); }
 [dir="rtl"] .back-link:hover .icon { transform: scaleX(-1) translateX(-3px); }
 /* The dropdown's arrow at the end of the box, on the left in Hebrew. */
 [dir="rtl"] select { background-position: left 0.8rem center; }

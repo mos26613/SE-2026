@@ -282,7 +282,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
         <textarea
           id="chat-input"
           ref={inputRef}
-          dir="auto"
+          dir={input ? 'auto' : undefined} // empty: the placeholder follows the page (Bug AB#626)
           rows={2}
           maxLength={2000}
           placeholder={t('Type a question…')}

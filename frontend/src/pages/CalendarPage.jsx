@@ -8,7 +8,8 @@ import { personalItems } from '../calendar/personal'
 import { clampDay, inSemester, parseSemester, periodInSemester } from '../calendar/semester'
 import BackLink from '../components/BackLink'
 import { displayCourseName } from '../tasks/courseName'
-import { getLanguage, plural, t, useT } from '../i18n'
+import { plural, t, useT } from '../i18n'
+import Icon from '../components/Icon'
 import {
   addDays,
   addMonths,
@@ -117,8 +118,6 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
     ? Object.entries(events).filter(([key]) => !inSemester(key, semester)).reduce((n, [, list]) => n + list.length, 0)
     : 0
   const rows = view === 'month' ? monthWeeks(day) : [weekDays(day)]
-  // Back points the way the page reads from (Bug AB#626): left in English, right in Hebrew.
-  const [back, forward] = getLanguage() === 'he' ? ['›', '‹'] : ['‹', '›']
 
   return (
     <div className="calendar-page">
@@ -132,7 +131,7 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
 
       <div className="calendar-toolbar">
         <div className="calendar-nav">
-          <button type="button" onClick={() => step(-1)} disabled={!canStep(-1)} aria-label={view === 'month' ? t('Previous month') : t('Previous week')}>{back}</button>
+          <button type="button" onClick={() => step(-1)} disabled={!canStep(-1)} aria-label={view === 'month' ? t('Previous month') : t('Previous week')}><Icon name="chevronLeft" /></button>
           <button
             type="button"
             onClick={() => setDay(clampDay(today, semester))}
@@ -140,7 +139,7 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
           >
             {t('Today')}
           </button>
-          <button type="button" onClick={() => step(1)} disabled={!canStep(1)} aria-label={view === 'month' ? t('Next month') : t('Next week')}>{forward}</button>
+          <button type="button" onClick={() => step(1)} disabled={!canStep(1)} aria-label={view === 'month' ? t('Next month') : t('Next week')}><Icon name="chevronRight" /></button>
           <h2 className="calendar-title" aria-live="polite">{view === 'month' ? monthTitle(day) : weekTitle(day)}</h2>
         </div>
         <div className="view-toggle" role="group" aria-label={t('Calendar view')}>

@@ -42,7 +42,9 @@ export default function SearchBar({ onSearch, delay = SEARCH_DELAY_MS }) {
         ref={input}
         id="task-search"
         type="search"
-        dir="auto"
+        // Typed text takes its own direction; while empty, the placeholder follows the page (Bug AB#626),
+        // so in Hebrew "חיפוש משימות…" ends with its "…" on the left.
+        dir={text ? 'auto' : undefined}
         autoComplete="off"
         placeholder={t('Search tasks…')}
         title={t('Search tasks')}

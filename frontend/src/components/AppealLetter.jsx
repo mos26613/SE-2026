@@ -137,7 +137,8 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
               {BLANK_LABELS[blank] ? t(BLANK_LABELS[blank]) : blank}
               <input
                 ref={i === 0 ? firstBlank : undefined}
-                dir="auto"
+                // The placeholder is the Hebrew blank itself ("[שם המרצה]"): right to left while empty.
+                dir={values[blank] ? 'auto' : 'rtl'}
                 value={values[blank] ?? ''}
                 onChange={(e) => setValues((v) => ({ ...v, [blank]: e.target.value }))}
                 placeholder={blank}
