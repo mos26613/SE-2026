@@ -16,6 +16,7 @@ import { CALENDAR_TABS } from '../components/CalendarTabs'
 import { QUICK_QUESTIONS } from '../components/ChatPanel'
 import { RESPONSIBILITY_STATEMENT } from '../components/ConfirmSend'
 import LanguageToggle from '../components/LanguageToggle'
+import { THEME_OPTIONS } from '../components/ThemeSwitch'
 import { BLANK_LABELS } from '../appeal/letter'
 import { END_BEFORE_START, MISSING_DATES, OUT_OF_RANGE, TOO_LONG } from '../calendar/semester'
 import { formatDeadline } from '../format'
@@ -65,6 +66,7 @@ const LISTED = [
   ...QUICK_QUESTIONS.map((q) => q.label),
   ...CALENDAR_TABS.map((tab) => tab.label),
   ...TONES.flatMap((tone) => [tone.label, tone.hint]),
+  ...THEME_OPTIONS.flatMap((o) => [o.label, o.title]),
   ...Object.values(BLANK_LABELS),
   'Overdue', 'deadline passed', 'Next 24 hours', 'due within a day', 'This week', 'next 7 days', // SummaryWidgets
   'Export finished', 'Export stopped', 'Export stopped: Google needs your permission again', // BulkExportPage

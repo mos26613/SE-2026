@@ -491,4 +491,12 @@ export default {
   'There are no pages to send.': 'אין דפים לשליחה.',
   'At most {max} pages can be sent to the AI. This file has {n}.': 'אפשר לשלוח ל-AI עד {max} דפים. בקובץ הזה יש {n}.',
   'The pages could not be prepared. Try again.': 'לא ניתן היה להכין את הדפים. אפשר לנסות שוב.',
+  // The theme switch (US 4.1.5, AB#628)
+  'Colour theme': 'ערכת צבעים',
+  'Light': 'בהיר',
+  'Dark': 'כהה',
+  'System': 'לפי המערכת',
+  'Light theme': 'ערכה בהירה',
+  'Dark theme': 'ערכה כהה',
+  'System theme': 'ערכה לפי המערכת',
 }
