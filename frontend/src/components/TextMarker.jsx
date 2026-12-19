@@ -37,7 +37,7 @@ export default function TextMarker({ text, ranges, onTextChange, onRangesChange,
         maxLength={maxLength}
         ref={box}
         rows={8}
-        dir="auto"
+        dir={text ? 'auto' : undefined} // empty: the cursor starts on the page's side (Bug AB#626)
         value={text}
         readOnly={locked}
         onChange={(e) => onTextChange(e.target.value)}

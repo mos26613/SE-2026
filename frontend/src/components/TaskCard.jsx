@@ -146,7 +146,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
           <label htmlFor={`notes-${task.moodle_id}`}>{t('My notes')}</label>
           <textarea
             id={`notes-${task.moodle_id}`}
-            dir="auto"
+            dir={draft ? 'auto' : undefined} // empty: the cursor starts on the page's side, right in Hebrew (Bug AB#626)
             rows={3}
             maxLength={MAX_NOTES_CHARS}
             // The student pressed "Add a note" or "Edit notes" to type: put the cursor in the box,

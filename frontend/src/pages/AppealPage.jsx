@@ -237,7 +237,7 @@ export default function AppealPage({ token }) {
               <input
                 id="appeal-course"
                 list="appeal-courses"
-                dir="auto"
+                dir={fields.course ? 'auto' : undefined} // empty: the page's side (Bug AB#626)
                 maxLength={LIMITS.course}
                 value={fields.course}
                 onChange={(e) => setField('course', e.target.value)}
@@ -252,7 +252,7 @@ export default function AppealPage({ token }) {
               <input
                 id="appeal-assignment"
                 list="appeal-assignments"
-                dir="auto"
+                dir={fields.assignment ? 'auto' : undefined} // empty: the page's side (Bug AB#626)
                 maxLength={LIMITS.assignment}
                 value={fields.assignment}
                 onChange={(e) => setField('assignment', e.target.value)}
