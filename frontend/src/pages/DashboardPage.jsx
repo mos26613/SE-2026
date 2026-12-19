@@ -18,6 +18,7 @@ import { groupIntoSections } from '../tasks/sections'
 import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
 import { displayCourseName } from '../tasks/courseName'
+import ThemeSwitch from '../components/ThemeSwitch'
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
 
@@ -213,10 +214,13 @@ export default function DashboardPage({ token }) {
               Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
             </p>
           )}
-          <button type="button" className="sign-out" onClick={signOut}>
-            <Icon name="logout" />
-            <span className="sign-out-text">Sign out</span>
-          </button>
+          <div className="corner-buttons">
+            <ThemeSwitch />
+            <button type="button" className="sign-out" onClick={signOut}>
+              <Icon name="logout" />
+              <span className="sign-out-text">Sign out</span>
+            </button>
+          </div>
         </div>
         {/* The two pages and the search magnifier on one row (Bug AB#622): the search opens in place. */}
         <div className="header-row">
