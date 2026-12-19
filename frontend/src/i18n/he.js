@@ -152,7 +152,7 @@ export default {
 
   // Search
   'Search tasks': 'חיפוש משימות',
-  'Search by title, course or description': 'חיפוש לפי כותרת, קורס או תיאור',
+  'Search tasks…': 'חיפוש משימות…',
   'Clear search': 'ניקוי החיפוש',
   'Search results': 'תוצאות החיפוש',
   'Searching…': 'מחפש…',
