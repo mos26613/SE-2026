@@ -48,8 +48,21 @@ function blocks(css) {
   return out
 }
 
-const BLOCKS = blocks(CSS)
-const isDark = (media) => media.includes('prefers-color-scheme: dark')
+// Dark mode (US 4.1.5, AB#628) is <html data-theme="dark">, set from the student's choice: its rules are
+// `:root[data-theme="dark"]` (the colours) and `:where([data-theme="dark"]) <selector>` (everything else).
+const DARK_ROOT = ':root[data-theme="dark"]'
+const DARK_SCOPE = ':where([data-theme="dark"]) '
+
+/** Marks the dark-mode blocks and gives them their plain selector, so light and dark rules compare. */
+function withTheme(block) {
+  const parts = block.selector.split(',').map((s) => s.trim())
+  const dark = parts.every((s) => s === DARK_ROOT || s.startsWith(DARK_SCOPE))
+  if (!dark) return { ...block, dark: false }
+  const selector = parts.map((s) => (s === DARK_ROOT ? ':root' : s.slice(DARK_SCOPE.length))).join(', ')
+  return { ...block, dark: true, selector }
+}
+
+const BLOCKS = blocks(CSS).map(withTheme)
 
 function declarations(body) {
   return Object.fromEntries(
@@ -61,7 +74,7 @@ function declarations(body) {
 function themeVars(dark) {
   const vars = {}
   for (const b of BLOCKS) {
-    if (b.selector !== ':root' || (b.media && !isDark(b.media)) || (dark === false && isDark(b.media))) continue
+    if (b.selector !== ':root' || b.media || (dark === false && b.dark)) continue
     for (const [k, v] of Object.entries(declarations(b.body))) if (k.startsWith('--')) vars[k] = v
   }
   return vars
@@ -72,7 +85,7 @@ const THEMES = { light: themeVars(false), dark: themeVars(true) }
 function valueOf(selector, property, theme) {
   let value
   for (const b of BLOCKS) {
-    if (b.media && !(theme === 'dark' && isDark(b.media))) continue
+    if (b.media || (b.dark && theme !== 'dark')) continue
     if (!b.selector.split(',').map((s) => s.trim()).includes(selector)) continue
     const v = declarations(b.body)[property]
     if (v !== undefined) value = v
@@ -84,6 +97,14 @@ function valueOf(selector, property, theme) {
 // --- Task 58: contrast ------------------------------------------------------------------------
 
 describe('colour contrast (task 58)', () => {
+  it('has a separate dark theme, switched by data-theme and not only by the device setting (US 4.1.5)', () => {
+    expect(THEMES.dark['--bg']).toBeTruthy()
+    expect(THEMES.dark['--bg']).not.toBe(THEMES.light['--bg'])
+    expect(THEMES.dark['--text']).not.toBe(THEMES.light['--text'])
+    // A rule left inside @media (prefers-color-scheme: dark) would ignore the student's Light / Dark choice.
+    expect(CSS).not.toMatch(/prefers-color-scheme/)
+  })
+
   it('computes WCAG contrast ratios', () => {
     expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21)
     expect(contrastRatio('#777', '#777')).toBeCloseTo(1)

@@ -13,18 +13,16 @@
   background: var(--bg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151b;
-    --card: #1b2029;
-    --text: #e7eaf0;
-    --muted: #9aa3b2;
-    --border: #2c3340;
-    --accent: #7aa2ff;
-    --danger: #ff8a80;
-    --ok: #6fd3a3;
-    --on-accent: #12151b; /* white on the light dark-mode accent is only 2.5:1 */
-  }
+:root[data-theme="dark"] {
+  --bg: #12151b;
+  --card: #1b2029;
+  --text: #e7eaf0;
+  --muted: #9aa3b2;
+  --border: #2c3340;
+  --accent: #7aa2ff;
+  --danger: #ff8a80;
+  --ok: #6fd3a3;
+  --on-accent: #12151b; /* white on the light dark-mode accent is only 2.5:1 */
 }
 
 body { margin: 0; }
@@ -257,9 +255,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .filter-custom input { font: inherit; padding: 0.3rem 0.4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .task-card mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
 .task-match { margin: 0; color: var(--muted); grid-column: 1; font-size: 0.9rem; }
-@media (prefers-color-scheme: dark) {
-  .task-card mark { background: #854d0e; }
-}
+:where([data-theme="dark"]) .task-card mark { background: #854d0e; }
 
 /* Course filter (US 4.3.2) */
 .course-filter { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
@@ -333,11 +329,9 @@ a { color: var(--accent); }
 }
 
 /* Dark mode: the light backgrounds that urgent cards and busy days used made light text unreadable. */
-@media (prefers-color-scheme: dark) {
-  .task-card.urgency-overdue { background: #3a1a1a; }
-  .calendar-day.busy { background: #3a2c12; }
-  .calendar-event { background: #1e3a5f; color: #e7eaf0; }
-}
+:where([data-theme="dark"]) .task-card.urgency-overdue { background: #3a1a1a; }
+:where([data-theme="dark"]) .calendar-day.busy { background: #3a2c12; }
+:where([data-theme="dark"]) .calendar-event { background: #1e3a5f; color: #e7eaf0; }
 
 /* "Add to calendar" on the task card (US 4.4.2) */
 .calendar-export { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-top: 0.4rem; }
@@ -362,7 +356,7 @@ a { color: var(--accent); }
 .chat-proposal.state-cancelled .proposal-status { color: var(--muted); font-weight: 400; }
 .proposal-error { color: var(--danger); margin: 0.35rem 0 0; }
 .calendar-event.personal { background: #ede7f6; color: #1d2330; }
-@media (prefers-color-scheme: dark) { .calendar-event.personal { background: #3b2d5c; color: #e7eaf0; } }
+:where([data-theme="dark"]) .calendar-event.personal { background: #3b2d5c; color: #e7eaf0; }
 
 
 /* Calendar page with tabs (US 4.3.5, AB#607) */
