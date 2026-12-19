@@ -25,23 +25,26 @@
   -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e1120;
-    --card: #171b2e;
-    --text: #e7e9f4;
-    --muted: #a3a9c2;
-    --border: #2a3050;
-    --accent: #a5b4fc;
-    --accent-hover: #c7d2fe;
-    --accent-soft: #252a4d;
-    --danger: #ff8a80;
-    --ok: #6fd3a3;
-    --ok-soft: #173428;
-    --on-accent: #14172a;
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
-    --shadow-md: 0 8px 24px rgb(0 0 0 / 0.4);
-  }
+/* Dark mode (US 4.1.5, AB#628): on when <html data-theme="dark">, which theme/colorScheme.js sets from
+   the student's choice (Light / Dark / System). Dark rules elsewhere start with :where([data-theme="dark"]),
+   which adds no specificity, so they win exactly as the old @media (prefers-color-scheme: dark) rules did. */
+:root { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1120;
+  --card: #171b2e;
+  --text: #e7e9f4;
+  --muted: #a3a9c2;
+  --border: #2a3050;
+  --accent: #a5b4fc;
+  --accent-hover: #c7d2fe;
+  --accent-soft: #252a4d;
+  --danger: #ff8a80;
+  --ok: #6fd3a3;
+  --ok-soft: #173428;
+  --on-accent: #14172a;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.4);
 }
 
 /* A soft wash of colour at the top of every page. */
@@ -133,9 +136,7 @@ select {
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 input[type="file"] { font: inherit; color: var(--muted); }
 input[type="file"]::file-selector-button { font: inherit; font-weight: 600; margin-inline-end: 0.75rem; padding: 0.45rem 0.9rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--accent); cursor: pointer; }
-@media (prefers-color-scheme: dark) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover, select:hover, textarea:hover { border-color: #3d4570; }
-}
+:where([data-theme="dark"]) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover, :where([data-theme="dark"]) select:hover, :where([data-theme="dark"]) textarea:hover { border-color: #3d4570; }
 
 
 /* --- Cards --------------------------------------------------------------------------------- */
@@ -214,7 +215,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 
 .widget-icon { position: absolute; top: 0.9rem; inset-inline-end: 0.9rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 1.15rem; }
 .widget-alert .widget-icon { background: #fdecea; color: var(--danger); }
-@media (prefers-color-scheme: dark) { .widget-alert .widget-icon { background: #3a1a1a; } }
+:where([data-theme="dark"]) .widget-alert .widget-icon { background: #3a1a1a; }
 
 @media (max-width: 599px) {
   .app-header { gap: 0.75rem; padding-top: 1rem; }
@@ -288,7 +289,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .task-card.urgency-overdue::before, .task-card.urgency-critical::before { background: #e53935; }
 .task-card.urgency-soon::before { background: #f9a825; }
 .task-card.urgency-overdue { border-color: #f3b8b3; }
-@media (prefers-color-scheme: dark) { .task-card.urgency-overdue { border-color: #6b2a2a; } }
+:where([data-theme="dark"]) .task-card.urgency-overdue { border-color: #6b2a2a; }
 @media (min-width: 1024px) { .task-list { align-items: stretch; } }
 
 /* --- Password eye, course filter ×, sync badge (Bug AB#620) ----------------------------------- */
@@ -349,7 +350,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
   .header-row .search-bar:focus-within, .header-row .search-bar:has(input:not(:placeholder-shown)) { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; }
   .search-bar input#task-search:focus, .search-bar input#task-search:not(:placeholder-shown) { width: 100%; height: 100%; border-radius: 14px; }
   .header-corner { display: contents; }
-  .header-corner > .sign-out { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; }
+  .header-corner > .corner-buttons { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; }
   .header-corner > .last-synced { grid-column: 1 / -1; grid-row: 2; justify-self: start; white-space: normal; }
   .header-row { grid-row: 3; }
   .page-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
@@ -424,3 +425,17 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .section-icon { color: var(--accent); }
 .export-tab .hint { margin-bottom: 0; }
 .tab-links .page-button { font-size: 0.95rem; }
+
+/* ---------- US 4.1.5 (AB#628): Light / Dark / System switch in the dashboard's top corner ---------- */
+.theme-switch { display: inline-flex; gap: 2px; padding: 3px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow-sm); }
+.theme-option { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--muted); box-shadow: none; font-size: 1rem; }
+.theme-option:hover:not([aria-pressed="true"]) { background: var(--accent-soft); color: var(--accent); }
+.theme-option[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+@media (pointer: coarse) { .theme-option { width: 2.75rem; height: 2.75rem; } }
+.corner-buttons { display: flex; align-items: center; gap: 0.6rem; }
+/* On a phone the switch shares the top row with the logo and Sign out, so its buttons are smaller
+   (38px wide; on touch screens they keep the 44px height). */
+@media (max-width: 599px) {
+  .corner-buttons { gap: 0.4rem; }
+  .theme-switch .theme-option { width: 2.4rem; height: 2.4rem; }
+}
