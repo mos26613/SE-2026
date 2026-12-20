@@ -370,3 +370,11 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 /* "Mark as done" / "Reopen" (Bug AB#597), when it is on the card, goes at the right of the footer. */
 .task-footer .done-toggle { margin-inline-start: auto; }
 .task-footer .done-toggle ~ .calendar-export { margin-left: 0; }
+
+/* ---------- Bug AB#624: the course dropdown stands on its own at the right end of the toolbar ---------- */
+.task-toolbar .course-filter { margin-inline-start: auto; }
+.task-toolbar .course-filter select { margin: 0; }
+@media (max-width: 599px) {
+  .task-toolbar .course-filter { margin-inline-start: 0; width: 100%; }
+  .task-toolbar .course-select { width: 100%; }
+}
