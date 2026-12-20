@@ -103,8 +103,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Load persisted sync state from chrome.storage.local
+  const SHOWN_KEYS = ["syncStatus", "lastSyncTime", "dateReview"];
   async function refreshUI() {
-    const data = await chrome.storage.local.get(["syncStatus", "lastSyncTime", "dateReview"]);
+    const data = await chrome.storage.local.get(SHOWN_KEYS);
     updateBadgeUI(data.syncStatus || "NOT_SYNCED");
     showDateReview(data.dateReview);
 
@@ -204,6 +205,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   // so the badge changes while the popup is open.
   chrome.runtime.onMessage.addListener((message) => {
     if (message && message.type === MSG.AUTH_STATE_CHANGED) refreshUI();
+  });
+
+  // A sync this popup did not start (a Moodle page or the offline queue started it) ends in the
+  // background worker, which saves the new status and time and sends the popup nothing. Read them
+  // again when they change, so an open popup doesn't stay on "מסנכרן..." with the old time (bug AB#615).
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "local" && SHOWN_KEYS.some((key) => key in changes)) refreshUI();
   });
 
   // Open Moodle's login page in a new tab (US 2.4.2). After the student logs in, Moodle sets a

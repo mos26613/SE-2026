@@ -7,7 +7,7 @@
 // loudly instead of being half-handled.
 //
 // Who sends what:
-//   content.js -> background   SYNC_SLOT_REQUEST, SCRAPED_DATA
+//   content.js -> background   SYNC_SLOT_REQUEST, SCRAPED_DATA, CHECKED_ASSIGNMENTS_GET, CHECKED_ASSIGNMENTS_SAVE
 //   popup.js   -> background   MANUAL_SYNC_TRIGGER, CHECK_SESSION
 //   popup_signin.js -> background   SIGN_IN, SIGN_OUT, GET_SIGN_IN_STATE
 //   background -> content.js   FORCE_SCRAPE
@@ -26,6 +26,8 @@
     SIGN_OUT: "SIGN_OUT",
     GET_SIGN_IN_STATE: "GET_SIGN_IN_STATE",
     AUTH_STATE_CHANGED: "AUTH_STATE_CHANGED",
+    CHECKED_ASSIGNMENTS_GET: "CHECKED_ASSIGNMENTS_GET",
+    CHECKED_ASSIGNMENTS_SAVE: "CHECKED_ASSIGNMENTS_SAVE",
   });
 
   /**
@@ -70,6 +72,12 @@
    * @typedef {{ type: "AUTH_STATE_CHANGED", state: { state: string, active: boolean } }} AuthStateChanged
    *   No answer.
    *
+   * @typedef {{ type: "CHECKED_ASSIGNMENTS_GET" }} CheckedAssignmentsGet
+   *   The assignment pages read in the last 24 hours (bug AB#598, assignment_checks.js).
+   *   Answer: {@link Result} with data { ids: string[] }.
+   * @typedef {{ type: "CHECKED_ASSIGNMENTS_SAVE", ids: string[] }} CheckedAssignmentsSave
+   *   Remember these moodle_ids as read now. At most MAX_CHECKED_IDS. Answer: {@link Result}.
+   *
    * @typedef {{ success: boolean, data?: any, error?: string }} Result
    */
 
@@ -84,6 +92,7 @@
   const DATE_ISSUE_STATUSES = ["AMBIGUOUS", "UNPARSEABLE"];
   const MAX_DATE_ISSUES = 50;
   const isOptionalString = (v) => v === undefined || v === null || isString(v);
+  const MAX_CHECKED_IDS = 100;
 
   function checkDateIssue(issue) {
     if (!isObject(issue)) return "must be an object";
@@ -146,6 +155,13 @@
       if (m.scrapeDiagnostics !== undefined) return checkScrapeDiagnostics(m.scrapeDiagnostics);
       return null;
     },
+    [MSG.CHECKED_ASSIGNMENTS_GET]: () => null,
+    [MSG.CHECKED_ASSIGNMENTS_SAVE]: (m) => {
+      if (!Array.isArray(m.ids) || !m.ids.every((id) => isString(id) && /^\d{1,12}$/.test(id))) {
+        return "ids must be a list of Moodle ids";
+      }
+      return m.ids.length <= MAX_CHECKED_IDS ? null : `ids can hold at most ${MAX_CHECKED_IDS} ids`;
+    },
     [MSG.CHECK_SESSION]: (m) => (isString(m.domain) && m.domain ? null : "domain must be a non-empty string"),
     [MSG.AUTH_STATE_CHANGED]: (m) => (isObject(m.state) ? null : "state must be an object"),
   };
@@ -174,7 +190,7 @@
     return text || "Unknown messaging error";
   }
 
-  const api = { MSG, SCRAPE_STATUSES, DATE_ISSUE_STATUSES, MAX_DATE_ISSUES, validate, isKnownType, describeSendError, checkSessionProblem, checkScrapeDiagnostics };
+  const api = { MSG, MAX_CHECKED_IDS, SCRAPE_STATUSES, DATE_ISSUE_STATUSES, MAX_DATE_ISSUES, validate, isKnownType, describeSendError, checkSessionProblem, checkScrapeDiagnostics };
   root.TaskHubMessages = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
