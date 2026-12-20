@@ -110,7 +110,7 @@ def test_prompt_versions_overrides():
     assert prompts.parse_overrides("") == {}
     assert prompts.parse_overrides(" chat:v2 , appeal-letter:v1") == {"chat": "v2", "appeal-letter": "v1"}
     assert prompts.active_version("chat", "chat:v3") == "v3"
-    assert prompts.active_version("task-filter", "chat:v3") == "v1"
+    assert prompts.active_version("task-filter", "chat:v3") == prompts.ACTIVE["task-filter"]
     for bad in ["chat", "chat:2", "unknown:v1", "chat=v2"]:
         with pytest.raises(prompts.PromptError):
             prompts.parse_overrides(bad)
@@ -177,3 +177,10 @@ def test_the_comparison_script_runs_each_version_and_writes_a_report(chat_v2, mo
     assert "### chat@v1" in report and "### chat@v2" in report
     assert "answer 1" in report and "answer 2" in report
     assert sent[1]["config"].system_instruction.startswith("You are the TEST v2 assistant.")
+
+
+def test_task_filter_does_not_hide_activities_that_share_a_title():
+    """Lecturers reuse one name for several submissions; each moodle_id is its own activity (task-filter v2)."""
+    text = prompts.load("task-filter").text
+    assert "duplicates of another item" not in text
+    assert "NOT duplicates" in text

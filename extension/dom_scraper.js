@@ -209,7 +209,9 @@
       extracted.push(...scrapeTimelineAndUpcoming(doc, { diag, now, limits, dates }));
       if (isActivityPage) {
         const singleTask = scrapeSingleActivityPage(doc, pageUrl, { diag, dates });
-        if (singleTask) extracted.push(singleTask);
+        // An undated reading never replaces a date the Timeline block on the same page gave.
+        const datedElsewhere = (t) => t.moodle_id === singleTask.moodle_id && t.due_date;
+        if (singleTask && (singleTask.due_date || !extracted.some(datedElsewhere))) extracted.push(singleTask);
       }
     } catch (e) {
       diag.status = "ERROR";
@@ -357,8 +359,11 @@
       }
       const seen = due || unreadable;
       if (seen) noteDate(diag, seen.parsed, { moodleId, url: moodleUrl, title: cleanText(title.element.textContent), raw: seen.raw });
-      if (!due) return null;
-      const dueDate = due.parsed.iso;
+      // An assignment without a due date is still a task: it goes with due_date null. Only when the
+      // page clearly is an assignment page (its submission status table or activity dates are there)
+      // and shows no due row at all, so a theme we can't read never wipes a real deadline.
+      if (!due && (unreadable || !isAssignmentPage(doc, moodleUrl) || hasOtherDate(doc, dates))) return null;
+      const dueDate = due ? due.parsed.iso : null;
 
       const description = queryFirst(doc, "activityDescription");
       record(diag, "activityDescription", description.strategy);
@@ -377,6 +382,40 @@
       Log.warn("[TaskHub] Failed parsing single activity:", e && e.message);
       return null;
     }
+  }
+
+  // Selectors that show we are on a real assignment page as a student, whatever its dates.
+  const ASSIGNMENT_PAGE_MARKERS = ".submissionstatustable, [data-region='activity-dates'], .activity-dates";
+
+  // An assignment page (mod/assign) whose submission status or dates block was found. Used to
+  // tell "this assignment has no due date" from "we could not read this page".
+  function isAssignmentPage(doc, url) {
+    if (!/\/mod\/assign\/view\.php/.test(String(url))) return false;
+    try {
+      return Boolean(doc.querySelector(ASSIGNMENT_PAGE_MARKERS));
+    } catch {
+      return false;
+    }
+  }
+
+  // Labels of the activity dates that are not a deadline: when submissions open.
+  const OPEN_LABELS = ["נפתח", "Opened", "Opens", "Allow submissions from"];
+
+  // Does the activity dates block show a date other than the opening one? Then the assignment has a
+  // deadline under a label we don't know (for example the wording Moodle uses once it has passed), and
+  // "no due date" would be wrong.
+  function hasOtherDate(doc, dates) {
+    let rows = [];
+    try {
+      rows = Array.from(doc.querySelectorAll("[data-region='activity-dates'] div, .activity-dates div"));
+    } catch {
+      return true;
+    }
+    return rows.some((row) => {
+      const text = cleanText(row.textContent);
+      if (!text || OPEN_LABELS.some((label) => text.includes(label))) return false;
+      return Boolean(DateParser.parseMoodleDate(text, dates).iso);
+    });
   }
 
   // Does `el` match the strategy called `name` of `target`?
@@ -429,6 +468,7 @@
   const api = {
     SELECTORS, MAX_EVENT_NODES, TIME_BUDGET_MS, MAX_DATE_ISSUES,
     scrapeDom, scrapeDomWithDiagnostics, scrapeTimelineAndUpcoming, scrapeSingleActivityPage,
+    isAssignmentPage,
     parseMoodleDateToISO, queryFirst, queryAll,
   };
   root.TaskHubDomScraper = api;
