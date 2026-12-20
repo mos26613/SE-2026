@@ -48,6 +48,7 @@ The system tests run against the dashboard's **Vite dev server** and the backend
 | AI (Gemini) | Off (no `GEMINI_API_KEY`). The quick-questions test relies on this to show they need no AI |
 | Supabase Auth | Answered by the test (`frontend/e2e/auth.js`): the real login page is used, but the browser's sign-in, sign-out and reset-link session calls do not reach Supabase |
 | Sign-up and forgot password | Real backend endpoints (`/api/auth/signup`, `/api/auth/reset-password-request`, `/api/auth/reset-password-confirm`), in dev mode: accounts kept in memory, no email is sent. The browser never calls Supabase's `/signup` or `/recover` |
+| Rate limits on sign-up and sign-in | Raised for the run (`SIGNUP_RATE_LIMIT_IP_PER_MINUTE`, `LOGIN_RATE_LIMIT_IP_PER_MINUTE` in `playwright.config.js`): every test signs up and signs in from the same address, and the real limits (3 sign-ups and 5 sign-ins a minute) would refuse the 4th sign-up of a run. The limits themselves are tested in `backend/tests/test_rate_limit.py` |
 
 The real keys in the root `.env` are never used: the test run overrides them with empty values.
 
@@ -60,6 +61,8 @@ The real keys in the root `.env` are never used: the test run overrides them wit
 | AB#609 TC 3.4.2: Export the upcoming deadlines as an ICS calendar file and as a CSV file | AB#434 US 3.4.2 Bulk export of upcoming deadlines | `frontend/e2e/export-deadlines.e2e.js` |
 | AB#610 TC 4.2.2 + 4.3.2: Filter the dashboard by deadline range and by course, alone and together | AB#24 US 4.2.2 Filter tasks by deadline range, AB#28 US 4.3.2 Filter tasks by course | `frontend/e2e/filters.e2e.js` |
 | AB#611 TC 3.3.3: A note on a task is saved, kept when Moodle changes the deadline, and can be cleared | AB#418 US 3.3.3 Conflict resolution between local edits and Moodle updates | `frontend/e2e/task-notes.e2e.js` |
+| AB#629 TC 1.1.1: A new student creates an account step by step and signs in with it | AB#183 US 1.1.1 Student registration, AB#580 US 1.1.5 Sign-up page | `frontend/e2e/signup.e2e.js` |
+| AB#630 TC 1.1.2: A student signs in, stays signed in, signs out, and the dashboard is closed again | AB#188 US 1.1.2 Student sign-in | `frontend/e2e/signin-signout.e2e.js` |
 
 Each `test.step()` in a file is one step of its Test Case, with the same number.
 
