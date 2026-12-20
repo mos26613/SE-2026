@@ -17,6 +17,7 @@ import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeF
 import { groupIntoSections } from '../tasks/sections'
 import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
+import { displayCourseName } from '../tasks/courseName'
 
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
 
@@ -173,7 +174,7 @@ export default function DashboardPage({ token }) {
   const courses = coursesFromTasks(state.tasks)
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
-  const courseName = courses.find((c) => c.key === activeCourse)?.name ?? ''
+  const courseName = displayCourseName(courses.find((c) => c.key === activeCourse)?.name ?? '')
   const filtering = isFiltering(filter, now) || activeCourse !== ALL_COURSES
   const shown = filterByCourse(filterTasks(state.tasks, filter, now), activeCourse)
   const courseCount = new Set(shown.map((t) => t.course_name ?? '')).size
@@ -216,10 +217,14 @@ export default function DashboardPage({ token }) {
             <span className="sign-out-text">Sign out</span>
           </button>
         </div>
-        <nav className="header-links page-buttons" aria-label="Dashboard">
-          <Link className="page-button" to="/calendar"><span className="page-button-icon"><Icon name="calendar" /></span>Calendar</Link>
-          <Link className="page-button" to="/appeal"><span className="page-button-icon"><Icon name="scale" /></span>Appeal a grade</Link>
-        </nav>
+        {/* The two pages and the search magnifier on one row (Bug AB#622): the search opens in place. */}
+        <div className="header-row">
+          <nav className="header-links page-buttons" aria-label="Dashboard">
+            <Link className="page-button" to="/calendar"><span className="page-button-icon"><Icon name="calendar" /></span>Calendar</Link>
+            <Link className="page-button" to="/appeal"><span className="page-button-icon"><Icon name="scale" /></span>Appeal a grade</Link>
+          </nav>
+          {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
+        </div>
       </header>
 
       {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}
@@ -259,11 +264,10 @@ export default function DashboardPage({ token }) {
 
         {state.status === 'ready' && state.tasks.length > 0 && (
           <>
-            {/* One toolbar row: the range, the course and the search magnifier (Bug AB#621). */}
+            {/* One toolbar row: the range and the course (Bug AB#621). The search is in the header. */}
             <div className="task-toolbar">
               <DeadlineFilter filter={filter} onChange={setFilter} />
               <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
-              <SearchBar onSearch={setQuery} />
             </div>
           </>
         )}

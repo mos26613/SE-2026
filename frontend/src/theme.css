@@ -325,21 +325,33 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .task-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin: 1rem 0 0.75rem; }
 .task-toolbar .deadline-filter, .task-toolbar .course-filter { margin: 0; }
 
-/* The search box starts as a round magnifier and opens when it gets the focus or has text. */
-.task-toolbar .search-bar { margin: 0 0 0 auto; }
+/* The search box starts as a round magnifier at the end of the header row and opens in place when it
+   gets the focus or has text (Bugs AB#621, AB#622). */
+.header-row { grid-column: 1 / -1; position: relative; display: flex; align-items: center; gap: 0.75rem; }
+.header-row .page-buttons { flex: 1 1 auto; }
+.header-row .search-bar { margin: 0 0 0 auto; flex: none; }
 .search-icon { position: absolute; inset-inline-start: 0.8rem; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 1.1rem; pointer-events: none; }
-.search-bar input#task-search { width: 2.9rem; height: 2.9rem; padding: 0 0 0 2.6rem; border-radius: 999px; box-shadow: var(--shadow-sm); cursor: pointer; transition: width 0.25s ease, box-shadow 0.15s, border-color 0.15s; }
+.search-bar input#task-search { width: 2.9rem; height: 2.9rem; padding: 0 0 0 2.6rem; /* physical sides: the icon stays left for Hebrew too */ border-radius: 999px; box-shadow: var(--shadow-sm); cursor: pointer; transition: width 0.25s ease, box-shadow 0.15s, border-color 0.15s; }
 .search-bar input::placeholder { color: transparent; }
 .search-bar input:hover { border-color: var(--accent); }
-.search-bar input#task-search:focus, .search-bar input#task-search:not(:placeholder-shown) { width: min(18rem, 80vw); padding-inline-end: 2.5rem; cursor: text; outline: none; }
+.search-bar input#task-search:focus, .search-bar input#task-search:not(:placeholder-shown) { width: min(20rem, 80vw); padding-right: 2.5rem; cursor: text; outline: none; }
 .search-bar input:focus::placeholder { color: var(--muted); }
+
+/* The course box: the × inside it, where the arrow is, once a course is chosen. */
+.course-select.has-value select { padding-inline-end: 4rem; }
+.course-select .course-clear { position: absolute; inset-inline-end: 2rem; top: 50%; transform: translateY(-50%); width: 1.6rem; height: 1.6rem; margin: 0; border: 0; background: transparent; }
+.course-select .course-clear:hover { background: var(--accent-soft); color: var(--danger); }
+.course-select .course-clear:active:not(:disabled) { transform: translateY(-50%); }
+.course-filter > label { color: var(--muted); font-weight: 500; }
+
 @media (max-width: 599px) {
-  .task-toolbar .search-bar { margin: 0; }
-  .task-toolbar .search-bar:focus-within, .task-toolbar .search-bar:has(input:not(:placeholder-shown)) { flex-basis: 100%; order: -1; }
-  .search-bar input#task-search:focus, .search-bar input#task-search:not(:placeholder-shown) { width: 100%; }
+  /* On a phone the open search covers the row of page buttons, so nothing below it moves. */
+  .header-row .search-bar:focus-within, .header-row .search-bar:has(input:not(:placeholder-shown)) { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; }
+  .search-bar input#task-search:focus, .search-bar input#task-search:not(:placeholder-shown) { width: 100%; height: 100%; border-radius: 14px; }
   .header-corner { display: contents; }
   .header-corner > .sign-out { grid-column: 2; grid-row: 1; justify-self: end; align-self: center; }
   .header-corner > .last-synced { grid-column: 1 / -1; grid-row: 2; justify-self: start; white-space: normal; }
-  .page-buttons { grid-row: 3; }
-  .page-buttons { display: grid; grid-template-columns: 1fr 1fr; }
+  .header-row { grid-row: 3; }
+  .page-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .page-button { padding-inline-end: 0.6rem; font-size: 0.92rem; }
 }

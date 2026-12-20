@@ -7,6 +7,7 @@ import SemesterSettings from '../components/SemesterSettings'
 import { personalItems } from '../calendar/personal'
 import { clampDay, inSemester, parseSemester, periodInSemester } from '../calendar/semester'
 import BackLink from '../components/BackLink'
+import { displayCourseName } from '../tasks/courseName'
 import {
   addDays,
   addMonths,
@@ -236,7 +237,7 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
             ) : (
             <dl>
               <dt>Course</dt>
-              <dd dir="auto">{selected.course_name || 'No course'}</dd>
+              <dd dir="auto">{selected.course_name ? displayCourseName(selected.course_name) : 'No course'}</dd>
               <dt>Deadline</dt>
               <dd>{formatDeadline(selected.due_date)}</dd>
               <dt>Status</dt>
