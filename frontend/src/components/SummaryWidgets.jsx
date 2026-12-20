@@ -5,21 +5,25 @@
  * Windows run from now: overdue = the deadline passed, next 24 hours (API key `due_today`),
  * this week = the next 7 days. When the summary could not be loaded (`summary` is null)
  * the widgets show a dash instead of a number, and the list below still works.
+ * Each has an icon in the corner (Bug AB#617).
  */
+import Icon from './Icon'
+
 const WIDGETS = [
-  { key: 'overdue', label: 'Overdue', hint: 'deadline passed' },
-  { key: 'due_today', label: 'Next 24 hours', hint: 'due within a day' },
-  { key: 'due_this_week', label: 'This week', hint: 'next 7 days' },
+  { key: 'overdue', label: 'Overdue', hint: 'deadline passed', icon: 'alert' },
+  { key: 'due_today', label: 'Next 24 hours', hint: 'due within a day', icon: 'clock' },
+  { key: 'due_this_week', label: 'This week', hint: 'next 7 days', icon: 'calendar' },
 ]
 
 export default function SummaryWidgets({ summary }) {
   return (
     <section className="widgets" aria-label="Summary">
-      {WIDGETS.map(({ key, label, hint }) => {
+      {WIDGETS.map(({ key, label, hint, icon }) => {
         const count = summary ? summary[key] : null
         const alert = key === 'overdue' && count > 0
         return (
           <div key={key} className={`widget widget-${key}${alert ? ' widget-alert' : ''}`}>
+            <span className="widget-icon"><Icon name={icon} /></span>
             <span className="widget-count" aria-label={`${label}: ${count ?? 'unavailable'}`}>{count ?? '—'}</span>
             <span className="widget-label">{label}</span>
             <span className="widget-hint">{hint}</span>

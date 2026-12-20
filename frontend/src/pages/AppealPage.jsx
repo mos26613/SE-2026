@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { analyzeAppeal, analyzeAppealWithPages, fetchTasks, writeAppealLetter } from '../api'
 import AppealLetter, { ToneChoice } from '../components/AppealLetter'
 import ConfirmSend from '../components/ConfirmSend'
@@ -8,6 +8,7 @@ import { LIMITS, validateAppeal } from '../appeal/validate'
 import { releaseFlattened } from '../redaction/flatten'
 import { redactText } from '../redaction/marks'
 import { supabase } from '../supabase'
+import BackLink from '../components/BackLink'
 
 /**
  * User Story 5.4.1 (AB#47): submit the grader's comments and my answer, so the assistant can
@@ -217,8 +218,8 @@ export default function AppealPage({ token }) {
   return (
     <div className="dashboard appeal">
       <header className="dashboard-header">
+        <BackLink to="/">Back to my tasks</BackLink>
         <h1>Appeal a grade</h1>
-        <Link to="/">Back to my tasks</Link>
       </header>
 
       {step === 'form' && (

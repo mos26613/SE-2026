@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import ConfirmSend from '../components/ConfirmSend'
 import PageMarker from '../components/PageMarker'
 import TextMarker from '../components/TextMarker'
 import { ACCEPTED_TYPES, FileNotSupportedError, loadPages, releasePages } from '../redaction/loadPages'
 import { redactText } from '../redaction/marks'
 import { FlattenError, flattenPages, releaseFlattened } from '../redaction/flatten'
+import BackLink from '../components/BackLink'
 
 /**
  * User Story 5.2.1 (AB#552): the student marks what must not be sent to the AI.
@@ -152,8 +152,8 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
         <h2>Attach exam pages</h2>
       ) : (
         <header className="dashboard-header">
+          <BackLink to="/">Back to my tasks</BackLink>
           <h1>Hide personal information</h1>
-          <Link to="/">Back to my tasks</Link>
         </header>
       )}
 
