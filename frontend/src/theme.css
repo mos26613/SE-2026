@@ -265,3 +265,39 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 @media (max-width: 599px) {
   .login { margin: 1rem 12px; padding: 1.5rem 1.25rem; border-radius: 16px; }
 }
+
+/* --- Study assistant and even task cards (Bug AB#619) ----------------------------------------- */
+.chat-toggle { display: inline-flex; align-items: center; gap: 0.5rem; }
+.chat-header { padding: 0.75rem 0.75rem 0.75rem 1rem; background: var(--brand); border-bottom: 0; color: #ffffff; }
+.chat-header h2 { display: inline-flex; align-items: center; gap: 0.5rem; color: #ffffff; }
+.chat-actions { gap: 0.4rem; align-items: center; }
+.chat-header-button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.75rem; border-radius: 999px; border: 1px solid rgb(255 255 255 / 0.45); background: rgb(255 255 255 / 0.16); color: #ffffff; font-size: 0.85rem; box-shadow: none; }
+.chat-header-button:hover:not(:disabled) { background: rgb(255 255 255 / 0.3); }
+.chat-header-button:disabled { opacity: 0.55; }
+.chat-header-button:focus-visible { outline-color: #ffffff; }
+.chat-close { padding: 0.35rem; width: 2rem; height: 2rem; justify-content: center; font-size: 1rem; }
+.chat-messages { padding: 0.9rem; gap: 0.6rem; }
+.chat-hint { line-height: 1.5; padding: 0 1rem; }
+.chat-message { border-radius: 16px; }
+.chat-message.user { border-bottom-right-radius: 6px; }
+.chat-message.assistant { border-bottom-left-radius: 6px; background: var(--accent-soft); border-color: transparent; }
+.chat-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; padding: 0.6rem 0.75rem 0; }
+.chat-quick-button { border-radius: 10px; border-color: var(--border); background: var(--card); color: var(--text); padding: 0.45rem 0.6rem; font-weight: 600; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.chat-quick-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.chat-form { align-items: stretch; padding: 0.75rem; }
+.chat-form textarea { border-radius: 12px; }
+.chat-send { display: inline-flex; align-items: center; gap: 0.4rem; }
+.chat-send:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.chat-proposal { border-radius: 12px; }
+
+/* Cards in a row are the same height, and the urgency stripe is drawn inside the card, so the text
+   starts at the same place in every card. */
+.task-list > li { display: grid; }
+.task-card { align-content: start; position: relative; overflow: hidden; }
+.task-card[class*="urgency-"] { border-left: 1px solid var(--border); }
+.task-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; }
+.task-card.urgency-overdue::before, .task-card.urgency-critical::before { background: #e53935; }
+.task-card.urgency-soon::before { background: #f9a825; }
+.task-card.urgency-overdue { border-color: #f3b8b3; }
+@media (prefers-color-scheme: dark) { .task-card.urgency-overdue { border-color: #6b2a2a; } }
+@media (min-width: 1024px) { .task-list { align-items: stretch; } }

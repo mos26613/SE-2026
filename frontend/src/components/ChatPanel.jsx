@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { askQuickQuestion, createReminder, sendChat } from '../api'
 import ProposalCard from './ProposalCard'
+import Icon from './Icon'
 
 // The Markdown and math libraries are big: load them only when the first reply is shown.
 const AssistantText = lazy(() => import('./AssistantText'))
@@ -188,6 +189,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
   if (!open) {
     return (
       <button type="button" className="chat-toggle" onClick={() => setOpen(true)} aria-label="Open the study assistant">
+        <Icon name="sparkles" />
         Ask the assistant
       </button>
     )
@@ -196,13 +198,14 @@ export default function ChatPanel({ token, onUnauthorized }) {
   return (
     <section className="chat-panel" aria-label="Study assistant">
       <header className="chat-header">
-        <h2>Study assistant</h2>
+        <h2><Icon name="sparkles" />Study assistant</h2>
         <div className="chat-actions">
-          <button type="button" className="link-button" onClick={newChat} disabled={sending || messages.length === 0}>
+          <button type="button" className="chat-header-button" onClick={newChat} disabled={sending || messages.length === 0}>
+            <Icon name="plus" />
             New chat
           </button>
-          <button type="button" className="link-button" onClick={() => setOpen(false)} aria-label="Close the study assistant">
-            Close
+          <button type="button" className="chat-header-button chat-close" onClick={() => setOpen(false)} aria-label="Close the study assistant" title="Close">
+            <Icon name="close" />
           </button>
         </div>
       </header>
@@ -286,7 +289,10 @@ export default function ChatPanel({ token, onUnauthorized }) {
           onKeyDown={onKeyDown}
           disabled={sending}
         />
-        <button type="submit" disabled={sending || !input.trim()}>Send</button>
+        <button type="submit" className="chat-send" disabled={sending || !input.trim()}>
+          <Icon name="send" />
+          Send
+        </button>
       </form>
     </section>
   )
