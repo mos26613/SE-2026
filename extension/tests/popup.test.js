@@ -29,6 +29,8 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
   const { window } = dom;
   const storage = { ...stored };
   const listeners = [];
+  const storageListeners = [];
+  const reads = { count: 0 }; // calls to chrome.storage.local.get
   const opened = [];
   const sent = [];
   const authSent = [];
@@ -43,12 +45,13 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
   window.chrome = {
     storage: {
       local: {
-        get: async (keys) => Object.fromEntries(keys.filter((k) => k in storage).map((k) => [k, storage[k]])),
+        get: async (keys) => (reads.count++, Object.fromEntries(keys.filter((k) => k in storage).map((k) => [k, storage[k]]))),
         set: async (values) => Object.assign(storage, values),
         remove: async (keys) => {
           for (const k of [].concat(keys)) delete storage[k];
         },
       },
+      onChanged: { addListener: (fn) => storageListeners.push(fn) },
     },
     runtime: {
       lastError: null,
@@ -73,7 +76,13 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
   // Fire it ourselves only if that already happened, so popup.js starts exactly once.
   if (window.document.readyState !== "loading") window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
   await settle();
-  return { window, doc: window.document, storage, listeners, opened, sent, authSent };
+  // The background worker saves `values` in chrome.storage.local, and Chrome tells every open page.
+  function backgroundSaves(values, areaName = "local") {
+    const changes = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { oldValue: storage[k], newValue: v }]));
+    Object.assign(storage, values);
+    storageListeners.forEach((fn) => fn(changes, areaName));
+  }
+  return { window, doc: window.document, storage, listeners, opened, sent, authSent, backgroundSaves, reads };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -235,6 +244,27 @@ test("the badge updates while the popup is open when the Moodle login changes", 
   await settle();
   assert.equal(badge(p.doc).text, "פג תוקף ההתחברות (Session Expired)");
   assert.equal(badge(p.doc).sessionAlertShown, true);
+});
+
+// Bug AB#615: a sync started by a Moodle page ends while the popup is open. The background worker only
+// saves the new status and time; the popup must show them without being closed and opened again.
+test("a sync the popup didn't start: the open popup shows its end, without reopening (AB#615)", async () => {
+  const p = await openPopup({ syncStatus: "SYNCING", lastSyncTime: "2026-12-15T07:30:00.000Z" });
+  assert.equal(badge(p.doc).text, "מסנכרן...");
+  p.backgroundSaves({ syncStatus: "CONNECTED", lastSyncTime: "2026-12-17T16:50:00.000Z" });
+  await settle();
+  assert.equal(badge(p.doc).text, "Moodle: מסונכרן");
+  assert.match(p.doc.getElementById("lastSyncText").textContent, /17\.12\.2026/);
+});
+
+test("changes to other storage keys or areas don't make the popup read the status again", async () => {
+  const p = await openPopup({ syncStatus: "SYNCING" });
+  const before = p.reads.count;
+  p.backgroundSaves({ lastMoodleFetch: 5 });
+  p.backgroundSaves({ syncStatus: "CONNECTED" }, "session");
+  assert.equal(p.reads.count, before); // refreshUI() reads storage first thing, so a redraw would count here
+  p.backgroundSaves({ dateReview: null });
+  assert.equal(p.reads.count, before + 1);
 });
 
 test("Open Dashboard opens the dashboard in a new tab", async () => {

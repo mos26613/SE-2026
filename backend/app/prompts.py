@@ -30,7 +30,7 @@ LOCK_FILE = PROMPTS_DIR / "versions.lock.json"
 
 # The version each feature uses. Change it here (in a PR) when a new version is ready.
 ACTIVE: dict[str, str] = {
-    "task-filter": "v1",  # ai_filter.py: sorts the scraped Moodle items (US 3.3.1)
+    "task-filter": "v2",  # ai_filter.py: sorts the scraped Moodle items (US 3.3.1); v2: same titles are not duplicates
     "chat": "v1",  # chat.py: the study assistant (US 5.3.1); today's date is added after it
     "appeal-analysis": "v1",  # appeal.py: grounds for an appeal (US 5.4.1)
     "appeal-pages": "v1",  # appeal.py: added when exam pages are attached (US 5.4.5)

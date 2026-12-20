@@ -243,3 +243,119 @@ test("a network error is still a network error, not a timeout", async () => {
     (error) => error instanceof TypeError && error.code === undefined,
   );
 });
+
+// --- Assignments without a due date ------------------------------------------------------------
+
+// Answers Moodle's AJAX services by method name, and assignment pages by URL.
+function fakeMoodle({ courses, states = {}, pages = {}, failState = [] }) {
+  const calls = [];
+  const fn = async (url, options = {}) => {
+    calls.push(url);
+    if (url.includes("/lib/ajax/service.php")) {
+      const [{ methodname, args }] = JSON.parse(options.body);
+      let data;
+      if (methodname === "core_course_get_enrolled_courses_by_timeline_classification") data = { courses };
+      else if (methodname === "core_courseformat_get_state") {
+        if (failState.includes(args.courseid)) return { ok: true, status: 200, json: async () => [{ error: true, exception: { errorcode: "nopermissions" } }] };
+        data = JSON.stringify(states[args.courseid] || { cm: [] });
+      }
+      return { ok: true, status: 200, type: "basic", json: async () => [{ error: false, data }] };
+    }
+    const page = pages[url];
+    if (page === undefined) return { ok: false, status: 404, type: "basic", text: async () => "" };
+    return { ok: true, status: 200, type: "basic", text: async () => page };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+const BASE = "https://moodle.example.ac.il";
+const cm = (id, name, module = "assign", extra = {}) => ({ id, name, module, uservisible: true, url: `${BASE}/mod/${module}/view.php?id=${id}`, ...extra });
+const COURSES = [{ id: 78317, fullname: "‏קומפיילרים ומתרגמים" }, { id: 78222, fullname: "Databases" }];
+
+// Stands in for the DOM scraper: the page text says whether it has a due date.
+function readPage(html, url) {
+  if (html === "unreadable") return null;
+  const id = url.match(/id=(\d+)/)[1];
+  return { moodle_id: id, title: `Page ${id}`, description: "From the page", due_date: html === "dated" ? "2026-12-20T21:59:00.000Z" : null };
+}
+
+test("assignments with no due date are found from the courses and sent with due_date null", async () => {
+  const fetchFn = fakeMoodle({
+    courses: COURSES,
+    states: {
+      78317: { cm: [cm(971083, "הגשת תרגיל 1"), cm(990001, "Final project"), cm(990003, "Zoom", "zoom")] },
+      78222: { cm: [cm(990002, "Submitted lab"), cm(990004, "Hidden", "assign", { uservisible: false })] },
+    },
+    pages: {
+      [`${BASE}/mod/assign/view.php?id=990001`]: "undated",
+      [`${BASE}/mod/assign/view.php?id=990002`]: "dated",
+    },
+  });
+  const { tasks, checkedIds } = await M.fetchUndatedAssignments({
+    baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage, knownIds: new Set(["971083"]),
+  });
+  // Both pages were read, the dated one too: neither is opened again for 24 hours.
+  assert.deepEqual(checkedIds.sort(), ["990001", "990002"]);
+
+  assert.deepEqual(tasks, [{
+    moodle_id: "990001",
+    title: "Page 990001",
+    course_name: "קומפיילרים ומתרגמים",
+    moodle_course_id: 78317,
+    moodle_url: `${BASE}/mod/assign/view.php?id=990001`,
+    description: "From the page",
+    due_date: null,
+  }]);
+  // The calendar's task, the zoom and the hidden assignment are never opened.
+  const opened = fetchFn.calls.filter((u) => u.includes("/mod/"));
+  assert.deepEqual(opened.sort(), [`${BASE}/mod/assign/view.php?id=990001`, `${BASE}/mod/assign/view.php?id=990002`]);
+});
+
+test("undated search: pages that can't be read, and courses that fail, are skipped", async () => {
+  const fetchFn = fakeMoodle({
+    courses: COURSES,
+    states: { 78222: { cm: [cm(990010, "A"), cm(990011, "B"), cm(990012, "C")] } },
+    failState: [78317],
+    pages: { [`${BASE}/mod/assign/view.php?id=990010`]: "unreadable", [`${BASE}/mod/assign/view.php?id=990012`]: "undated" },
+  });
+  const { tasks, checkedIds } = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage });
+  assert.deepEqual(tasks.map((t) => t.moodle_id), ["990012"]);
+  // 990010 could not be read and 990011 is not there (404): both are tried again next time.
+  assert.deepEqual(checkedIds, ["990012"]);
+});
+
+test("undated search opens at most maxChecks pages, newest activities first, and stops when out of time", async () => {
+  const many = Array.from({ length: 10 }, (_, i) => cm(990100 + i, `A${i}`));
+  const pages = Object.fromEntries(many.map((c) => [c.url, "undated"]));
+  const fetchFn = fakeMoodle({ courses: [COURSES[0]], states: { 78317: { cm: many } }, pages });
+  const first = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage, maxChecks: 3 });
+  assert.deepEqual(first.tasks.map((t) => t.moodle_id), ["990109", "990108", "990107"]);
+
+  // The next sync skips the pages read before and goes on with the older ones (AB#598 review).
+  const next = await M.fetchUndatedAssignments({
+    baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage, maxChecks: 3, checkedIds: new Set(first.checkedIds),
+  });
+  assert.deepEqual(next.tasks.map((t) => t.moodle_id), ["990106", "990105", "990104"]);
+
+  let t = 0;
+  const slow = fakeMoodle({ courses: [COURSES[0]], states: { 78317: { cm: many } }, pages });
+  const clock = () => (t += 20000);
+  const { tasks: partial } = await M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn: slow, readActivityPage: readPage, clock, budgetMs: 45000 });
+  assert.ok(partial.length < 3, `stopped early, got ${partial.length}`);
+});
+
+test("undated search: a login that is gone is reported, not hidden", async () => {
+  const fetchFn = async () => ({ ok: false, status: 401, type: "basic" });
+  await assert.rejects(
+    M.fetchUndatedAssignments({ baseUrl: BASE, sesskey: "abc123XYZ", fetchFn, readActivityPage: readPage }),
+    (e) => M.isSessionError(e),
+  );
+});
+
+test("assignmentsInCourseState reads Moodle's JSON string and ignores junk", () => {
+  assert.deepEqual(M.assignmentsInCourseState("not json", COURSES[0]), []);
+  assert.deepEqual(M.assignmentsInCourseState(JSON.stringify({ cm: [cm(5, "  X  ")] }), { id: 1, fullname: "C" }), [
+    { moodle_id: "5", title: "X", course_name: "C", moodle_course_id: 1, moodle_url: `${BASE}/mod/assign/view.php?id=5` },
+  ]);
+});
