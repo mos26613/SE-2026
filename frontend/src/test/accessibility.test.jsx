@@ -16,7 +16,11 @@ import { AA_NORMAL_TEXT, contrastRatio } from '../a11y/contrast'
 
 // --- Reading the stylesheet (the tests run from frontend/) -------------------------------------------------------------------
 
-const CSS = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+// styles.css (layout) and theme.css (colours, Bug AB#616), in the order main.jsx loads them: later rules win.
+const CSS = ['src/styles.css', 'src/theme.css']
+  .map((file) => readFileSync(resolve(process.cwd(), file), 'utf8'))
+  .join('\n')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
 
 /** Top-level blocks of the stylesheet: { media, selector, body }, media '' outside @media. */
 function blocks(css) {
@@ -107,6 +111,10 @@ describe('colour contrast (task 58)', () => {
     ['.filter-range[aria-pressed="true"]'],
     ['.task-card.urgency-overdue', '--muted'],
     ['.calendar-day.busy', '--text'],
+    // The pills and controls of the app's look (theme.css, Bug AB#616).
+    ['.status-open'],
+    ['.status-done'],
+    ['.view-toggle button[aria-pressed="true"]'],
   ]
   for (const theme of ['light', 'dark']) {
     it.each(OWN_BACKGROUND)(`${theme} theme: text on %s is readable`, (selector, textToken) => {
@@ -117,6 +125,12 @@ describe('colour contrast (task 58)', () => {
       expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT)
     })
   }
+
+  it('white text reads on every colour of the brand gradient (the assistant button)', () => {
+    const stops = THEMES.light['--brand'].match(/#[0-9a-f]{6}/gi)
+    expect(stops.length).toBeGreaterThan(1)
+    for (const stop of stops) expect(contrastRatio('#ffffff', stop)).toBeGreaterThanOrEqual(AA_NORMAL_TEXT)
+  })
 
   it('no text is coloured with a fixed dark red, which is unreadable on the dark card', () => {
     const fixedRedText = BLOCKS.filter((b) => /(^|;)\s*color:\s*#c62828/.test(b.body)).map((b) => b.selector)

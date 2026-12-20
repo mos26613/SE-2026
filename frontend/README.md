@@ -22,6 +22,7 @@ The dashboard never reads the database directly: it only calls our backend, with
 | `src/redaction/` | `loadPages.js` draws PDF/JPG/PNG pages in the browser (pdf.js), `marks.js` holds the mark rules |
 | `src/pages/LoginPage.jsx` | **Placeholder** email/password sign-in until US 1.1.2 (AB#188) |
 | `src/pages/SignupPage.jsx` | Create account (US 1.1.5, AB#580): email and password checked in the browser with the server's rules, `POST /api/auth/signup`, then "Confirm your email" with a link back to sign in |
+| `src/styles.css`, `src/theme.css` | Layout rules, then the look on top of them: colours, cards, buttons, inputs (Bug AB#616). Both are checked for contrast by `test/accessibility.test.jsx` |
 | `src/api.js` | Calls the backend |
 | `src/supabase.js` | Supabase client, used only for sign-in |
 | `src/config.js` | Settings from the root `.env` |
