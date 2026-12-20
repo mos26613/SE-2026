@@ -11,7 +11,7 @@ const EXTENSION_DIR = path.join(__dirname, "..", "..");
 const BACKGROUND_FILES = [
   "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js", "auth.js",
   "moodle_sites.js",
-  "sync_queue.js",
+  "sync_queue.js", "assignment_checks.js",
 ];
 const { memoryKeyStore, createSecureStorage } = require("../../secure_storage.js");
 // A token shaped like a Supabase login token (a JWT): api.js refuses to send anything else (US 2.4.4).

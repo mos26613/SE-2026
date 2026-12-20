@@ -380,5 +380,45 @@ test("content.js: a logged-in page-load sync sends no session problem", async (t
   });
   t.after(page.close);
   await page.runPageLoadSync();
-  assert.deepEqual(sent[1], { type: M.MSG.SCRAPED_DATA, payload: [{ moodle_id: "1" }], isManual: false, token: "slot-2" });
+  const scraped = sent.find((m) => m.type === M.MSG.SCRAPED_DATA);
+  assert.deepEqual(scraped, { type: M.MSG.SCRAPED_DATA, payload: [{ moodle_id: "1" }], isManual: false, token: "slot-2" });
+});
+
+test("content.js: assignments without a due date are added, skipping the pages read in the last 24 hours (AB#598)", async (t) => {
+  const sent = [];
+  let given = null;
+  const page = loadContentScript({
+    moodle: {
+      findSesskey: () => "key",
+      fetchEventsFromMoodle: async () => [{ moodle_id: "1" }],
+      fetchUndatedAssignments: async (options) => {
+        given = options;
+        return { tasks: [{ moodle_id: "990001", due_date: null }], checkedIds: ["990001", "990002"] };
+      },
+    },
+    domScraper: { scrapeDom: () => [] },
+    sendMessage: async (message) => {
+      sent.push(JSON.parse(JSON.stringify(message)));
+      if (message.type === M.MSG.SYNC_SLOT_REQUEST) return { granted: true, token: "slot-3" };
+      if (message.type === M.MSG.CHECKED_ASSIGNMENTS_GET) return { success: true, data: { ids: ["984039"] } };
+      return { success: true };
+    },
+  });
+  t.after(page.close);
+  await page.runPageLoadSync();
+  assert.deepEqual([...given.knownIds], ["1"]);
+  assert.deepEqual([...given.checkedIds], ["984039"]);
+  assert.deepEqual(sent.find((m) => m.type === M.MSG.CHECKED_ASSIGNMENTS_SAVE), { type: M.MSG.CHECKED_ASSIGNMENTS_SAVE, ids: ["990001", "990002"] });
+  const scraped = sent.find((m) => m.type === M.MSG.SCRAPED_DATA);
+  assert.deepEqual(scraped.payload, [{ moodle_id: "1" }, { moodle_id: "990001", due_date: null }]);
+  for (const message of sent) assert.equal(M.validate(message), null);
+});
+
+test("CHECKED_ASSIGNMENTS messages (bug AB#598)", () => {
+  assert.equal(M.validate({ type: M.MSG.CHECKED_ASSIGNMENTS_GET }), null);
+  assert.equal(M.validate({ type: M.MSG.CHECKED_ASSIGNMENTS_SAVE, ids: ["990001", "984039"] }), null);
+  assert.match(M.validate({ type: M.MSG.CHECKED_ASSIGNMENTS_SAVE }), /ids/);
+  assert.match(M.validate({ type: M.MSG.CHECKED_ASSIGNMENTS_SAVE, ids: ["abc"] }), /ids/);
+  const tooMany = Array.from({ length: M.MAX_CHECKED_IDS + 1 }, (_, i) => String(i + 1));
+  assert.match(M.validate({ type: M.MSG.CHECKED_ASSIGNMENTS_SAVE, ids: tooMany }), /at most/);
 });
