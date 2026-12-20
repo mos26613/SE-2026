@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import { ALL_COURSES } from '../tasks/courseFilter'
 
 /**
@@ -13,18 +14,21 @@ export default function CourseFilter({ courses, value, onChange }) {
     <div className="course-filter">
       <label>
         Course{' '}
-        <select value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value={ALL_COURSES}>All courses</option>
-          {courses.map((c) => (
-            <option key={c.key} value={c.key} dir="auto">
-              {c.name} ({c.task_count})
-            </option>
-          ))}
-        </select>
+        <span className="course-select">
+          <select value={value} onChange={(e) => onChange(e.target.value)}>
+            <option value={ALL_COURSES}>All courses</option>
+            {courses.map((c) => (
+              <option key={c.key} value={c.key} dir="auto">
+                {c.name} ({c.task_count})
+              </option>
+            ))}
+          </select>
+        </span>
       </label>
+      {/* An × at the end of the box, like the search box's (Bug AB#620); same name as the old link. */}
       {value && (
-        <button type="button" className="link-button" onClick={() => onChange(ALL_COURSES)}>
-          Show all courses
+        <button type="button" className="course-clear" aria-label="Show all courses" title="Show all courses" onClick={() => onChange(ALL_COURSES)}>
+          <Icon name="close" />
         </button>
       )}
     </div>

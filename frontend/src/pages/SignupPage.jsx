@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PASSWORD_RULES, emailProblem, passwordProblem, signUp } from '../api'
+import PasswordInput from '../components/PasswordInput'
 
 // US 1.1.5 (AB#580): a new student creates an account from the dashboard. The endpoint is
 // POST /api/auth/signup (US 1.1.1); Supabase then emails a link to confirm the address, and the
@@ -50,14 +51,8 @@ export default function SignupPage() {
           Email
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
         </label>
-        <label>
-          Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
-        </label>
-        <label>
-          Repeat password
-          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
-        </label>
+        <PasswordInput label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
+        <PasswordInput label="Repeat password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="new-password" />
         <small>{PASSWORD_RULES}</small>
         {error && <p role="alert" className="error-text">{error}</p>}
         <button type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
