@@ -119,3 +119,46 @@ test("English Moodle page: Due: next to Opened:", () => {
   const [task] = S.scrapeDom(doc, "https://moodle.example.ac.il/mod/assign/view.php?id=42");
   assert.equal(task.due_date, israel(2026, 11, 18, 23, 59));
 });
+
+test("Assignment page with no due date: sent with due_date null", () => {
+  const html = `<!DOCTYPE html><html><body class="course-78317">
+    <nav aria-label="Navigation bar"><ol class="breadcrumb">
+      <li><a href="https://moodle.example.ac.il/course/view.php?id=78317">קומפיילרים ומתרגמים</a></li></ol></nav>
+    <div class="page-header-headings"><h1>פרויקט סיום</h1></div>
+    <div data-region="activity-dates" class="activity-dates"><div><strong>נפתח:</strong> יום ראשון, 1 בנובמבר 2026, 12:00 AM</div></div>
+    <table class="generaltable submissionstatustable"><tr><th>מצב ההגשה</th><td>לא הוגש</td></tr></table>
+    </body></html>`;
+  const url = "https://moodle.example.ac.il/mod/assign/view.php?id=990001";
+  const doc = new JSDOM(html, { url }).window.document;
+  const [task] = S.scrapeDom(doc, url);
+  assert.equal(task.moodle_id, "990001");
+  assert.equal(task.title, "פרויקט סיום");
+  assert.equal(task.moodle_course_id, 78317);
+  assert.equal(task.due_date, null);
+});
+
+test("No due date is only trusted on a page that is clearly an assignment", () => {
+  // A quiz page, or an assignment page whose parts we can't find: nothing is sent.
+  const bare = `<!DOCTYPE html><html><body><h1>Something</h1></body></html>`;
+  for (const url of ["https://moodle.example.ac.il/mod/quiz/view.php?id=7", "https://moodle.example.ac.il/mod/assign/view.php?id=8"]) {
+    const doc = new JSDOM(bare, { url }).window.document;
+    assert.deepEqual(S.scrapeDom(doc, url), [], url);
+  }
+  // A due row we can't read is not "no due date" either.
+  const unreadable = `<!DOCTYPE html><html><body><h1>Lab</h1>
+    <table class="generaltable submissionstatustable"><tr><th>מועד הגשה</th><td>???</td></tr></table></body></html>`;
+  const url = "https://moodle.example.ac.il/mod/assign/view.php?id=9";
+  assert.deepEqual(S.scrapeDom(new JSDOM(unreadable, { url }).window.document, url), []);
+});
+
+test("A date under a label we don't know is not read as 'no due date'", () => {
+  // For example the wording once the deadline has passed.
+  const html = `<!DOCTYPE html><html><body><h1>הגשה 3</h1>
+    <div data-region="activity-dates" class="activity-dates">
+      <div><strong>נפתח:</strong> יום ראשון, 1 בנובמבר 2026, 12:00 AM</div>
+      <div><strong>הסתיים:</strong> יום רביעי, 18 בנובמבר 2026, 11:59 PM</div>
+    </div>
+    <table class="generaltable submissionstatustable"><tr><th>מצב ההגשה</th><td>הוגש</td></tr></table></body></html>`;
+  const url = "https://moodle.example.ac.il/mod/assign/view.php?id=984039";
+  assert.deepEqual(S.scrapeDom(new JSDOM(html, { url }).window.document, url), []);
+});
