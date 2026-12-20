@@ -129,7 +129,7 @@ describe('Course filter on the dashboard (task 80)', () => {
     fireEvent.change(courseSelect(), { target: { value: 'id:22' } })
     fireEvent.click(within(screen.getByRole('group', { name: 'Filter by deadline' })).getByRole('button', { name: 'This week' }))
     expect(shownTitles()).toEqual(['Homework this week'])
-    expect(screen.getByText('1 of 4 tasks due this week in Algorithms, from 1 course')).toBeInTheDocument()
+    expect(screen.getByText('1 of 4 tasks due in the next 7 days in Algorithms, from 1 course')).toBeInTheDocument()
   })
 
   it('combines with the search', async () => {
