@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDeadline } from '../format'
+import { t, useT } from '../i18n'
 
 /**
  * "Add to calendar" on a task card (User Story 4.4.2, AB#449). Adds the deadline to the student's
@@ -13,6 +14,7 @@ import { formatDeadline } from '../format'
  *   (409), a link to reconnect.
  */
 export default function CalendarButton({ addedAt, onAdd }) {
+  useT()
   const [state, setState] = useState({ status: 'idle', error: '', reconnect: false })
   const busy = state.status === 'adding'
 
@@ -24,7 +26,7 @@ export default function CalendarButton({ addedAt, onAdd }) {
     } catch (err) {
       setState({
         status: 'error',
-        error: err?.message || 'Could not add the deadline to Google Calendar. Please try again.',
+        error: err?.message || t('Could not add the deadline to Google Calendar. Please try again.'),
         reconnect: err?.status === 409,
       })
     }
@@ -33,12 +35,12 @@ export default function CalendarButton({ addedAt, onAdd }) {
   return (
     <div className="calendar-export">
       {addedAt && (
-        <span className="in-calendar-badge" title={`Added ${formatDeadline(addedAt)}`}>
-          <span aria-hidden="true">✓ </span>In calendar
+        <span className="in-calendar-badge" title={t('Added {date}', { date: formatDeadline(addedAt) })}>
+          <span aria-hidden="true">✓ </span>{t('In calendar')}
         </span>
       )}
       <button type="button" className="calendar-add" onClick={add} disabled={busy} aria-busy={busy}>
-        {busy ? 'Adding…' : addedAt ? 'Update in calendar' : 'Add to calendar'}
+        {busy ? t('Adding…') : addedAt ? t('Update in calendar') : t('Add to calendar')}
       </button>
       {state.status === 'error' && (
         <p className="calendar-export-error" role="alert">
@@ -46,7 +48,7 @@ export default function CalendarButton({ addedAt, onAdd }) {
           {state.reconnect && (
             <>
               {' '}
-              <Link to="/google">Connect Google again</Link>
+              <Link to="/google">{t('Connect Google again')}</Link>
             </>
           )}
         </p>

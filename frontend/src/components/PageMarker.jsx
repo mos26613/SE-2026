@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { isUsableRect, rectFromPoints } from '../redaction/marks'
+import { useT } from '../i18n'
 
 const pct = (n) => `${n * 100}%`
 
@@ -12,6 +13,7 @@ const pct = (n) => `${n * 100}%`
  * (5.2.2), so what the student sees is exactly what is burned in.
  */
 export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove, disabled = false }) {
+  const t = useT()
   const surface = useRef(null)
   const [start, setStart] = useState(null)
   const [draft, setDraft] = useState(null)
@@ -54,7 +56,7 @@ export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove, d
       onPointerUp={up}
       onPointerCancel={() => { setStart(null); setDraft(null) }}
     >
-      <img src={page.url} alt={`Page ${pageNumber}`} width={page.width} height={page.height} draggable={false} />
+      <img src={page.url} alt={t('Page {n}', { n: pageNumber })} width={page.width} height={page.height} draggable={false} />
       {marks.map((m, i) => (
         <div
           key={m.id}
@@ -62,7 +64,7 @@ export default function PageMarker({ page, pageNumber, marks, onAdd, onRemove, d
           data-testid="redaction-box"
           style={{ left: pct(m.x), top: pct(m.y), width: pct(m.w), height: pct(m.h) }}
         >
-          <button type="button" className="remove-mark" aria-label={`Remove mark ${i + 1}`} disabled={disabled} onClick={() => onRemove(m.id)}>
+          <button type="button" className="remove-mark" aria-label={t('Remove mark {n}', { n: i + 1 })} disabled={disabled} onClick={() => onRemove(m.id)}>
             ×
           </button>
         </div>

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { HIDDEN_TEXT, addRange, removeRange, splitText } from '../redaction/marks'
 import Icon from './Icon'
+import { useT } from '../i18n'
 
 /**
  * Pasted text with the parts the student hides (User Story 5.2.1, task AB#555). Marked parts
@@ -12,7 +13,9 @@ import Icon from './Icon'
 const DEFAULT_LABEL = 'Paste the text, select a part to hide, and press "Hide selected text".'
 
 export default function TextMarker({ text, ranges, onTextChange, onRangesChange, id = 'paste-box', label = DEFAULT_LABEL, maxLength }) {
+  const t = useT() // `label` comes in English and is translated here (Bug AB#626)
   const box = useRef(null)
+  const shownLabel = t(label)
 
   function hideSelection() {
     const { selectionStart, selectionEnd } = box.current
@@ -28,29 +31,29 @@ export default function TextMarker({ text, ranges, onTextChange, onRangesChange,
 
   return (
     <div className="text-marker">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{shownLabel}</label>
       <textarea
         id={id}
         maxLength={maxLength}
         ref={box}
         rows={8}
-        dir="auto"
+        dir={text ? 'auto' : undefined} // empty: the cursor starts on the page's side (Bug AB#626)
         value={text}
         readOnly={locked}
         onChange={(e) => onTextChange(e.target.value)}
       />
       <div className="marker-actions">
         <button type="button" className="secondary-button" onClick={hideSelection} disabled={!text}>
-          <Icon name="eyeOff" /> Hide selected text
+          <Icon name="eyeOff" /> {t('Hide selected text')}
         </button>
         {locked && (
-          <button type="button" className="link-button" onClick={editText}>Edit the text (removes all marks)</button>
+          <button type="button" className="link-button" onClick={editText}>{t('Edit the text (removes all marks)')}</button>
         )}
       </div>
 
       {text && (
-        <section aria-label={id === 'paste-box' ? 'What will be sent' : `What will be sent: ${label}`} className="text-preview">
-          <h3>What will be sent</h3>
+        <section aria-label={id === 'paste-box' ? t('What will be sent') : `${t('What will be sent:')} ${shownLabel}`} className="text-preview">
+          <h3>{t('What will be sent')}</h3>
           <p dir="auto">
             {splitText(text, ranges).map((part, i) =>
               part.hidden ? (
@@ -59,7 +62,7 @@ export default function TextMarker({ text, ranges, onTextChange, onRangesChange,
                   <button
                     type="button"
                     className="remove-mark"
-                    aria-label={`Show hidden part ${part.index + 1} again`}
+                    aria-label={t('Show hidden part {n} again', { n: part.index + 1 })}
                     onClick={() => onRangesChange(removeRange(ranges, part.index))}
                   >
                     ×

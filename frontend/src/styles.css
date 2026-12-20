@@ -60,9 +60,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .task-card { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; padding: 1rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
 .task-card.done { opacity: 0.65; }
 /* Urgency (US 4.2.4): a coloured left border and a badge. Colour is never the only sign: the badge has text. */
-.task-card.urgency-overdue { border-left: 4px solid #c62828; background: #fdecea; }
-.task-card.urgency-critical { border-left: 4px solid #e53935; }
-.task-card.urgency-soon { border-left: 4px solid #f9a825; }
+.task-card.urgency-overdue { border-inline-start: 4px solid #c62828; background: #fdecea; }
+.task-card.urgency-critical { border-inline-start: 4px solid #e53935; }
+.task-card.urgency-soon { border-inline-start: 4px solid #f9a825; }
 .urgency-badge { grid-column: 2; grid-row: 2; align-self: start; justify-self: end; font-size: 0.75rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; }
 .badge-overdue, .badge-critical { background: #c62828; color: #fff; }
 .badge-soon { background: #f9a825; color: #1a1a1a; }
@@ -73,7 +73,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .task-updated { margin: 0; color: var(--muted); grid-column: 1; font-size: 0.85rem; }
 /* The student's notes and the deadline-change notice (US 3.3.3) span the whole card. */
 .deadline-notice, .task-notes, .task-notes-form, .task-card > .link-button, .task-save-error { grid-column: 1 / -1; }
-.deadline-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.5rem; padding: 0.6rem 0.8rem; border: 1px solid #f9a825; border-left-width: 4px; border-radius: 8px; }
+.deadline-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.5rem; padding: 0.6rem 0.8rem; border: 1px solid #f9a825; border-inline-start-width: 4px; border-radius: 8px; }
 .deadline-notice p { margin: 0; flex: 1 1 16rem; }
 .task-notes { margin-top: 0.4rem; }
 .task-notes h4 { margin: 0; font-size: 0.85rem; color: var(--muted); }
@@ -82,8 +82,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .task-notes-form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.4rem; }
 .task-notes-form label { flex-basis: 100%; font-size: 0.85rem; color: var(--muted); }
 .task-notes-form textarea { flex-basis: 100%; font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
-.notes-count { color: var(--muted); font-size: 0.8rem; margin-right: auto; }
-.task-save-error { padding: 0.5rem; margin: 0.4rem 0 0; text-align: left; }
+.notes-count { color: var(--muted); font-size: 0.8rem; margin-inline-end: auto; }
+.task-save-error { padding: 0.5rem; margin: 0.4rem 0 0; text-align: start; }
 .task-status { grid-column: 2; grid-row: 1; align-self: start; font-size: 0.85rem; font-weight: 600; }
 .status-open { color: var(--accent); }
 .status-done { color: var(--ok); }
@@ -91,8 +91,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Study assistant chat (US 5.3.1, AB#43): a button in the corner that opens a panel. */
-.chat-toggle { position: fixed; right: 16px; bottom: 16px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); border-radius: 999px; padding: 0.7rem 1.2rem; }
-.chat-panel { position: fixed; right: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 32px)); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); }
+.chat-toggle { position: fixed; inset-inline-end: 16px; bottom: 16px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); border-radius: 999px; padding: 0.7rem 1.2rem; }
+.chat-panel { position: fixed; inset-inline-end: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 32px)); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); }
 .chat-header { display: flex; align-items: center; justify-content: space-between; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--border); }
 .chat-header h2 { margin: 0; font-size: 1rem; }
 .chat-actions { display: flex; gap: 0.75rem; }
@@ -147,13 +147,13 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Opaque black, never a blur: what is marked must not be readable. */
 .redaction-box { position: absolute; background: #000; opacity: 1; }
 .redaction-box.draft { outline: 2px dashed var(--accent); }
-.remove-mark { position: absolute; top: -0.7rem; right: -0.7rem; width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1; border-radius: 50%; background: var(--danger); border-color: var(--danger); font-size: 1rem; }
+.remove-mark { position: absolute; top: -0.7rem; inset-inline-end: -0.7rem; width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1; border-radius: 50%; background: var(--danger); border-color: var(--danger); font-size: 1rem; }
 .text-marker { display: grid; gap: 0.5rem; }
 .text-marker textarea { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .marker-actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .text-preview { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0 1rem; white-space: pre-wrap; }
-.hidden-text { position: relative; background: #000; color: #fff; padding: 0 0.25rem; margin-right: 0.9rem; border-radius: 3px; }
-.hidden-text .remove-mark { top: -0.4rem; right: -1rem; width: 1.2rem; height: 1.2rem; font-size: 0.85rem; }
+.hidden-text { position: relative; background: #000; color: #fff; padding: 0 0.25rem; margin-inline-end: 0.9rem; border-radius: 3px; }
+.hidden-text .remove-mark { top: -0.4rem; inset-inline-end: -1rem; width: 1.2rem; height: 1.2rem; font-size: 0.85rem; }
 .marker-footer { display: flex; justify-content: space-between; align-items: center; margin: 1rem 0; }
 
 /* User Story 5.4.1 (AB#47): appeal input, review and result */
@@ -185,7 +185,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Semester calendar (US 4.3.3) */
 .calendar-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
 .calendar-nav { display: flex; align-items: center; gap: 0.5rem; }
-.calendar-title { margin: 0 0 0 0.5rem; font-size: 1.15rem; }
+.calendar-title { margin: 0; margin-inline-start: 0.5rem; font-size: 1.15rem; }
 .view-toggle button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 .calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .calendar-grid th { padding: 0.4rem; font-size: 0.85rem; color: var(--muted); }
@@ -278,7 +278,7 @@ img, video, canvas { max-width: 100%; }
 
 /* Keyboard focus is always visible, in both themes. */
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.skip-link { position: absolute; left: 0.5rem; top: -4rem; z-index: 50; padding: 0.6rem 1rem; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.skip-link { position: absolute; inset-inline-start: 0.5rem; top: -4rem; z-index: 50; padding: 0.6rem 1rem; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .skip-link:focus { top: 0.5rem; }
 main:focus { outline: none; }
 a { color: var(--accent); }
@@ -313,8 +313,8 @@ a { color: var(--accent); }
   .calendar-grid { font-size: 0.8rem; }
   .calendar-day { height: 4.5rem; padding: 0.15rem; }
   .calendar-event .event-time { display: none; }
-  .chat-panel { right: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; }
-  .chat-toggle { right: 12px; bottom: 12px; }
+  .chat-panel { inset-inline-end: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; }
+  .chat-toggle { inset-inline-end: 12px; bottom: 12px; }
 }
 
 /* Touch screens: controls at least 44px high, the size recommended for a finger. */

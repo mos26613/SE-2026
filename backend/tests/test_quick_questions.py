@@ -225,3 +225,42 @@ def test_quick_questions_have_their_own_generous_rate_limit(monkeypatch):
 
 def test_the_default_limit_is_generous():
     assert settings().quick_question_rate_limit_per_minute >= 30
+
+
+# --- Bug AB#626: the same answers in Hebrew, for the app's Hebrew view ---------------------------
+
+def test_a_hebrew_line_has_course_title_weekday_and_time():
+    reply = answer([task(datetime(2026, 12, 8, 23, 59, tzinfo=LOCAL_TIMEZONE), "Homework 3")],
+                   QuickQuestion.week, NOW, lang="he").reply
+    assert reply == "משימה אחת להגשה ב-7 הימים הקרובים:\n\n- **Algorithms**: Homework 3, להגשה עד יום ג׳ 8.12, 23:59"
+
+
+def test_a_hebrew_overdue_answer_says_how_long_ago_with_the_dual_forms():
+    tasks = [task(NOW - timedelta(days=2, hours=3), "HW 1"), task(NOW - timedelta(hours=1), "HW 2"),
+             task(NOW - timedelta(minutes=10), "HW 3")]
+    reply = answer(tasks, QuickQuestion.overdue, NOW, lang="he").reply
+    assert reply.startswith("3 משימות אחרי מועד ההגשה:")
+    assert "(לפני 10 דקות)" in reply and "(לפני שעה)" in reply and "(לפני יומיים)" in reply
+
+
+@pytest.mark.parametrize("question", list(QuickQuestion))
+def test_every_hebrew_question_and_empty_answer_is_hebrew(question):
+    result = answer([], question, NOW, lang="he")
+    assert any("\u0590" <= ch <= "\u05ff" for ch in result.question)
+    assert any("\u0590" <= ch <= "\u05ff" for ch in result.reply)
+
+
+def test_a_long_hebrew_list_says_how_many_more():
+    tasks = [task(NOW + timedelta(hours=i + 1), f"HW {i}") for i in range(MAX_LISTED + 2)]
+    assert answer(tasks, QuickQuestion.month, NOW, lang="he").reply.endswith("- …ועוד 2. כל המשימות מופיעות ברשימה.")
+
+
+def test_the_endpoint_answers_in_hebrew_when_asked(client, no_gemini, monkeypatch):
+    s = MemoryStore()
+    s.upsert(DEV_USER_ID, [{"moodle_id": "1", "title": "Homework 1", "course_name": "Algorithms",
+                            "due_date": "2020-01-01T23:59:00+02:00", "is_relevant": True}])
+    monkeypatch.setattr(main, "_memory_store", s)
+    body = client.get("/api/chat/quick", params={"q": "overdue", "lang": "he"}).json()
+    assert body["question"] == "מה עבר את מועד ההגשה?"
+    assert body["reply"].startswith("משימה אחת אחרי מועד ההגשה:") and "Homework 1" in body["reply"]
+    assert client.get("/api/chat/quick", params={"q": "overdue", "lang": "fr"}).status_code == 422

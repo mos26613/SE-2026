@@ -14,6 +14,7 @@
 //
 // The filter combines with the search box: the search results are filtered by the same range.
 import { TIME_ZONE, deadlineOf } from './sections'
+import { t } from '../i18n'
 
 export const RANGES = [
   { key: 'all', label: 'All' },
@@ -133,9 +134,13 @@ function shortDay(day) {
 export function describeFilter(filter, now = new Date()) {
   const range = dayRange(filter, now)
   if (!range) return ''
-  if (filter.range === 'today') return 'due today'
-  if (filter.range === 'week') return 'due in the next 7 days'
-  if (filter.range === 'month') return 'due in the next 30 days'
-  if (range.from && range.to) return range.from === range.to ? `due on ${shortDay(range.from)}` : `due ${shortDay(range.from)} – ${shortDay(range.to)}`
-  return range.from ? `due from ${shortDay(range.from)}` : `due until ${shortDay(range.to)}`
+  if (filter.range === 'today') return t('due today')
+  if (filter.range === 'week') return t('due in the next 7 days')
+  if (filter.range === 'month') return t('due in the next 30 days')
+  if (range.from && range.to) {
+    return range.from === range.to
+      ? t('due on {day}', { day: shortDay(range.from) })
+      : t('due {from} – {to}', { from: shortDay(range.from), to: shortDay(range.to) })
+  }
+  return range.from ? t('due from {day}', { day: shortDay(range.from) }) : t('due until {day}', { day: shortDay(range.to) })
 }

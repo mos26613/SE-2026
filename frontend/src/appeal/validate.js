@@ -1,5 +1,7 @@
 // Appeal input rules (User Story 5.4.1, AB#47, task 164). The backend checks the same limits
 // (backend/app/appeal.py); keep them in step.
+import { t } from '../i18n'
+
 export const LIMITS = {
   course: 200,
   assignment: 300,
@@ -23,9 +25,11 @@ export function validateAppeal(fields) {
   for (const [key, limit] of Object.entries(LIMITS)) {
     const value = (fields[key] ?? '').trim()
     if (!value) {
-      errors[key] = `Please fill in ${NAMES[key]}.`
+      errors[key] = t('Please fill in {field}.', { field: t(NAMES[key]) })
     } else if (value.length > limit) {
-      errors[key] = `${capitalize(NAMES[key])} is too long: ${value.length.toLocaleString('en')} characters, the limit is ${limit.toLocaleString('en')}.`
+      errors[key] = t('{Field} is too long: {n} characters, the limit is {max}.', {
+        Field: capitalize(t(NAMES[key])), n: value.length.toLocaleString('en'), max: limit.toLocaleString('en'),
+      })
     }
   }
   return errors

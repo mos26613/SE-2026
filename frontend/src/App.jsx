@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { supabase } from './supabase'
+import { useLanguage } from './i18n'
 import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
 
@@ -31,6 +32,7 @@ function useSession() {
 
 export default function App() {
   const session = useSession()
+  useLanguage() // a new language (Bug AB#626) renders every page again, in it
   if (session === undefined) return null // avoid flashing the login page while checking
 
   return (

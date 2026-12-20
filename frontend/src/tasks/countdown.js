@@ -9,6 +9,7 @@
 // task cards cost one timer, not 100. It ticks every second while any timer shows seconds (under
 // an hour left), otherwise every 30 seconds, and stops when no timer is mounted.
 import { useCallback, useSyncExternalStore } from 'react'
+import { t } from '../i18n'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -40,11 +41,11 @@ export function formatTimeLeft(left) {
   if (!left) return ''
   const { overdue, days, hours, minutes, seconds, ms } = left
   let text
-  if (days > 0) text = `${days}d ${hours}h`
-  else if (hours > 0) text = `${hours}h ${minutes}m`
-  else if (!overdue && Math.abs(ms) < SECOND) return 'Due now'
-  else text = `${minutes}m ${String(seconds).padStart(2, '0')}s`
-  return overdue ? `Overdue by ${text}` : `${text} left`
+  if (days > 0) text = t('{d}d {h}h', { d: days, h: hours })
+  else if (hours > 0) text = t('{h}h {m}m', { h: hours, m: minutes })
+  else if (!overdue && Math.abs(ms) < SECOND) return t('Due now')
+  else text = t('{m}m {s}s', { m: minutes, s: String(seconds).padStart(2, '0') })
+  return overdue ? t('Overdue by {time}', { time: text }) : t('{time} left', { time: text })
 }
 
 /** How often the shared clock should tick so that this timer stays correct. */

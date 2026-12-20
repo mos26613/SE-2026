@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BLANK_LABELS, fillBlanks, remainingBlanks, todayForLetter } from '../appeal/letter'
 import './AppealLetter.css'
+import { t, useT } from '../i18n'
 
 const COPIED_FOR_MS = 4000
 
@@ -11,9 +12,10 @@ export const TONES = [
 
 /** Formal or brief (US 5.4.4, AB#177). Both are polite; brief is only shorter. */
 export function ToneChoice({ value, onChange, disabled }) {
+  const t = useT()
   return (
     <fieldset className="tone-choice" disabled={disabled}>
-      <legend>Letter style</legend>
+      <legend>{t('Letter style')}</legend>
       {TONES.map((tone) => (
         <label key={tone.value}>
           <input
@@ -23,7 +25,7 @@ export function ToneChoice({ value, onChange, disabled }) {
             checked={value === tone.value}
             onChange={() => onChange(tone.value)}
           />{' '}
-          {tone.label} <span className="hint">({tone.hint})</span>
+          {t(tone.label)} <span className="hint">({t(tone.hint)})</span>
         </label>
       ))}
     </fieldset>
@@ -61,6 +63,7 @@ async function copyText(text, textarea) {
  *   letter, they are asked first, because the new letter replaces their changes.
  */
 export default function AppealLetter({ letter, blanks, filled = {}, onFill = () => {}, tone, onToneChange, onRewrite, writing = false }) {
+  useT()
   const original = fillBlanks(letter, filled)
   const [text, setText] = useState(original)
   const [values, setValues] = useState(() =>
@@ -99,12 +102,12 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
     }
     setAskCopy(false)
     if (await copyText(text, textarea.current)) {
-      setCopied({ text: 'Copied. You can paste it into an email or Moodle.', failed: false })
+      setCopied({ text: t('Copied. You can paste it into an email or Moodle.'), failed: false })
     } else {
       textarea.current?.focus()
       textarea.current?.select()
       setCopied({
-        text: 'Your browser blocked copying. The letter is selected: press Ctrl+C (⌘C on a Mac) to copy it.',
+        text: t('Your browser blocked copying. The letter is selected: press Ctrl+C (⌘C on a Mac) to copy it.'),
         failed: true,
       })
     }
@@ -121,21 +124,21 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
   }
 
   return (
-    <section aria-label="Appeal letter" className="appeal-letter">
-      <h2>Your appeal letter</h2>
+    <section aria-label={t('Appeal letter')} className="appeal-letter">
+      <h2>{t('Your appeal letter')}</h2>
       <p className="hint">
-        Read it and change anything you like. Your name, ID, the lecturer's name and the date are filled in only on
-        this page: they are never sent to the AI.
+        {t("Read it and change anything you like. Your name, ID, the lecturer's name and the date are filled in only on this page: they are never sent to the AI.")}
       </p>
 
       {left.length > 0 && (
-        <form onSubmit={fill} className="letter-blanks" aria-label="Fill in the blanks">
+        <form onSubmit={fill} className="letter-blanks" aria-label={t('Fill in the blanks')}>
           {left.map((blank, i) => (
             <label key={blank}>
-              {BLANK_LABELS[blank] ?? blank}
+              {BLANK_LABELS[blank] ? t(BLANK_LABELS[blank]) : blank}
               <input
                 ref={i === 0 ? firstBlank : undefined}
-                dir="auto"
+                // The placeholder is the Hebrew blank itself ("[שם המרצה]"): right to left while empty.
+                dir={values[blank] ? 'auto' : 'rtl'}
                 value={values[blank] ?? ''}
                 onChange={(e) => setValues((v) => ({ ...v, [blank]: e.target.value }))}
                 placeholder={blank}
@@ -143,11 +146,11 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
               />
             </label>
           ))}
-          <button type="submit">Fill in</button>
+          <button type="submit">{t('Fill in')}</button>
         </form>
       )}
 
-      <label htmlFor="appeal-letter-text" className="visually-hidden">Letter text</label>
+      <label htmlFor="appeal-letter-text" className="visually-hidden">{t('Letter text')}</label>
       <textarea
         id="appeal-letter-text"
         ref={textarea}
@@ -163,13 +166,13 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
       />
 
       {left.length > 0 && (
-        <p className="hint" role="status">Still to fill in: {left.join(', ')}</p>
+        <p className="hint" role="status">{t('Still to fill in:')} {left.join(', ')}</p>
       )}
 
       {askCopy && (
         <div className="letter-confirm" role="alert">
-          <p>Not filled in yet: {left.map((b) => BLANK_LABELS[b] ?? b).join(', ')}. Copy the letter anyway?</p>
-          <button type="button" onClick={() => copy({ anyway: true })}>Copy anyway</button>
+          <p>{t('Not filled in yet: {blanks}. Copy the letter anyway?', { blanks: left.map((b) => (BLANK_LABELS[b] ? t(BLANK_LABELS[b]) : b)).join(', ') })}</p>
+          <button type="button" onClick={() => copy({ anyway: true })}>{t('Copy anyway')}</button>
           <button
             type="button"
             className="link-button"
@@ -178,7 +181,7 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
               firstBlank.current?.focus()
             }}
           >
-            Fill them in first
+            {t('Fill them in first')}
           </button>
         </div>
       )}
@@ -186,23 +189,22 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
       <div className="marker-footer">
         {/* Always rendered, so the button doesn't jump when the message appears. */}
         <span role="status" className={copied.failed ? 'error-text' : undefined}>{copied.text}</span>
-        <button type="button" onClick={() => copy()}>Copy letter</button>
+        <button type="button" onClick={() => copy()}>{t('Copy letter')}</button>
       </div>
 
       {onRewrite && (
         <div className="letter-rewrite">
           <ToneChoice value={tone} onChange={onToneChange} disabled={writing} />
-          <button type="button" onClick={() => rewrite()} disabled={writing}>Write again</button>
+          <button type="button" onClick={() => rewrite()} disabled={writing}>{t('Write again')}</button>
         </div>
       )}
       {askRewrite && (
         <div className="letter-confirm" role="alert">
           <p>
-            You changed this letter. A new letter replaces your changes (the blanks you filled in are kept). Write a new
-            one anyway?
+            {t('You changed this letter. A new letter replaces your changes (the blanks you filled in are kept). Write a new one anyway?')}
           </p>
-          <button type="button" onClick={() => rewrite({ anyway: true })}>Write a new letter</button>
-          <button type="button" className="link-button" onClick={() => setAskRewrite(false)}>Keep my letter</button>
+          <button type="button" onClick={() => rewrite({ anyway: true })}>{t('Write a new letter')}</button>
+          <button type="button" className="link-button" onClick={() => setAskRewrite(false)}>{t('Keep my letter')}</button>
         </div>
       )}
     </section>
