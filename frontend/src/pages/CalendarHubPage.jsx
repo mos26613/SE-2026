@@ -6,6 +6,8 @@ import BulkExportPage from './BulkExportPage'
 import CalendarPage from './CalendarPage'
 import GoogleCalendarPage from './GoogleCalendarPage'
 import BackLink from '../components/BackLink'
+import Icon from '../components/Icon'
+import PageTitle from '../components/PageTitle'
 
 /**
  * One Calendar page with tabs (User Story 4.3.5, AB#607), linked once from the dashboard header.
@@ -28,7 +30,7 @@ export default function CalendarHubPage({ token, tab: forcedTab, googleView = 's
     <div className="calendar-hub">
       <header className="dashboard-header">
         <BackLink to="/">Back to my tasks</BackLink>
-        <h1>Calendar</h1>
+        <PageTitle icon="calendar">Calendar</PageTitle>
       </header>
       <CalendarTabs active={tab} />
 
@@ -37,7 +39,7 @@ export default function CalendarHubPage({ token, tab: forcedTab, googleView = 's
       {tab === 'google' && googleView !== 'export' && <GoogleCalendarPage token={token} embedded />}
       {tab === 'export' && (
         <section className="export-tab" aria-label="Export">
-          <h2>Export your deadlines</h2>
+          <h2><Icon name="download" className="section-icon" />Export your deadlines</h2>
           <p>
             Download all your upcoming deadlines in one file. Nothing is changed in your Google account or in
             Moodle.

@@ -4,6 +4,7 @@ import { disconnectGoogle, fetchGoogleStatus, startGoogleConnect } from '../api'
 import { supabase } from '../supabase'
 import CalendarStatusPanel from '../components/CalendarStatusPanel'
 import BackLink from '../components/BackLink'
+import Icon from '../components/Icon'
 
 /**
  * Connect or disconnect a Google account (User Story 4.4.1, AB#31). Page: /google, linked from the
@@ -80,7 +81,10 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
       {/* Inside the Calendar page's tabs (US 4.3.5): no page header, the export link stays. */}
       {embedded ? (
         <nav className="header-links tab-links">
-          <Link to="/google/export">Export deadlines to Google Calendar</Link>
+          <Link to="/google/export" className="page-button">
+            <span className="page-button-icon"><Icon name="upload" /></span>
+            Export deadlines to Google Calendar
+          </Link>
         </nav>
       ) : (
         <header className="dashboard-header">
