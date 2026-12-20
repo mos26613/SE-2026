@@ -21,7 +21,7 @@ export const URGENCY = {
 
 /** 'overdue' | 'critical' | 'soon' | 'normal' at the moment `now`. */
 export function urgencyOf(task, now = new Date()) {
-  if (task?.status === 'done') return 'normal'
+  if (task?.status === 'done' || task?.status === 'dismissed') return 'normal' // done or removed (Bug AB#597): never urgent
   const deadline = deadlineOf(task)
   if (!deadline) return 'normal'
   const hoursLeft = (deadline - now) / HOUR_MS
