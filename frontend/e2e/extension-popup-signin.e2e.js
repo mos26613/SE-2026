@@ -82,10 +82,11 @@ test('TC: a student signs in to Task Hub from the extension popup, stays signed 
     await expect(account()).toBeHidden()
   })
 
-  await test.step('2. "שכחתי סיסמה" opens the dashboard\'s "Reset your password" page in a new tab', async () => {
+  await test.step('2. "שכחתי סיסמה" opens the dashboard\'s "איפוס סיסמה" page in a new tab', async () => {
     const [tab] = await Promise.all([context.waitForEvent('page'), popup.getByRole('link', { name: 'שכחתי סיסמה' }).click()])
     await expect(tab).toHaveURL(`${DASHBOARD_URL}/forgot-password`)
-    await expect(tab.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
+    // The browser is Hebrew (he-IL), and since #139 the dashboard follows the browser's language.
+    await expect(tab.getByRole('heading', { name: 'איפוס סיסמה' })).toBeVisible()
     await tab.close()
   })
 
