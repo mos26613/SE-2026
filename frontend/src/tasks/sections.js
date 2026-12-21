@@ -3,7 +3,8 @@
 // Sections follow calendar days in Israel time (Moodle deadlines are Israel time), wherever the
 // browser is. "Today" is the rest of today, "Tomorrow" the next calendar day, "This week" the five
 // days after tomorrow (so up to 7 calendar days ahead) and "Later" everything after that. Deadlines
-// that already passed and tasks without a deadline get their own sections, first and last.
+// that already passed and tasks without a deadline get their own sections, first and last. Tasks the
+// student marked done (Bug AB#597) leave the date sections and go to "Done", at the very end.
 
 export const TIME_ZONE = 'Asia/Jerusalem'
 
@@ -14,6 +15,8 @@ export const SECTIONS = [
   { key: 'week', label: 'This week' },
   { key: 'later', label: 'Later' },
   { key: 'none', label: 'No deadline' },
+  { key: 'done', label: 'Done' },
+  { key: 'removed', label: 'Removed' }, // shown only with "Show removed" (Bug AB#597)
 ]
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -52,6 +55,8 @@ export function sortByDeadline(tasks) {
 
 /** Which section a task belongs to at the moment `now`. */
 export function sectionKey(task, now = new Date()) {
+  if (task?.status === 'done') return 'done'
+  if (task?.status === 'dismissed') return 'removed'
   const deadline = deadlineOf(task)
   if (!deadline) return 'none'
   if (deadline < now) return 'past'

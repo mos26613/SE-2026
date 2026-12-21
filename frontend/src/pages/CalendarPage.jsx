@@ -67,7 +67,8 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
       setSemesterState(saved.semester)
       setSemesterNote(saved.note)
       setDay((d) => clampDay(d, saved.semester))
-      setState({ status: 'ready', tasks: [...tasks, ...personal], error: '' })
+      // A task the student removed (Bug AB#597) is not on the calendar.
+      setState({ status: 'ready', tasks: [...tasks.filter((t) => t.status !== 'dismissed'), ...personal], error: '' })
     } catch (err) {
       if (err.status === 401) {
         await supabase.auth.signOut()

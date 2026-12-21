@@ -34,10 +34,10 @@ LOCAL_TIMEZONE = ZoneInfo("Asia/Jerusalem")
 
 
 def upcoming(tasks: Iterable[TaskOut], now: datetime | None = None) -> Iterator[TaskOut]:
-    """Tasks with a deadline still ahead, not done and not filtered out, in the order given."""
+    """Tasks with a deadline still ahead, still open (not done, not removed) and not filtered out, in order."""
     now = now or datetime.now(timezone.utc)
     for task in tasks:
-        if task.due_date is None or task.status == "done" or not task.is_relevant:
+        if task.due_date is None or task.status != "open" or not task.is_relevant:
             continue
         due = task.due_date if task.due_date.tzinfo else task.due_date.replace(tzinfo=timezone.utc)
         if due >= now:

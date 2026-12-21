@@ -156,6 +156,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .task-status { justify-self: end; padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.78rem; }
 .status-open { background: var(--accent-soft); color: var(--accent); }
 .status-done { background: var(--ok-soft); color: var(--ok); }
+.status-removed { background: var(--surface-2, rgba(127,127,127,.15)); color: var(--muted, inherit); } /* Bug AB#597 */
 
 /* Section headings: a small capitals label, then the count. */
 .section-title { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; display: flex; align-items: center; gap: 0.5rem; }
@@ -468,3 +469,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
   .header-corner > .lang-toggle { grid-column: 1 / -1; grid-row: 2; justify-self: end; align-self: center; }
   .header-corner > .last-synced:has(~ .lang-toggle) { max-width: calc(100% - 7.5rem); }
 }
+
+/* Removed tasks (Bug AB#597): dimmed like done ones; the toggle sits above the list. */
+.task-card.removed { opacity: 0.6; }
+.removed-toggle { margin: 0.25rem 0 0.5rem; }

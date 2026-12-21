@@ -189,7 +189,7 @@ def _task_for_model(task: TaskOut, now: datetime, anon: Anonymizer) -> dict[str,
         "course": anon.anonymize(task.course_name),
         "due": due.strftime("%Y-%m-%d %H:%M") if due else None,
         "due_weekday": due.strftime("%A") if due else None,
-        "overdue": bool(due and due < now and task.status != "done"),
+        "overdue": bool(due and due < now and task.status == "open"),
         "status": task.status,
         "category": task.ai_category,
         "priority": task.ai_priority,
@@ -230,8 +230,9 @@ class TaskTools:
         self.proposals: list[Proposal] = []  # reminders and events waiting for the student (US 5.3.3)
 
     def _all(self) -> list[TaskOut]:
+        """The student's tasks, without the ones they removed (Bug AB#597): the assistant never sees those."""
         if self._tasks is None:
-            self._tasks = self._load()
+            self._tasks = [t for t in self._load() if t.status != "dismissed"]
         return self._tasks
 
     def run(self, name: str, args: Optional[dict]) -> dict[str, Any]:
