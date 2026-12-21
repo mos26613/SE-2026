@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Icon from './Icon'
 
 /**
  * A small "⋯" options menu (Bug AB#631): the less frequent actions of a task card, each with an icon.
  *
  * `label` names the button ("More actions"); `items` are { key, label, icon, onClick } or
- * { key, label, icon, href } (a link, opened in a new tab). `danger` colours an item red.
+ * { key, label, icon, href } (a link, opened in a new tab) or { key, label, icon, to } (a page of the
+ * app). `danger` colours an item red; `disabled` greys it out.
  * The menu opens below the button, closes on a choice, a click outside or Escape, and can be used
  * with the keyboard: the first item gets the focus, and the arrow keys move between items.
  */
@@ -66,7 +68,12 @@ export default function MoreMenu({ label, items, disabled = false }) {
         <ul id={id} className="more-menu-list" role="menu" aria-label={label} onKeyDown={moveFocus}>
           {items.map((item) => (
             <li key={item.key} role="none">
-              {item.href ? (
+              {item.to ? (
+                <Link role="menuitem" className="more-menu-item" to={item.to} onClick={() => setOpen(false)}>
+                  <Icon name={item.icon} />
+                  {item.label}
+                </Link>
+              ) : item.href ? (
                 <a
                   role="menuitem"
                   className="more-menu-item"
@@ -83,6 +90,7 @@ export default function MoreMenu({ label, items, disabled = false }) {
                   type="button"
                   role="menuitem"
                   className={`more-menu-item${item.danger ? ' danger' : ''}`}
+                  disabled={item.disabled}
                   onClick={() => {
                     setOpen(false)
                     item.onClick()

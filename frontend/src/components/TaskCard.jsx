@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
-import CalendarButton from './CalendarButton'
+import { CalendarError, CalendarStatus, useCalendarAdd } from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
 import Icon from './Icon'
 import MoreMenu from './MoreMenu'
@@ -46,6 +46,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // Google Calendar (US 4.4.2): offered for a task with a deadline that has not passed, or that is
+  // already in the calendar (then "Update in calendar"). Not connected: the menu offers to connect.
+  const canAddToCalendar = Boolean(calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed))
+  const calendarAdd = useCalendarAdd(calendar?.onAdd ?? (async () => {}))
 
   const titleText = highlight(task.title, query)
   const title = task.moodle_url ? (
@@ -209,9 +213,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
                 <span className="visually-hidden">{t('Add a note')}</span>
               </button>
             )}
-            {calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
-              <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
-            )}
+            {canAddToCalendar && <CalendarStatus addedAt={calendar.addedAt} busy={calendarAdd.busy} />}
           </div>
           <div className="task-footer-end">
             {removed && (
@@ -236,6 +238,18 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
                   label={t('More actions')}
                   disabled={saving}
                   items={[
+                    ...(canAddToCalendar
+                      ? [{
+                          key: 'calendar',
+                          label: calendar.addedAt ? t('Update in calendar') : t('Add to calendar'),
+                          icon: calendar.addedAt ? 'refresh' : 'calendarPlus',
+                          onClick: calendarAdd.add,
+                          disabled: calendarAdd.busy,
+                        }]
+                      : []),
+                    ...(calendar && !calendar.connected && task.due_date && !deadlinePassed
+                      ? [{ key: 'connect', label: t('Connect Google Calendar'), icon: 'calendarPlus', to: '/calendar?tab=google' }]
+                      : []),
                     ...(task.moodle_url ? [{ key: 'moodle', label: t('Open in Moodle'), icon: 'external', href: task.moodle_url }] : []),
                     { key: 'remove', label: t('Remove'), icon: 'hide', danger: true, onClick: () => save({ status: 'dismissed' }) },
                   ]}
@@ -245,9 +259,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
           </div>
         </div>
       )}
-      {!onSave && calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
+      {onSave && !editing && <CalendarError error={calendarAdd.error} reconnect={calendarAdd.reconnect} />}
+      {!onSave && canAddToCalendar && calendar.addedAt && (
         <div className="task-footer">
-          <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
+          <CalendarStatus addedAt={calendar.addedAt} />
         </div>
       )}
     </article>

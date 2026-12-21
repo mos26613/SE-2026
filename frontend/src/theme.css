@@ -492,7 +492,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 /* The ⋯ menu: a small card under the button, at the card's end. */
 .more-menu { position: relative; }
 .more-menu-list {
-  position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 20; min-width: 12rem;
+  position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 20; min-width: 14.5rem;
   margin: 0; padding: 0.3rem; list-style: none; background: var(--card); border: 1px solid var(--border);
   border-radius: 12px; box-shadow: var(--shadow-md);
 }
@@ -520,3 +520,6 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .task-footer .icon-button, .task-footer .in-calendar-badge { font-size: 1.3rem; }
 .task-footer .icon-button { color: var(--muted); }
 .task-footer .done-toggle { color: var(--ok); }
+.more-menu-item:disabled { opacity: 0.5; cursor: default; }
+.in-calendar-badge.adding { color: var(--accent); animation: sync-pulse 1.2s ease-in-out infinite; }
+.task-card > .calendar-export-error { margin: 0.25rem 0 0; }
