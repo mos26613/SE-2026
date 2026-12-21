@@ -69,6 +69,8 @@ async def lifespan(app: FastAPI):
     _configure_logging()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
+    # Reset and verification emails need FRONTEND_URL to link back to the dashboard.
+    auth_router.warn_if_no_frontend_url(get_settings())
     yield
     # Close the shared HTTPS connections to Supabase (US 1.2.4, supabase_http.py).
     supabase_http.close_all()

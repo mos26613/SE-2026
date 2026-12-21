@@ -267,13 +267,35 @@ class MemoryResetter:
         return max(found)[1] if found else None
 
 
+NO_FRONTEND_URL_WARNING = (
+    "FRONTEND_URL is not set: the password reset and verification emails will link to the Supabase "
+    "'Site URL' (the home page), not to /reset-password. Set FRONTEND_URL to the dashboard's address "
+    "(http://localhost:3000 with docker compose) and list it under Redirect URLs in Supabase."
+)
+
+
+def warn_if_no_frontend_url(settings: Settings) -> bool:
+    """Log a warning on startup when emails would not link back to the dashboard. True if it warned."""
+    if settings.dev_mode or settings.frontend_url.strip():
+        return False
+    log.warning(NO_FRONTEND_URL_WARNING)
+    return True
+
+
 class SupabaseResetter:
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None) -> None:
-        from supabase import create_client
+        from supabase import ClientOptions, create_client
 
         self._transport = transport  # tests pass a fake network here
 
-        self._client = create_client(settings.supabase_url, settings.supabase_key)
+        # The implicit flow: the link in the email carries the token itself
+        # (/reset-password#access_token=...&type=recovery), which the reset page reads and sends back to
+        # confirm_reset. The library's default, PKCE, sends ?code=pkce_... instead, which can only be
+        # exchanged by the program that made the request, with a secret it kept: the reset page, in the
+        # student's browser, cannot do that, so the reset could never finish.
+        self._client = create_client(
+            settings.supabase_url, settings.supabase_key, options=ClientOptions(flow_type="implicit")
+        )
         self._auth_url = settings.supabase_url.rstrip("/") + "/auth/v1"
         self._key = settings.supabase_key
         # The page that asks for the new password. It must be listed under
@@ -282,6 +304,8 @@ class SupabaseResetter:
         self._redirect_to = f"{base}/reset-password" if base else ""
 
     def request_reset(self, email: str) -> None:
+        # Without FRONTEND_URL, Supabase sends the student to its "Site URL", the home page, and not to
+        # the reset page (warn_if_no_frontend_url logs this on startup).
         options = {"redirect_to": self._redirect_to} if self._redirect_to else {}
         try:
             self._client.auth.reset_password_for_email(email, options)
