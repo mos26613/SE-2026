@@ -36,7 +36,7 @@ const PATHS = {
   more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
   moon: ['M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'],
   note: ['M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z', 'M13.5 6.5l4 4'],
-  // A sticky note with its corner folded (Bug AB#631: "Add a note").
+  // A sticky note with its corner folded (Bug AB#631: "Add note").
   notePlus: ['M4 4h16v10l-6 6H4z', 'M14 20v-6h6'],
   paperclip: ['M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9'],
   plus: ['M12 5v14', 'M5 12h14'],

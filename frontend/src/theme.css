@@ -523,3 +523,10 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .more-menu-item:disabled { opacity: 0.5; cursor: default; }
 .in-calendar-badge.adding { color: var(--accent); animation: sync-pulse 1.2s ease-in-out infinite; }
 .task-card > .calendar-export-error { margin: 0.25rem 0 0; }
+
+/* AB#631: "Add note" and "Finished" carry a short word beside the icon, so they read at a glance. */
+.labeled-button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.75rem; border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--muted); box-shadow: none; font-size: 0.88rem; font-weight: 600; min-height: 2.25rem; }
+.labeled-button .icon { font-size: 1.15rem; }
+.labeled-button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.task-footer .labeled-button.done-toggle { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.task-footer .labeled-button.done-toggle:hover:not(:disabled) { background: var(--ok); color: var(--card); }

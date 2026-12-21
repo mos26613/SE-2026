@@ -52,16 +52,16 @@ test('TC: a note on a task is saved, kept when Moodle moves the deadline, and ca
   const notice = card.locator('.deadline-notice')
   const movedDue = new Date(Date.parse(original.due_date) + DAY).toISOString()
 
-  await test.step('1. Sign in: the card of the task has "Add a note" and no notes yet', async () => {
+  await test.step('1. Sign in: the card of the task has "Add note" and no notes yet', async () => {
     await signIn(page)
     await expect(card).toBeVisible()
     await expect(card.locator('.task-status')).toHaveText('Open')
-    await expect(card.getByRole('button', { name: 'Add a note' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Add note' })).toBeVisible()
     await expect(savedNote).toHaveCount(0)
   })
 
-  await test.step('2. "Add a note" opens the note form: a text box, a 0/2000 counter, Save and Cancel', async () => {
-    await card.getByRole('button', { name: 'Add a note' }).click()
+  await test.step('2. "Add note" opens the note form: a text box, a 0/2000 counter, Save and Cancel', async () => {
+    await card.getByRole('button', { name: 'Add note' }).click()
     await expect(notesBox).toBeVisible()
     // Not checked yet: that the box gets the focus. It does not today (Bug AB#606); add
     // `await expect(notesBox).toBeFocused()` here when that bug is fixed.
@@ -120,9 +120,9 @@ test('TC: a note on a task is saved, kept when Moodle moves the deadline, and ca
     await notesBox.fill('')
     await card.getByRole('button', { name: 'Save' }).click()
     await expect(savedNote).toHaveCount(0)
-    await expect(card.getByRole('button', { name: 'Add a note' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Add note' })).toBeVisible()
     await page.reload()
-    await expect(card.getByRole('button', { name: 'Add a note' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Add note' })).toBeVisible()
     await expect(savedNote).toHaveCount(0)
   })
 })

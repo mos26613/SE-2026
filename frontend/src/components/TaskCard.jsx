@@ -157,7 +157,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
             dir={draft ? 'auto' : undefined} // empty: the cursor starts on the page's side, right in Hebrew (Bug AB#626)
             rows={3}
             maxLength={MAX_NOTES_CHARS}
-            // The student pressed "Add a note" or "Edit notes" to type: put the cursor in the box,
+            // The student pressed "Add note" or "Edit notes" to type: put the cursor in the box,
             // after the saved text (Bug 606).
             autoFocus
             onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
@@ -200,17 +200,18 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
       {/* The card's buttons, at its bottom (Bug AB#623), as icons with tooltips (Bug AB#631): a note and
-          the calendar on the left; Mark as done / Reopen / Restore and the ⋯ menu (Open in Moodle,
+          the calendar on the left; Finished / Reopen / Restore and the ⋯ menu (Open in Moodle,
           Remove) on the right. Each icon button keeps its name for screen readers as hidden text.
-          A done task gets no "Add a note"; a note that is already there keeps its pencil and trash.
+          "Add note" and "Finished" show a short word beside the icon (AB#631: the icons alone were not
+          clear enough). A done task gets no "Add note"; a note that is already there keeps its pencil and trash.
           Bug AB#597: the sync never changes the status, so a task stays done or removed. */}
       {onSave && !editing && (
         <div className="task-footer">
           <div className="task-footer-start">
             {!task.notes && !done && !removed && (
-              <button type="button" className="icon-button" title={t('Add a note')} onClick={startEditing}>
+              <button type="button" className="labeled-button add-note" onClick={startEditing}>
                 <Icon name="notePlus" />
-                <span className="visually-hidden">{t('Add a note')}</span>
+                {t('Add note')}
               </button>
             )}
             {canAddToCalendar && <CalendarStatus addedAt={calendar.addedAt} busy={calendarAdd.busy} />}
@@ -230,9 +231,9 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
             )}
             {!done && !removed && (
               <>
-                <button type="button" className="icon-button done-toggle" title={t('Mark as done')} onClick={() => save({ status: 'done' })} disabled={saving}>
+                <button type="button" className="labeled-button done-toggle" onClick={() => save({ status: 'done' })} disabled={saving}>
                   <Icon name="checkCircle" />
-                  <span className="visually-hidden">{t('Mark as done')}</span>
+                  {t('Finished')}
                 </button>
                 <MoreMenu
                   label={t('More actions')}

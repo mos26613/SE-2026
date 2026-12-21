@@ -33,7 +33,7 @@ describe('TaskCard notes', () => {
   it('adds a note', async () => {
     const onSave = vi.fn().mockResolvedValue()
     render(<TaskCard task={base} now={NOW} onSave={onSave} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add note' }))
     await userEvent.type(screen.getByLabelText('My notes'), 'Ask Dana about question 4')
     expect(screen.getByText(`25/${MAX_NOTES_CHARS}`)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -61,9 +61,9 @@ describe('TaskCard notes', () => {
     expect(onSave).toHaveBeenCalledWith({ notes: '' })
   })
 
-  it('offers no "Add a note" on a done task, but keeps a note it already has (Bug AB#623)', () => {
+  it('offers no "Add note" on a done task, but keeps a note it already has (Bug AB#623)', () => {
     const { rerender } = render(<TaskCard task={{ ...base, status: 'done' }} now={NOW} onSave={vi.fn()} />)
-    expect(screen.queryByRole('button', { name: 'Add a note' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add note' })).not.toBeInTheDocument()
     rerender(<TaskCard task={{ ...base, status: 'done', notes: 'Submitted late' }} now={NOW} onSave={vi.fn()} />)
     expect(screen.getByText('Submitted late')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit notes' })).toBeInTheDocument()
@@ -72,7 +72,7 @@ describe('TaskCard notes', () => {
 
   it('puts the cursor in the note box when it opens, after the saved text (Bug 606)', async () => {
     const { unmount } = render(<TaskCard task={base} now={NOW} onSave={vi.fn()} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add note' }))
     expect(screen.getByLabelText('My notes')).toHaveFocus()
     await userEvent.keyboard('Typed straight away')
     expect(screen.getByLabelText('My notes')).toHaveValue('Typed straight away')
@@ -91,7 +91,7 @@ describe('TaskCard notes', () => {
     let fail
     const onSave = vi.fn(() => new Promise((_, reject) => { fail = reject }))
     render(<TaskCard task={base} now={NOW} onSave={onSave} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add note' }))
     await userEvent.type(screen.getByLabelText('My notes'), 'Important')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
@@ -157,7 +157,7 @@ function renderDashboard() {
 
 async function addNote(text) {
   const card = await screen.findByRole('article', { name: 'Homework 3' })
-  await userEvent.click(within(card).getByRole('button', { name: 'Add a note' }))
+  await userEvent.click(within(card).getByRole('button', { name: 'Add note' }))
   await userEvent.type(within(card).getByLabelText('My notes'), text)
   await userEvent.click(within(card).getByRole('button', { name: 'Save' }))
   return card
@@ -178,7 +178,7 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     vi.stubGlobal('fetch', fetch)
     renderDashboard()
     const card = await screen.findByRole('article', { name: 'Homework 3' })
-    await userEvent.click(within(card).getByRole('button', { name: 'Mark as done' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Finished' }))
 
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({
       method: 'PATCH', body: JSON.stringify({ status: 'done' }),
@@ -191,7 +191,7 @@ describe('Mark as done / Reopen (Bug 597)', () => {
 
     await userEvent.click(within(doneCard).getByRole('button', { name: 'Reopen' }))
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'open' }) }))
-    expect(await screen.findByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Finished' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Done/ })).not.toBeInTheDocument())
   })
 
@@ -223,7 +223,7 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     const removedCard = within(removed).getByRole('article', { name: 'Homework 3' })
     expect(within(removedCard).getByText('Not relevant')).toBeInTheDocument()
     expect(within(removedCard).queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
-    expect(within(removedCard).queryByRole('button', { name: 'Mark as done' })).not.toBeInTheDocument()
+    expect(within(removedCard).queryByRole('button', { name: 'Finished' })).not.toBeInTheDocument()
 
     await userEvent.click(within(removedCard).getByRole('button', { name: 'Restore' }))
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'open' }) }))
@@ -258,16 +258,17 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
-  it('the icon buttons keep their names, as tooltips too', () => {
+  it('Add note and Finished show their word beside the icon; the ⋯ button keeps its tooltip', () => {
     render(<TaskCard task={base} now={NOW} onSave={vi.fn()} />)
-    for (const name of ['Add a note', 'Mark as done', 'More actions']) {
-      expect(screen.getByRole('button', { name })).toHaveAttribute('title', name)
+    for (const name of ['Add note', 'Finished']) {
+      expect(screen.getByRole('button', { name })).toHaveTextContent(name)
     }
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveAttribute('title', 'More actions')
   })
 
   it('a card that cannot save has no Mark as done button', () => {
     render(<TaskCard task={base} now={NOW} />)
-    expect(screen.queryByRole('button', { name: 'Mark as done' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Finished' })).not.toBeInTheDocument()
   })
 })
 

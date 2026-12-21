@@ -36,7 +36,7 @@ export default {
   'Done': 'הושלם',
   'Open': 'פתוח',
   // Bug AB#597: done / removed tasks
-  'Mark as done': 'סימון כבוצע',
+  'Finished': 'סיימתי',
   'Reopen': 'פתיחה מחדש',
   'Remove': 'הסרה',
   'More actions': 'פעולות נוספות',
@@ -195,7 +195,7 @@ export default {
   'Updated on Moodle': 'עודכן ב-Moodle',
   'Found in the description:': 'נמצא בתיאור:',
   'My notes': 'ההערות שלי',
-  'Add a note': 'הוספת הערה',
+  'Add note': 'הוסף הערה',
   'Edit notes': 'עריכת ההערות',
   'Delete note': 'מחיקת ההערה',
   'Could not save. Please try again.': 'לא ניתן היה לשמור. אפשר לנסות שוב.',
