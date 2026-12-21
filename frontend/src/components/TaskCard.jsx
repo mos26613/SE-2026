@@ -37,6 +37,7 @@ import { useT } from '../i18n'
 export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
   const t = useT()
   const done = task.status === 'done'
+  const removed = task.status === 'dismissed'
   const urgency = urgencyOf(task, now)
   const deadline = deadlineOf(task)
   const deadlinePassed = Boolean(deadline) && deadline < (now ?? new Date())
@@ -87,7 +88,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   }
 
   return (
-    <article className={`task-card urgency-${urgency}${done ? ' done' : ''}`} aria-label={task.title}>
+    <article className={`task-card urgency-${urgency}${done ? ' done' : ''}${removed ? ' removed' : ''}`} aria-label={task.title}>
       {/* Bug AB#623: title, course, deadline, status and badge on top; the buttons in a footer at the
           bottom of the card, so cards side by side end the same way. */}
       <div className="task-main">
@@ -96,14 +97,16 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       <p className="task-deadline">
         <span className="visually-hidden">{t('Deadline:')} </span>
         <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>
-        {!done && task.due_date && (
+        {!done && !removed && task.due_date && (
           <>
             {' · '}
             <CountdownTimer dueDate={task.due_date} />
           </>
         )}
       </p>
-      <span className={`task-status ${done ? 'status-done' : 'status-open'}`}>{done ? t('Done') : t('Open')}</span>
+      <span className={`task-status ${done ? 'status-done' : removed ? 'status-removed' : 'status-open'}`}>
+        {done ? t('Done') : removed ? t('Not relevant') : t('Open')}
+      </span>
       {urgency !== 'normal' && (
         <span className={`urgency-badge badge-${urgency}`}>
           {t(URGENCY[urgency].label)}
@@ -190,7 +193,24 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
         {onSave && !editing && !task.notes && !done && (
           <button type="button" className="link-button" onClick={startEditing}>{t('Add a note')}</button>
         )}
-        {calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed) && (
+        {/* Bug AB#597: Mark as done / Reopen, and Remove (not relevant to me) / Restore. The sync never
+            changes the status, so a task stays done or removed when Moodle changes it. */}
+        {onSave && !editing && removed && (
+          <button type="button" className="link-button done-toggle" onClick={() => save({ status: 'open' })} disabled={saving}>
+            {t('Restore')}
+          </button>
+        )}
+        {onSave && !editing && !removed && (
+          <button type="button" className="link-button done-toggle" onClick={() => save({ status: done ? 'open' : 'done' })} disabled={saving}>
+            {done ? t('Reopen') : t('Mark as done')}
+          </button>
+        )}
+        {onSave && !editing && !done && !removed && (
+          <button type="button" className="link-button task-remove" onClick={() => save({ status: 'dismissed' })} disabled={saving}>
+            {t('Remove')}
+          </button>
+        )}
+        {calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
           <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
         )}
       </div>

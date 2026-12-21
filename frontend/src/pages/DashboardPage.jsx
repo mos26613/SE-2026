@@ -67,6 +67,7 @@ export default function DashboardPage({ token }) {
   const navigate = useNavigate()
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
+  const [showRemoved, setShowRemoved] = useState(false) // Bug AB#597
   // The deadline filter is the URL's (US 4.2.2): a reload or a shared link shows the same view.
   // replace: changing the filter doesn't fill the browser history with one entry per click.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -120,14 +121,15 @@ export default function DashboardPage({ token }) {
   const searching = query.trim() !== ''
   const { replaceTask } = search
 
-  // Notes and "Got it" on the deadline notice (US 3.3.3). The saved task replaces the old one in
-  // the list. An expired session signs out like everywhere else; any other error goes back to the
+  // Notes, "Got it" on the deadline notice (US 3.3.3) and Mark as done / Reopen (Bug AB#597). The saved
+  // task replaces the old one in the list; after a status change the widget counts are read again. An expired session signs out like everywhere else; any other error goes back to the
   // card, which shows it.
   const saveTask = useCallback(async (moodleId, changes) => {
     try {
       const updated = await updateTask(token, moodleId, changes)
       setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? updated : t)) }))
       replaceTask(updated) // the same task in the search results, if it is there
+      if ('status' in changes) load() // the widgets count open tasks only (summary.py)
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -135,7 +137,7 @@ export default function DashboardPage({ token }) {
       }
       throw err
     }
-  }, [token, signOut, replaceTask])
+  }, [token, signOut, replaceTask, load])
 
   // Whatever is on screen is saved for the next visit, with the time it came from the server
   // (a saved note included).
@@ -177,12 +179,15 @@ export default function DashboardPage({ token }) {
   // task that passes its deadline while the page is open moves to Overdue without a reload.
   // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
   const now = new Date(useNow())
-  const courses = coursesFromTasks(state.tasks)
+  // Tasks the student removed (Bug AB#597) are hidden unless "Show removed" is on.
+  const removedCount = state.tasks.filter((t) => t.status === 'dismissed').length
+  const listed = showRemoved ? state.tasks : state.tasks.filter((t) => t.status !== 'dismissed')
+  const courses = coursesFromTasks(listed)
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
   const courseName = displayCourseName(courses.find((c) => c.key === activeCourse)?.name ?? '')
   const filtering = isFiltering(filter, now) || activeCourse !== ALL_COURSES
-  const shown = filterByCourse(filterTasks(state.tasks, filter, now), activeCourse)
+  const shown = filterByCourse(filterTasks(listed, filter, now), activeCourse)
   const courseCount = new Set(shown.map((t) => t.course_name ?? '')).size
   const filterText = [isFiltering(filter, now) ? describeFilter(filter, now) : '', courseName ? t('in {course}', { course: courseName }) : '']
     .filter(Boolean)
@@ -287,6 +292,7 @@ export default function DashboardPage({ token }) {
             search={search}
             filter={filter}
             course={activeCourse}
+            showRemoved={showRemoved}
             filterText={filterText}
             now={now}
             saveTask={saveTask}
@@ -298,16 +304,24 @@ export default function DashboardPage({ token }) {
         {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && shown.length === 0 && (
           <div className="status empty" role="status" aria-live="polite">
             <h2>{t('No tasks {filter}', { filter: filterText })}</h2>
-            <p>{t('None of your {n} tasks matches the filters.', { n: state.tasks.length })}</p>
+            <p>{t('None of your {n} tasks matches the filters.', { n: listed.length })}</p>
             <button type="button" onClick={clearFilters}>{t('Show all tasks')}</button>
           </div>
+        )}
+
+        {state.status === 'ready' && removedCount > 0 && !searching && (
+          <p className="removed-toggle">
+            <button type="button" className="link-button" aria-pressed={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
+              {showRemoved ? t('Hide removed tasks') : t('Show removed tasks ({n})', { n: removedCount })}
+            </button>
+          </p>
         )}
 
         {state.status === 'ready' && shown.length > 0 && !searching && (
           <>
             <p className="summary">
               {filtering
-                ? t('{shown} of {total} tasks {filter}, from {courses}', { shown: shown.length, total: state.tasks.length, filter: filterText, courses: coursesText(courseCount) })
+                ? t('{shown} of {total} tasks {filter}, from {courses}', { shown: shown.length, total: listed.length, filter: filterText, courses: coursesText(courseCount) })
                 : plural(shown.length, '1 task from {courses}', '{n} tasks from {courses}', { courses: coursesText(courseCount) })}
             </p>
             <section className="task-sections" aria-label={t('Tasks')}>
@@ -344,12 +358,13 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, onClearFilter }) {
+function SearchResults({ search, filter, course, showRemoved, filterText, now, saveTask, calendarFor, onClearFilter }) {
   const { status, query, error } = search
   // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
   const filtering = isFiltering(filter, now) || course !== ALL_COURSES
-  const tasks = filterByCourse(filterTasks(search.tasks, filter, now), course)
-  const hiddenByFilter = search.tasks.length - tasks.length
+  const found = showRemoved ? search.tasks : search.tasks.filter((t) => t.status !== 'dismissed') // Bug AB#597
+  const tasks = filterByCourse(filterTasks(found, filter, now), course)
+  const hiddenByFilter = found.length - tasks.length
   const firstSearch = status === 'searching' && search.tasks.length === 0
   return (
     <section className="search-results" aria-label={t('Search results')}>
