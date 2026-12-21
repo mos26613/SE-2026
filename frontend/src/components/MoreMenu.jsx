@@ -8,7 +8,7 @@ import Icon from './Icon'
  * `label` names the button ("More actions"); `items` are { key, label, icon, onClick } or
  * { key, label, icon, href } (a link, opened in a new tab) or { key, label, icon, to } (a page of the
  * app). `danger` colours an item red; `disabled` greys it out.
- * The menu opens below the button, closes on a choice, a click outside or Escape, and can be used
+ * The menu opens above the button (over the card), closes on a choice, a click outside or Escape, and can be used
  * with the keyboard: the first item gets the focus, and the arrow keys move between items.
  */
 export default function MoreMenu({ label, items, disabled = false }) {

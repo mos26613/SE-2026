@@ -489,10 +489,10 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .pill-button { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--card); color: var(--accent); border: 1px solid var(--border); box-shadow: none; font-size: 0.88rem; }
 .pill-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 
-/* The ⋯ menu: a small card under the button, at the card's end. */
+/* The ⋯ menu: a small card that opens upward from the button, over the card itself. */
 .more-menu { position: relative; }
 .more-menu-list {
-  position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 20; min-width: 14.5rem;
+  position: absolute; inset-inline-end: 0; bottom: calc(100% + 4px); z-index: 20; min-width: 14.5rem;
   margin: 0; padding: 0.3rem; list-style: none; background: var(--card); border: 1px solid var(--border);
   border-radius: 12px; box-shadow: var(--shadow-md);
 }
