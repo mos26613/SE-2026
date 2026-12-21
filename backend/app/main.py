@@ -69,6 +69,8 @@ async def lifespan(app: FastAPI):
     _configure_logging()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
+    # Reset and verification emails need FRONTEND_URL to link back to the dashboard.
+    auth_router.warn_if_no_frontend_url(get_settings())
     yield
     # Close the shared HTTPS connections to Supabase (US 1.2.4, supabase_http.py).
     supabase_http.close_all()
@@ -445,9 +447,10 @@ def update_task(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
 ):
-    """Called by the dashboard (US 3.3.3): save the student's notes, or hide the "deadline changed" notice.
+    """Called by the dashboard (US 3.3.3): save the student's notes, hide the "deadline changed" notice,
+    or mark the task done / open again (Bug AB#597).
 
-    Only `notes` and `acknowledge_deadline_change` are accepted. The title, the description and the
+    Only `notes`, `acknowledge_deadline_change` and `status` are accepted. The title, the description and the
     deadline belong to Moodle, and the sync keeps them up to date without touching the notes.
     Returns the task as it is now saved.
     """

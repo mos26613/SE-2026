@@ -1,5 +1,6 @@
 // Popup UI Controller for Smart Student Task Hub Extension (Feature 2.1)
-const DASHBOARD_URL = "http://localhost:5173";
+// Where the dashboard runs with `docker compose up` (the root README). `npm run dev` uses 5173 instead.
+const DASHBOARD_URL = "http://localhost:3000";
 // Moodle's login page (US 2.4.2). Same site as MOODLE_URL in background.js and host_permissions.
 const MOODLE_LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
 const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)

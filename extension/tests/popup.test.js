@@ -270,7 +270,7 @@ test("changes to other storage keys or areas don't make the popup read the statu
 test("Open Dashboard opens the dashboard in a new tab", async () => {
   const p = await openPopup({});
   p.doc.getElementById("openDashboardBtn").click();
-  assert.deepEqual(p.opened, ["http://localhost:5173"]);
+  assert.deepEqual(p.opened, ["http://localhost:3000"]);
 });
 
 // --- Due dates to check on Moodle (US 2.3.3, AB#480) -------------------------------------------
@@ -453,5 +453,10 @@ test("signing out returns to the sign-in form and the student's data leaves the 
 test("forgot password opens the dashboard's page", async () => {
   const p = await openPopup({}, undefined, SIGNED_OUT);
   el(p, "forgotPasswordLink").click();
-  assert.deepEqual(p.opened, ["http://localhost:5173/forgot-password"]);
+  assert.deepEqual(p.opened, ["http://localhost:3000/forgot-password"]);
+});
+
+test("the popup header shows the app's name", async () => {
+  const p = await openPopup({});
+  assert.equal(p.doc.querySelector(".header h1").textContent, "Smart Student Task Hub");
 });
