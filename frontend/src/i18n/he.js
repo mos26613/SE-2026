@@ -39,6 +39,7 @@ export default {
   'Mark as done': 'סימון כבוצע',
   'Reopen': 'פתיחה מחדש',
   'Remove': 'הסרה',
+  'More actions': 'פעולות נוספות',
   'Restore': 'שחזור',
   'Removed': 'הוסרו',
   'Not relevant': 'לא רלוונטי',

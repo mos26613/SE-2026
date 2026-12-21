@@ -4,6 +4,7 @@ import { formatDeadline } from '../format'
 import CalendarButton from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
 import Icon from './Icon'
+import MoreMenu from './MoreMenu'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
 import { deadlineOf } from '../tasks/sections'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
@@ -169,8 +170,23 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       ) : (
         <>
           {task.notes && (
+            // The note's own pencil and trash, in its corner (Bug AB#631).
             <div className="task-notes">
-              <h4>{t('My notes')}</h4>
+              <div className="task-notes-head">
+                <h4>{t('My notes')}</h4>
+                {onSave && (
+                  <span className="task-notes-actions">
+                    <button type="button" className="icon-button small" title={t('Edit notes')} onClick={startEditing}>
+                      <Icon name="note" />
+                      <span className="visually-hidden">{t('Edit notes')}</span>
+                    </button>
+                    <button type="button" className="icon-button small danger" title={t('Delete note')} onClick={() => save({ notes: '' })} disabled={saving}>
+                      <Icon name="trash" />
+                      <span className="visually-hidden">{t('Delete note')}</span>
+                    </button>
+                  </span>
+                )}
+              </div>
               <p dir="auto">{task.notes}</p>
             </div>
           )}
@@ -179,41 +195,61 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
-      {/* The card's buttons, at its bottom (Bug AB#623). A done task gets no "Add a note": a note
-          that is already there can still be edited or deleted. */}
-      <div className="task-footer">
-        {onSave && !editing && task.notes && (
-          <>
-            <button type="button" className="link-button" onClick={startEditing}>{t('Edit notes')}</button>
-            <button type="button" className="link-button note-delete" onClick={() => save({ notes: '' })} disabled={saving}>
-              {t('Delete note')}
-            </button>
-          </>
-        )}
-        {onSave && !editing && !task.notes && !done && (
-          <button type="button" className="link-button" onClick={startEditing}>{t('Add a note')}</button>
-        )}
-        {/* Bug AB#597: Mark as done / Reopen, and Remove (not relevant to me) / Restore. The sync never
-            changes the status, so a task stays done or removed when Moodle changes it. */}
-        {onSave && !editing && removed && (
-          <button type="button" className="link-button done-toggle" onClick={() => save({ status: 'open' })} disabled={saving}>
-            {t('Restore')}
-          </button>
-        )}
-        {onSave && !editing && !removed && (
-          <button type="button" className="link-button done-toggle" onClick={() => save({ status: done ? 'open' : 'done' })} disabled={saving}>
-            {done ? t('Reopen') : t('Mark as done')}
-          </button>
-        )}
-        {onSave && !editing && !done && !removed && (
-          <button type="button" className="link-button task-remove" onClick={() => save({ status: 'dismissed' })} disabled={saving}>
-            {t('Remove')}
-          </button>
-        )}
-        {calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
+      {/* The card's buttons, at its bottom (Bug AB#623), as icons with tooltips (Bug AB#631): a note and
+          the calendar on the left; Mark as done / Reopen / Restore and the ⋯ menu (Open in Moodle,
+          Remove) on the right. Each icon button keeps its name for screen readers as hidden text.
+          A done task gets no "Add a note"; a note that is already there keeps its pencil and trash.
+          Bug AB#597: the sync never changes the status, so a task stays done or removed. */}
+      {onSave && !editing && (
+        <div className="task-footer">
+          <div className="task-footer-start">
+            {!task.notes && !done && !removed && (
+              <button type="button" className="icon-button" title={t('Add a note')} onClick={startEditing}>
+                <Icon name="notePlus" />
+                <span className="visually-hidden">{t('Add a note')}</span>
+              </button>
+            )}
+            {calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
+              <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
+            )}
+          </div>
+          <div className="task-footer-end">
+            {removed && (
+              <button type="button" className="pill-button" onClick={() => save({ status: 'open' })} disabled={saving}>
+                <Icon name="undo" />
+                {t('Restore')}
+              </button>
+            )}
+            {done && (
+              <button type="button" className="icon-button" title={t('Reopen')} onClick={() => save({ status: 'open' })} disabled={saving}>
+                <Icon name="undo" />
+                <span className="visually-hidden">{t('Reopen')}</span>
+              </button>
+            )}
+            {!done && !removed && (
+              <>
+                <button type="button" className="icon-button done-toggle" title={t('Mark as done')} onClick={() => save({ status: 'done' })} disabled={saving}>
+                  <Icon name="checkCircle" />
+                  <span className="visually-hidden">{t('Mark as done')}</span>
+                </button>
+                <MoreMenu
+                  label={t('More actions')}
+                  disabled={saving}
+                  items={[
+                    ...(task.moodle_url ? [{ key: 'moodle', label: t('Open in Moodle'), icon: 'external', href: task.moodle_url }] : []),
+                    { key: 'remove', label: t('Remove'), icon: 'hide', danger: true, onClick: () => save({ status: 'dismissed' }) },
+                  ]}
+                />
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {!onSave && calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
+        <div className="task-footer">
           <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
-        )}
-      </div>
+        </div>
+      )}
     </article>
   )
 }

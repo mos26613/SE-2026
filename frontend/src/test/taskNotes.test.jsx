@@ -211,7 +211,9 @@ describe('Mark as done / Reopen (Bug 597)', () => {
 
     const card = await screen.findByRole('article', { name: 'Homework 3' })
     expect(screen.queryByRole('button', { name: /removed tasks/ })).not.toBeInTheDocument()
-    await userEvent.click(within(card).getByRole('button', { name: 'Remove' }))
+    // Remove is in the card's ⋯ menu (Bug AB#631).
+    await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+    await userEvent.click(within(card).getByRole('menuitem', { name: 'Remove' }))
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'dismissed' }) }))
     await waitFor(() => expect(screen.queryByRole('article', { name: 'Homework 3' })).not.toBeInTheDocument())
     expect(screen.getByRole('article', { name: 'Homework 4' })).toBeInTheDocument()
@@ -220,7 +222,7 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     const removed = screen.getByRole('region', { name: /^Removed/ })
     const removedCard = within(removed).getByRole('article', { name: 'Homework 3' })
     expect(within(removedCard).getByText('Not relevant')).toBeInTheDocument()
-    expect(within(removedCard).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+    expect(within(removedCard).queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
     expect(within(removedCard).queryByRole('button', { name: 'Mark as done' })).not.toBeInTheDocument()
 
     await userEvent.click(within(removedCard).getByRole('button', { name: 'Restore' }))
@@ -233,7 +235,34 @@ describe('Mark as done / Reopen (Bug 597)', () => {
   it('a done task has Reopen and no Remove', () => {
     render(<TaskCard task={{ ...base, status: 'done' }} now={NOW} onSave={vi.fn()} />)
     expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument() // the menu holds Remove
+  })
+
+  // Bug AB#631: the card's actions are icons with tooltips, and Remove is in a ⋯ menu.
+  it('the ⋯ menu opens with Open in Moodle and Remove, and closes with Escape', async () => {
+    const onSave = vi.fn().mockResolvedValue()
+    render(<TaskCard task={{ ...base, moodle_url: 'https://moodle.jct.ac.il/mod/assign/view.php?id=3' }} now={NOW} onSave={onSave} />)
+    const more = screen.getByRole('button', { name: 'More actions' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(more)
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    const items = within(screen.getByRole('menu', { name: 'More actions' })).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual(['Open in Moodle', 'Remove'])
+    expect(items[0]).toHaveAttribute('href', 'https://moodle.jct.ac.il/mod/assign/view.php?id=3')
+    expect(items[0]).toHaveFocus() // the keyboard starts on the first item
+    await userEvent.keyboard('{ArrowDown}')
+    expect(items[1]).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(more).toHaveFocus()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('the icon buttons keep their names, as tooltips too', () => {
+    render(<TaskCard task={base} now={NOW} onSave={vi.fn()} />)
+    for (const name of ['Add a note', 'Mark as done', 'More actions']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('title', name)
+    }
   })
 
   it('a card that cannot save has no Mark as done button', () => {

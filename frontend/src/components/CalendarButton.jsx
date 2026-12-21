@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDeadline } from '../format'
 import { t, useT } from '../i18n'
+import Icon from './Icon'
 
 /**
  * "Add to calendar" on a task card (User Story 4.4.2, AB#449). Adds the deadline to the student's
@@ -35,12 +36,23 @@ export default function CalendarButton({ addedAt, onAdd }) {
   return (
     <div className="calendar-export">
       {addedAt && (
+        // A small green calendar with a tick (Bug AB#631); the words are for screen readers and the tooltip.
         <span className="in-calendar-badge" title={t('Added {date}', { date: formatDeadline(addedAt) })}>
-          <span aria-hidden="true">✓ </span>{t('In calendar')}
+          <Icon name="calendarCheck" />
+          <span className="visually-hidden">{t('In calendar')}</span>
         </span>
       )}
-      <button type="button" className="calendar-add" onClick={add} disabled={busy} aria-busy={busy}>
-        {busy ? t('Adding…') : addedAt ? t('Update in calendar') : t('Add to calendar')}
+      {/* An icon button with a tooltip (Bug AB#631); its name stays the text below. */}
+      <button
+        type="button"
+        className="icon-button calendar-add"
+        title={addedAt ? t('Update in calendar') : t('Add to calendar')}
+        onClick={add}
+        disabled={busy}
+        aria-busy={busy}
+      >
+        <Icon name={addedAt ? 'refresh' : 'calendarPlus'} />
+        <span className="visually-hidden">{busy ? t('Adding…') : addedAt ? t('Update in calendar') : t('Add to calendar')}</span>
       </button>
       {state.status === 'error' && (
         <p className="calendar-export-error" role="alert">
