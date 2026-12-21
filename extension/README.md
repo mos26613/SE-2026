@@ -273,6 +273,16 @@ Scraped tasks are saved in `chrome.storage.local` (`syncQueue`) **before** they 
 - **One student's tasks are never sent with another's login:** signing out empties the queue, and so does a different student signing in after a login that expired (the queue's owner is kept encrypted). A request that is being refreshed while someone else signs in is not sent again.
 - This is why the manifest asks for the `alarms` permission.
 
+## Sync from the dashboard (US 2.2.5, AB#634)
+
+The dashboard has a **Sync from Moodle** button. The dashboard cannot read Moodle itself, so it asks the extension:
+
+- `background.js` runs `messages.js` and `dashboard_bridge.js` on the dashboard's own pages (http://localhost:3000 and http://localhost:5173), the same way it runs `content.js` on Moodle's: when a page loads, and on tabs that are open when the extension is installed or updated. They are not in the manifest's `content_scripts`.
+- The page and the bridge talk with `window.postMessage`, same origin only (`SYNC_NOW` → `SYNC_RESULT`). The bridge sets `data-taskhub-extension="ready"` on `<html>`, so the page knows the extension is there without its id.
+- The bridge sends `DASHBOARD_SYNC` to the background, which accepts it only from those two origins. It reads an open Moodle tab; with none open, it opens Moodle in a background tab, reads it and closes it (30 seconds at most).
+- The answer is `SYNCED` (with the number of tasks), `NOT_SIGNED_IN` (sign in to the extension first), `MOODLE_LOGIN` (log in to Moodle first) or `BUSY` (another sync is running). Like **Sync Now**, it skips the 15-minute wait but never runs next to another sync.
+- This is why the manifest has `http://localhost:3000/*` and `http://localhost:5173/*` in `host_permissions`.
+
 ## Trying it
 
 1. Start the backend (`backend/README.md`).
@@ -282,6 +292,7 @@ Scraped tasks are saved in `chrome.storage.local` (`syncQueue`) **before** they 
 5. To see the connection errors (US 2.4.4): stop the backend and click **Sync Now**. The popup says there is no connection to the Task Hub server.
 6. To see the session alerts (US 2.4.2): log out of Moodle and open any Moodle page, or click **Sync Now**. The icon gets an orange `!`, and the popup says Logged Out or Session Expired, with a link to the login page. At JCT the tab goes to Microsoft's sign-in, and the `!` appears there (AB#595). Log in again: the warning goes away.
 7. To see the offline queue (US 2.2.4): stop the backend and click **Sync Now**, then start the backend again and wait a minute or two. The badge turns to a green `✓` by itself.
+8. To sync from the dashboard (US 2.2.5): after reloading the extension, refresh the dashboard tab and click **Sync from Moodle** next to "Last update from Moodle". With no Moodle tab open, a Moodle tab opens in the background for a moment and closes again.
 
 After changing a file, click the reload arrow on the extension in `chrome://extensions` and refresh the Moodle tab.
 

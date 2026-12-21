@@ -39,6 +39,13 @@ const injectContentScripts = Sites.createInjector({
   log: (error) => Log.info("[TaskHub] Could not run on this Moodle page:", error),
 });
 const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThis.TaskHubMessages;
+// The dashboard's own pages (US 2.2.5, AB#634): `docker compose up` serves it on 3000, `npm run dev` on
+// 5173 (same hosts as host_permissions). Only these pages get dashboard_bridge.js and may ask for a sync.
+const DASHBOARD_ORIGINS = ["http://localhost:3000", "http://localhost:5173"];
+const DASHBOARD_PORTS = DASHBOARD_ORIGINS.map((origin) => Number(new URL(origin).port));
+const DASHBOARD_SCRIPTS = ["messages.js", "dashboard_bridge.js"];
+// How long a Moodle tab the extension opened for the dashboard may take to load.
+const MOODLE_TAB_TIMEOUT_MS = 30 * 1000;
 const LAST_FETCH_KEY = globalThis.TaskHubScheduler.KEYS.LAST_FETCH;
 const LOCK_KEY = globalThis.TaskHubScheduler.KEYS.LOCK;
 
@@ -146,8 +153,29 @@ async function injectOpenTabs() {
   try {
     const tabs = await chrome.tabs.query({ url: Sites.MATCH_PATTERNS });
     await Promise.all(tabs.filter((tab) => !tab.discarded).map((tab) => injectContentScripts({ tabId: tab.id, url: tab.url })));
+    // The dashboard too, so "Sync from Moodle" works there without a refresh (US 2.2.5).
+    const dashboards = await chrome.tabs.query({ url: DASHBOARD_ORIGINS.map((origin) => `${origin}/*`) });
+    await Promise.all(dashboards.filter((tab) => !tab.discarded).map((tab) => injectDashboardBridge(tab.id)));
   } catch (error) {
     Log.error("[TaskHub] Could not list the open Moodle tabs:", error);
+  }
+}
+
+// The dashboard's own page, by its origin: http://localhost:3000 or :5173 (US 2.2.5).
+function isDashboardUrl(url) {
+  try {
+    return DASHBOARD_ORIGINS.includes(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
+
+// Runs dashboard_bridge.js on a dashboard page (US 2.2.5). It starts once per page. Never throws.
+async function injectDashboardBridge(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: DASHBOARD_SCRIPTS });
+  } catch (error) {
+    Log.info("[TaskHub] Could not run on the dashboard page:", error && error.message);
   }
 }
 
@@ -212,10 +240,14 @@ chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE
 chrome.webNavigation.onCompleted.addListener(
   (details) => {
     if (details.frameId !== 0) return;
+    if (isDashboardUrl(details.url)) {
+      injectDashboardBridge(details.tabId); // "Sync from Moodle" on the dashboard (US 2.2.5)
+      return;
+    }
     refreshSessionState(hostOf(details.url) === SSO_HOST ? "sso" : "page");
     injectContentScripts(details); // does nothing on Microsoft's page
   },
-  { url: [{ hostEquals: MOODLE_HOST }, { hostEquals: SSO_HOST }] }
+  { url: [{ hostEquals: MOODLE_HOST }, { hostEquals: SSO_HOST }, { hostEquals: "localhost", ports: DASHBOARD_PORTS }] }
 );
 
 // Last line of defence: a promise that nobody awaited is logged instead of failing silently.
@@ -266,6 +298,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       ? AssignmentChecks.recentIds().then((ids) => ({ ids }))
       : AssignmentChecks.record(message.ids).then(() => ({}));
     work
+      .then((data) => sendResponse({ success: true, data }))
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  // "Sync from Moodle" on the dashboard (US 2.2.5), through dashboard_bridge.js. Only from the
+  // dashboard's own pages: no other site may start syncs.
+  if (message.type === MSG.DASHBOARD_SYNC) {
+    if (!sender.tab || !isDashboardUrl(sender.url || sender.tab.url)) {
+      sendResponse({ success: false, error: "Not allowed" });
+      return false;
+    }
+    syncFromDashboard()
       .then((data) => sendResponse({ success: true, data }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
@@ -755,11 +800,17 @@ async function triggerManualSync() {
     throw new Error("Please navigate to a Moodle page first.");
   }
 
+  return syncTab(activeTab);
+}
+
+// Reads the tasks on a Moodle tab and sends them (Sync Now in the popup, and the dashboard's
+// "Sync from Moodle", US 2.2.5). A sync that is already running is an error with code "BUSY".
+async function syncTab(activeTab) {
   // Sync Now skips the 15-minute wait, but never runs next to another sync (US 2.2.3).
   await recoverStaleSyncing();
   const slot = await Scheduler.requestSlot({ manual: true });
   if (!slot.granted) {
-    throw new Error("A sync is already running. Try again in a moment.");
+    throw Object.assign(new Error("A sync is already running. Try again in a moment."), { code: "BUSY" });
   }
 
   return new Promise((resolve, reject) => {
@@ -802,6 +853,80 @@ async function triggerManualSync() {
       }
     );
     askPage(true);
+  });
+}
+
+// "Sync from Moodle" on the dashboard (User Story 2.2.5, AB#634). The dashboard is not a Moodle
+// page, so the tasks are read from an open Moodle tab; with none open, Moodle is opened in a tab in
+// the background, read and closed again. Answers one of (messages.js, DashboardSyncResult):
+//   SYNCED         with syncedCount
+//   NOT_SIGNED_IN  the extension is not signed in to Task Hub (US 2.4.5): nothing is read
+//   MOODLE_LOGIN   the student is not logged in to Moodle (US 2.4.2)
+//   BUSY           another sync is running (US 2.2.3)
+// Other problems are thrown, with the same messages as Sync Now.
+async function syncFromDashboard() {
+  // Checked first, so Moodle is not opened for nothing. A token pasted before US 2.4.5 still counts.
+  const { signedIn } = await Auth.state();
+  if (!signedIn && (await Secrets.getSecret(TOKEN)) === null) return { status: "NOT_SIGNED_IN" };
+
+  const open = await chrome.tabs.query({ url: Sites.MATCH_PATTERNS });
+  let tab = open.find((t) => !t.discarded && Sites.isMoodleUrl(t.url));
+  let opened = null;
+  if (!tab) {
+    opened = await openMoodleInBackground();
+    tab = opened;
+  }
+  try {
+    // Moodle sent the new tab to sign in (Microsoft's page, AB#595): not logged in.
+    if (!Sites.isMoodleUrl(tab.url)) {
+      await refreshSessionState("sso");
+      return { status: "MOODLE_LOGIN" };
+    }
+    const result = await syncTab(tab);
+    if (result && result.sessionProblem) return { status: "MOODLE_LOGIN" };
+    if (result && result.skipped) return { status: "BUSY" };
+    return { status: "SYNCED", syncedCount: Number(result && (result.syncedCount ?? result.synced)) || 0 };
+  } catch (error) {
+    if (error && error.code === "BUSY") return { status: "BUSY" };
+    const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
+    if (SESSION_STATUSES.has(syncStatus)) return { status: "MOODLE_LOGIN" };
+    throw error;
+  } finally {
+    if (opened) chrome.tabs.remove(opened.id).catch(() => {});
+  }
+}
+
+// Opens Moodle's dashboard in a tab in the background (not the active one) and waits until it has
+// loaded. Returns the tab, with the address it ended at (perhaps Microsoft's sign-in page).
+async function openMoodleInBackground() {
+  const created = await chrome.tabs.create({ url: `${MOODLE_URL}my/`, active: false });
+  try {
+    return await waitForTabLoad(created.id, MOODLE_TAB_TIMEOUT_MS);
+  } catch (error) {
+    chrome.tabs.remove(created.id).catch(() => {});
+    throw error;
+  }
+}
+
+function waitForTabLoad(tabId, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      fn(value);
+    };
+    const onUpdated = (id, info, tab) => {
+      if (id === tabId && info.status === "complete") done(resolve, tab);
+    };
+    const timer = setTimeout(() => done(reject, new Error("Moodle took too long to open. Try again in a moment.")), timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    // It may have finished loading before the listener was added.
+    chrome.tabs.get(tabId).then((tab) => {
+      if (tab && tab.status === "complete") done(resolve, tab);
+    }, () => {});
   });
 }
 
