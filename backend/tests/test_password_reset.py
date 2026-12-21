@@ -315,4 +315,3 @@ def test_a_missing_frontend_url_is_warned_about_on_startup(caplog):
     assert "FRONTEND_URL is not set" in caplog.text
     assert auth_module.warn_if_no_frontend_url(supabase_settings(frontend_url="http://localhost:3000")) is False
     assert auth_module.warn_if_no_frontend_url(Settings(_env_file=None, supabase_url="")) is False  # dev mode
-
