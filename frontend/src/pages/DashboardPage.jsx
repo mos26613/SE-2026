@@ -5,7 +5,7 @@ import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import CourseFilter from '../components/CourseFilter'
 import DeadlineFilter from '../components/DeadlineFilter'
-import ExportMenu from '../components/ExportMenu'
+import Icon from '../components/Icon'
 import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
 import TaskCard from '../components/TaskCard'
@@ -17,18 +17,25 @@ import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeF
 import { groupIntoSections } from '../tasks/sections'
 import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
+import { displayCourseName } from '../tasks/courseName'
+import LanguageToggle from '../components/LanguageToggle'
+import ThemeSwitch from '../components/ThemeSwitch'
+import { dateFormatter, plural, t, useT } from '../i18n'
 
-const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' })
+const TIME = { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }
 
 function formatSavedAt(savedAt) {
-  return TIME.format(new Date(savedAt))
+  return dateFormatter(TIME).format(new Date(savedAt))
 }
+
+const coursesText = (n) => plural(n, '1 course', '{n} courses')
 
 /**
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, links incl. Google Calendar (US 4.4.1, AB#31), export upcoming deadlines (US 3.4.2, AB#434), sign out)
+ *   header (title, the sync badge and Sign out in the corner, then Calendar and Appeal a grade as
+ *     two buttons with icons (Bugs AB#617, AB#621); Google Calendar and the export are tabs of the Calendar page (US 4.3.5, AB#607))
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
@@ -56,9 +63,11 @@ function initialState(token) {
 }
 
 export default function DashboardPage({ token }) {
+  useT()
   const navigate = useNavigate()
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
+  const [showRemoved, setShowRemoved] = useState(false) // Bug AB#597
   // The deadline filter is the URL's (US 4.2.2): a reload or a shared link shows the same view.
   // replace: changing the filter doesn't fill the browser history with one entry per click.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -112,14 +121,15 @@ export default function DashboardPage({ token }) {
   const searching = query.trim() !== ''
   const { replaceTask } = search
 
-  // Notes and "Got it" on the deadline notice (US 3.3.3). The saved task replaces the old one in
-  // the list. An expired session signs out like everywhere else; any other error goes back to the
+  // Notes, "Got it" on the deadline notice (US 3.3.3) and Mark as done / Reopen (Bug AB#597). The saved
+  // task replaces the old one in the list; after a status change the widget counts are read again. An expired session signs out like everywhere else; any other error goes back to the
   // card, which shows it.
   const saveTask = useCallback(async (moodleId, changes) => {
     try {
       const updated = await updateTask(token, moodleId, changes)
       setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? updated : t)) }))
       replaceTask(updated) // the same task in the search results, if it is there
+      if ('status' in changes) load() // the widgets count open tasks only (summary.py)
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -127,7 +137,7 @@ export default function DashboardPage({ token }) {
       }
       throw err
     }
-  }, [token, signOut, replaceTask])
+  }, [token, signOut, replaceTask, load])
 
   // Whatever is on screen is saved for the next visit, with the time it came from the server
   // (a saved note included).
@@ -169,14 +179,17 @@ export default function DashboardPage({ token }) {
   // task that passes its deadline while the page is open moves to Overdue without a reload.
   // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
   const now = new Date(useNow())
-  const courses = coursesFromTasks(state.tasks)
+  // Tasks the student removed (Bug AB#597) are hidden unless "Show removed" is on.
+  const removedCount = state.tasks.filter((t) => t.status === 'dismissed').length
+  const listed = showRemoved ? state.tasks : state.tasks.filter((t) => t.status !== 'dismissed')
+  const courses = coursesFromTasks(listed)
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
-  const courseName = courses.find((c) => c.key === activeCourse)?.name ?? ''
+  const courseName = displayCourseName(courses.find((c) => c.key === activeCourse)?.name ?? '')
   const filtering = isFiltering(filter, now) || activeCourse !== ALL_COURSES
-  const shown = filterByCourse(filterTasks(state.tasks, filter, now), activeCourse)
+  const shown = filterByCourse(filterTasks(listed, filter, now), activeCourse)
   const courseCount = new Set(shown.map((t) => t.course_name ?? '')).size
-  const filterText = [isFiltering(filter, now) ? describeFilter(filter, now) : '', courseName ? `in ${courseName}` : '']
+  const filterText = [isFiltering(filter, now) ? describeFilter(filter, now) : '', courseName ? t('in {course}', { course: courseName }) : '']
     .filter(Boolean)
     .join(' ')
   const clearFilters = () => {
@@ -189,64 +202,88 @@ export default function DashboardPage({ token }) {
   return (
     <div className="dashboard">
       {/* US 4.1.4: keyboard users can jump past the header links straight to the tasks. */}
-      <a className="skip-link" href="#main-content">Skip to tasks</a>
-      <header className="dashboard-header">
-        <h1>My tasks</h1>
-        <nav className="header-links" aria-label="Dashboard">
-          <Link to="/calendar">Calendar</Link>
-          <Link to="/google">Google Calendar</Link>
-          <Link to="/appeal">Appeal a grade</Link>
-          <Link to="/redact">Hide personal information</Link>
-          <ExportMenu token={token} onUnauthorized={signOut} />
-          <button type="button" className="link-button" onClick={signOut}>Sign out</button>
-        </nav>
+      <a className="skip-link" href="#main-content">{t('Skip to tasks')}</a>
+      {/* Bug AB#617: the app's name on top, with a logo mark. US 4.3.5 (AB#607): one Calendar link; Google Calendar and the .ics/.csv export are its
+          tabs. "Hide personal information" (/redact) is part of "Appeal a grade"; its page stays at /redact. */}
+      <header className="dashboard-header app-header">
+        <div className="app-title">
+          <span className="brand-mark"><Icon name="check" /></span>
+          <div>
+            <p className="app-name">{t('Smart Student Task Hub')}</p>
+            <h1>{t('My tasks')}</h1>
+          </div>
+        </div>
+        {/* Bug AB#621: the sync badge and Sign out in the top corner; the two pages as two buttons
+            of their own under the title. Bug AB#626: the language button next to Sign out. */}
+        <div className="header-corner">
+          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
+          {state.status === 'ready' && syncedAt && (
+            <p className="last-synced" title={t('The newest change the sync brought from Moodle')}>
+              <span className="sync-dot" aria-hidden="true" />
+              {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+            </p>
+          )}
+          <LanguageToggle />
+          <div className="corner-buttons">
+            <ThemeSwitch />
+            <button type="button" className="sign-out" onClick={signOut}>
+              <Icon name="logout" />
+              <span className="sign-out-text">{t('Sign out')}</span>
+            </button>
+          </div>
+        </div>
+        {/* The two pages and the search magnifier on one row (Bug AB#622): the search opens in place. */}
+        <div className="header-row">
+          <nav className="header-links page-buttons" aria-label={t('Dashboard')}>
+            <Link className="page-button" to="/calendar"><span className="page-button-icon"><Icon name="calendar" /></span>{t('Calendar')}</Link>
+            <Link className="page-button" to="/appeal"><span className="page-button-icon"><Icon name="scale" /></span>{t('Appeal a grade')}</Link>
+          </nav>
+          {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
+        </div>
       </header>
 
       {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}
 
-      {state.status === 'ready' && syncedAt && (
-        <p className="hint last-synced">
-          Last update from Moodle: <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
-        </p>
-      )}
 
       <main id="main-content" tabIndex={-1}>
         {state.status === 'loading' && (
-          <p className="status" role="status" aria-live="polite">Loading your tasks…</p>
+          <p className="status" role="status" aria-live="polite">{t('Loading your tasks…')}</p>
         )}
 
         {state.status === 'error' && (
           <div className="status error" role="alert">
             <p>{state.error}</p>
-            <button type="button" onClick={load}>Retry</button>
+            <button type="button" onClick={load}>{t('Retry')}</button>
           </div>
         )}
 
         {state.status === 'ready' && state.refreshing && (
-          <p className="status refreshing" role="status" aria-live="polite">Updating your tasks…</p>
+          <p className="status refreshing" role="status" aria-live="polite">{t('Updating your tasks…')}</p>
         )}
 
         {state.status === 'ready' && state.error && (
           <div className="status error" role="alert">
             <p>
-              {state.error} Showing your tasks from {formatSavedAt(state.savedAt)}.
+              {state.error} {t('Showing your tasks from {time}.', { time: formatSavedAt(state.savedAt) })}
             </p>
-            <button type="button" onClick={load}>Retry</button>
+            <button type="button" onClick={load}>{t('Retry')}</button>
           </div>
         )}
 
         {state.status === 'ready' && state.tasks.length === 0 && (
           <div className="status empty">
-            <h2>No tasks yet</h2>
-            <p>Open Moodle in Chrome with the extension installed, and your assignments will appear here after the next sync.</p>
+            <h2>{t('No tasks yet')}</h2>
+            <p>{t('Open Moodle in Chrome with the extension installed, and your assignments will appear here after the next sync.')}</p>
           </div>
         )}
 
         {state.status === 'ready' && state.tasks.length > 0 && (
           <>
-            <SearchBar onSearch={setQuery} />
-            <DeadlineFilter filter={filter} onChange={setFilter} />
-            <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
+            {/* One toolbar row: the range and the course (Bug AB#621). The search is in the header. */}
+            <div className="task-toolbar">
+              <DeadlineFilter filter={filter} onChange={setFilter} />
+              <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
+            </div>
           </>
         )}
 
@@ -255,6 +292,7 @@ export default function DashboardPage({ token }) {
             search={search}
             filter={filter}
             course={activeCourse}
+            showRemoved={showRemoved}
             filterText={filterText}
             now={now}
             saveTask={saveTask}
@@ -265,26 +303,34 @@ export default function DashboardPage({ token }) {
 
         {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && shown.length === 0 && (
           <div className="status empty" role="status" aria-live="polite">
-            <h2>No tasks {filterText}</h2>
-            <p>None of your {state.tasks.length} tasks matches the filters.</p>
-            <button type="button" onClick={clearFilters}>Show all tasks</button>
+            <h2>{t('No tasks {filter}', { filter: filterText })}</h2>
+            <p>{t('None of your {n} tasks matches the filters.', { n: listed.length })}</p>
+            <button type="button" onClick={clearFilters}>{t('Show all tasks')}</button>
           </div>
+        )}
+
+        {state.status === 'ready' && removedCount > 0 && !searching && (
+          <p className="removed-toggle">
+            <button type="button" className="link-button" aria-pressed={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
+              {showRemoved ? t('Hide removed tasks') : t('Show removed tasks ({n})', { n: removedCount })}
+            </button>
+          </p>
         )}
 
         {state.status === 'ready' && shown.length > 0 && !searching && (
           <>
             <p className="summary">
               {filtering
-                ? `${shown.length} of ${state.tasks.length} tasks ${filterText}, from ${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`
-                : `${shown.length} ${shown.length === 1 ? 'task' : 'tasks'} from ${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`}
+                ? t('{shown} of {total} tasks {filter}, from {courses}', { shown: shown.length, total: listed.length, filter: filterText, courses: coursesText(courseCount) })
+                : plural(shown.length, '1 task from {courses}', '{n} tasks from {courses}', { courses: coursesText(courseCount) })}
             </p>
-            <section className="task-sections" aria-label="Tasks">
+            <section className="task-sections" aria-label={t('Tasks')}>
               {groupIntoSections(shown, now).map((section) => (
                 <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
                   <h2 id={`section-${section.key}`} className="section-title">
-                    {section.label} <span className="section-count">({section.tasks.length})</span>
+                    {t(section.label)} <span className="section-count">({section.tasks.length})</span>
                   </h2>
-                  <ul className="task-list" aria-label={section.label}>
+                  <ul className="task-list" aria-label={t(section.label)}>
                     {section.tasks.map((task) => (
                       <li key={task.moodle_id}>
                         <TaskCard
@@ -312,17 +358,18 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, onClearFilter }) {
+function SearchResults({ search, filter, course, showRemoved, filterText, now, saveTask, calendarFor, onClearFilter }) {
   const { status, query, error } = search
   // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
   const filtering = isFiltering(filter, now) || course !== ALL_COURSES
-  const tasks = filterByCourse(filterTasks(search.tasks, filter, now), course)
-  const hiddenByFilter = search.tasks.length - tasks.length
+  const found = showRemoved ? search.tasks : search.tasks.filter((t) => t.status !== 'dismissed') // Bug AB#597
+  const tasks = filterByCourse(filterTasks(found, filter, now), course)
+  const hiddenByFilter = found.length - tasks.length
   const firstSearch = status === 'searching' && search.tasks.length === 0
   return (
-    <section className="search-results" aria-label="Search results">
+    <section className="search-results" aria-label={t('Search results')}>
       {status === 'searching' && (
-        <p className="status refreshing" role="status" aria-live="polite">Searching…</p>
+        <p className="status refreshing" role="status" aria-live="polite">{t('Searching…')}</p>
       )}
       {status === 'error' && (
         <div className="status error" role="alert">
@@ -331,29 +378,30 @@ function SearchResults({ search, filter, course, filterText, now, saveTask, cale
       )}
       {status === 'done' && tasks.length === 0 && hiddenByFilter === 0 && (
         <div className="status empty" role="status" aria-live="polite">
-          <h2>No tasks found</h2>
+          <h2>{t('No tasks found')}</h2>
           <p dir="auto">
-            Nothing matches “{query}”. Try fewer words, or part of a word.
+            {t('Nothing matches “{query}”. Try fewer words, or part of a word.', { query })}
           </p>
         </div>
       )}
       {status === 'done' && tasks.length === 0 && hiddenByFilter > 0 && (
         <div className="status empty" role="status" aria-live="polite">
-          <h2>No matching tasks {filterText}</h2>
+          <h2>{t('No matching tasks {filter}', { filter: filterText })}</h2>
           <p dir="auto">
-            {hiddenByFilter} {hiddenByFilter === 1 ? 'task matches' : 'tasks match'} “{query}”{' '}
-            {course === ALL_COURSES ? 'outside this range.' : 'outside these filters.'}
+            {course === ALL_COURSES
+              ? plural(hiddenByFilter, '1 task matches “{query}” outside this range.', '{n} tasks match “{query}” outside this range.', { query })
+              : plural(hiddenByFilter, '1 task matches “{query}” outside these filters.', '{n} tasks match “{query}” outside these filters.', { query })}
           </p>
-          <button type="button" onClick={onClearFilter}>Show all tasks</button>
+          <button type="button" onClick={onClearFilter}>{t('Show all tasks')}</button>
         </div>
       )}
       {!firstSearch && tasks.length > 0 && (
         <>
           <p className="summary" role="status" aria-live="polite">
-            {tasks.length} {tasks.length === 1 ? 'task matches' : 'tasks match'} “<span dir="auto">{query}</span>”
+            {plural(tasks.length, '1 task matches', '{n} tasks match')} “<span dir="auto">{query}</span>”
             {filtering && ` ${filterText}`}
           </p>
-          <ul className="task-list" aria-label="Matching tasks">
+          <ul className="task-list" aria-label={t('Matching tasks')}>
             {tasks.map((task) => (
               <li key={task.moodle_id}>
                 <TaskCard

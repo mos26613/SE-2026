@@ -3,11 +3,16 @@ import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
 import CalendarButton from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
+import Icon from './Icon'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
+import { deadlineOf } from '../tasks/sections'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
+import { displayCourseName } from '../tasks/courseName'
+import { useT } from '../i18n'
 
 /**
- * One task: title, course, deadline and status (task AB#109).
+ * One task: title, course, deadline and status (task AB#109). The title opens the task on Moodle,
+ * in a new tab, with a small arrow icon that says so (Bug AB#618).
  * A live countdown shows the time left (US 4.2.3, AB#25).
  * Urgent and overdue tasks get a coloured badge and border (US 4.2.4, AB#26, see tasks/urgency.js).
  *
@@ -26,11 +31,16 @@ import { containsMatch, highlight, snippet } from '../tasks/highlight'
  *
  * `calendar` (optional, US 4.4.2, AB#449): { connected, addedAt, onAdd }. When Google is connected and
  * the task has a deadline, the card has an "Add to calendar" button (components/CalendarButton.jsx),
- * and an "In calendar" badge once `addedAt` is set.
+ * and an "In calendar" badge once `addedAt` is set. A deadline that has passed is not offered for adding,
+ * as on the bulk export screen (Bug 604); a task already in the calendar keeps its badge and "Update".
  */
 export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
+  const t = useT()
   const done = task.status === 'done'
+  const removed = task.status === 'dismissed'
   const urgency = urgencyOf(task, now)
+  const deadline = deadlineOf(task)
+  const deadlinePassed = Boolean(deadline) && deadline < (now ?? new Date())
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
@@ -38,7 +48,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
   const titleText = highlight(task.title, query)
   const title = task.moodle_url ? (
-    <a href={task.moodle_url} target="_blank" rel="noreferrer">{titleText}</a>
+    <a href={task.moodle_url} target="_blank" rel="noreferrer">
+      {titleText}
+      <Icon name="external" className="title-external" />
+    </a>
   ) : (
     titleText
   )
@@ -56,7 +69,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       await onSave(changes)
       return true
     } catch (err) {
-      setError(err?.message || 'Could not save. Please try again.')
+      setError(err?.message || t('Could not save. Please try again.'))
       return false
     } finally {
       setSaving(false)
@@ -75,36 +88,42 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   }
 
   return (
-    <article className={`task-card urgency-${urgency}${done ? ' done' : ''}`} aria-label={task.title}>
+    <article className={`task-card urgency-${urgency}${done ? ' done' : ''}${removed ? ' removed' : ''}`} aria-label={task.title}>
+      {/* Bug AB#623: title, course, deadline, status and badge on top; the buttons in a footer at the
+          bottom of the card, so cards side by side end the same way. */}
+      <div className="task-main">
       <h3 className="task-title" dir="auto">{title}</h3>
-      <p className="task-course" dir="auto">{task.course_name ? highlight(task.course_name, query) : 'No course'}</p>
+      <p className="task-course" dir="auto">{task.course_name ? highlight(displayCourseName(task.course_name), query) : t('No course')}</p>
       <p className="task-deadline">
-        <span className="visually-hidden">Deadline: </span>
+        <span className="visually-hidden">{t('Deadline:')} </span>
         <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>
-        {!done && task.due_date && (
+        {!done && !removed && task.due_date && (
           <>
             {' · '}
             <CountdownTimer dueDate={task.due_date} />
           </>
         )}
       </p>
-      <span className={`task-status ${done ? 'status-done' : 'status-open'}`}>{done ? 'Done' : 'Open'}</span>
+      <span className={`task-status ${done ? 'status-done' : removed ? 'status-removed' : 'status-open'}`}>
+        {done ? t('Done') : removed ? t('Not relevant') : t('Open')}
+      </span>
       {urgency !== 'normal' && (
         <span className={`urgency-badge badge-${urgency}`}>
-          {URGENCY[urgency].label}
+          {t(URGENCY[urgency].label)}
         </span>
       )}
+      </div>
 
       {task.deadline_change_pending && (
-        <div className="deadline-notice" aria-label="Deadline changed">
+        <div className="deadline-notice" aria-label={t('Deadline changed')}>
           <p>
-            <strong>The deadline changed on Moodle:</strong> from{' '}
-            <time dateTime={task.previous_due_date ?? undefined}>{formatDeadline(task.previous_due_date)}</time> to{' '}
-            <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>. Check your notes.
+            <strong>{t('The deadline changed on Moodle:')}</strong> {t('from')}{' '}
+            <time dateTime={task.previous_due_date ?? undefined}>{formatDeadline(task.previous_due_date)}</time> {t('to')}{' '}
+            <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>. {t('Check your notes.')}
           </p>
           {onSave && (
             <button type="button" onClick={() => save({ acknowledge_deadline_change: true })} disabled={saving}>
-              Got it
+              {t('Got it')}
             </button>
           )}
         </div>
@@ -112,7 +131,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {task.is_modified && task.synced_at && (
         <p className="task-updated">
-          Updated on Moodle <time dateTime={task.synced_at}>{formatDeadline(task.synced_at)}</time>
+          {t('Updated on Moodle')} <time dateTime={task.synced_at}>{formatDeadline(task.synced_at)}</time>
         </p>
       )}
 
@@ -120,50 +139,81 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {descriptionMatch && (
         <p className="task-match" dir="auto">
-          <span className="visually-hidden">Found in the description: </span>
+          <span className="visually-hidden">{t('Found in the description:')} </span>
           {highlight(descriptionMatch, query)}
         </p>
       )}
 
       {editing ? (
         <form className="task-notes-form" onSubmit={saveNotes}>
-          <label htmlFor={`notes-${task.moodle_id}`}>My notes</label>
+          <label htmlFor={`notes-${task.moodle_id}`}>{t('My notes')}</label>
           <textarea
             id={`notes-${task.moodle_id}`}
-            dir="auto"
+            dir={draft ? 'auto' : undefined} // empty: the cursor starts on the page's side, right in Hebrew (Bug AB#626)
             rows={3}
             maxLength={MAX_NOTES_CHARS}
+            // The student pressed "Add a note" or "Edit notes" to type: put the cursor in the box,
+            // after the saved text (Bug 606).
+            autoFocus
+            onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             disabled={saving}
           />
           <span className="notes-count">{draft.length}/{MAX_NOTES_CHARS}</span>
-          <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+          <button type="submit" disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
           <button type="button" className="link-button" onClick={() => { setEditing(false); setError('') }} disabled={saving}>
-            Cancel
+            {t('Cancel')}
           </button>
         </form>
       ) : (
         <>
           {task.notes && (
             <div className="task-notes">
-              <h4>My notes</h4>
+              <h4>{t('My notes')}</h4>
               <p dir="auto">{task.notes}</p>
             </div>
-          )}
-          {onSave && (
-            <button type="button" className="link-button" onClick={startEditing}>
-              {task.notes ? 'Edit notes' : 'Add a note'}
-            </button>
           )}
         </>
       )}
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
-      {calendar?.connected && task.due_date && (
-        <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
-      )}
+      {/* The card's buttons, at its bottom (Bug AB#623). A done task gets no "Add a note": a note
+          that is already there can still be edited or deleted. */}
+      <div className="task-footer">
+        {onSave && !editing && task.notes && (
+          <>
+            <button type="button" className="link-button" onClick={startEditing}>{t('Edit notes')}</button>
+            <button type="button" className="link-button note-delete" onClick={() => save({ notes: '' })} disabled={saving}>
+              {t('Delete note')}
+            </button>
+          </>
+        )}
+        {onSave && !editing && !task.notes && !done && (
+          <button type="button" className="link-button" onClick={startEditing}>{t('Add a note')}</button>
+        )}
+        {/* Bug AB#597: Mark as done / Reopen, and Remove (not relevant to me) / Restore. The sync never
+            changes the status, so a task stays done or removed when Moodle changes it. */}
+        {onSave && !editing && removed && (
+          <button type="button" className="link-button done-toggle" onClick={() => save({ status: 'open' })} disabled={saving}>
+            {t('Restore')}
+          </button>
+        )}
+        {onSave && !editing && !removed && (
+          <button type="button" className="link-button done-toggle" onClick={() => save({ status: done ? 'open' : 'done' })} disabled={saving}>
+            {done ? t('Reopen') : t('Mark as done')}
+          </button>
+        )}
+        {onSave && !editing && !done && !removed && (
+          <button type="button" className="link-button task-remove" onClick={() => save({ status: 'dismissed' })} disabled={saving}>
+            {t('Remove')}
+          </button>
+        )}
+        {calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
+          <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
+        )}
+      </div>
     </article>
   )
 }

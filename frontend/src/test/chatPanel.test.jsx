@@ -189,8 +189,11 @@ describe('ChatPanel', () => {
 
   it('shows Hebrew in the right direction', async () => {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify([{ role: 'user', content: 'מה להגיש השבוע?' }]))
-    await openChat()
+    const user = await openChat()
     expect(within(conversation()).getByText('מה להגיש השבוע?').closest('li')).toHaveAttribute('dir', 'auto')
+    // Empty, the box (and its placeholder) follows the page's direction (Bug AB#626); typed text takes its own.
+    expect(screen.getByLabelText('Your question')).not.toHaveAttribute('dir')
+    await user.type(screen.getByLabelText('Your question'), 'שלום')
     expect(screen.getByLabelText('Your question')).toHaveAttribute('dir', 'auto')
   })
 })

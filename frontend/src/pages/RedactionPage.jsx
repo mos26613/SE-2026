@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import ConfirmSend from '../components/ConfirmSend'
 import PageMarker from '../components/PageMarker'
 import TextMarker from '../components/TextMarker'
 import { ACCEPTED_TYPES, FileNotSupportedError, loadPages, releasePages } from '../redaction/loadPages'
 import { redactText } from '../redaction/marks'
 import { FlattenError, flattenPages, releaseFlattened } from '../redaction/flatten'
+import BackLink from '../components/BackLink'
+import Icon from '../components/Icon'
+import PageTitle from '../components/PageTitle'
+import { plural, t, useT } from '../i18n'
 
 /**
  * User Story 5.2.1 (AB#552): the student marks what must not be sent to the AI.
@@ -26,6 +29,7 @@ import { FlattenError, flattenPages, releaseFlattened } from '../redaction/flatt
  * the page header; `onCancel` adds a Cancel button that goes back without handing anything on.
  */
 export default function RedactionPage({ onSend, embedded = false, onCancel }) {
+  useT()
   const [mode, setMode] = useState('file')
   const [pages, setPages] = useState([])
   const [marks, setMarks] = useState({}) // page index -> [{ id, x, y, w, h }]
@@ -78,7 +82,7 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
       setPages(loaded)
       setFileState({ status: 'ready', error: '' })
     } catch (err) {
-      const message = err instanceof FileNotSupportedError ? err.message : 'This file could not be opened.'
+      const message = err instanceof FileNotSupportedError ? err.message : t('This file could not be opened.')
       setFileState({ status: 'error', error: message })
     }
   }
@@ -141,7 +145,7 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
       setFlattenState({ status: 'idle', error: '' })
       showReview({ kind: 'file', pages: flattened })
     } catch (err) {
-      const message = err instanceof FlattenError ? err.message : 'The pages could not be prepared. Try again.'
+      const message = err instanceof FlattenError ? err.message : t('The pages could not be prepared. Try again.')
       setFlattenState({ status: 'error', error: message })
     }
   }
@@ -149,26 +153,24 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
   return (
     <div className={embedded ? 'redaction embedded' : 'dashboard redaction'}>
       {embedded ? (
-        <h2>Attach exam pages</h2>
+        <h2>{t('Attach exam pages')}</h2>
       ) : (
         <header className="dashboard-header">
-          <h1>Hide personal information</h1>
-          <Link to="/">Back to my tasks</Link>
+          <BackLink to="/">Back to my tasks</BackLink>
+          <PageTitle icon="shield">Hide personal information</PageTitle>
         </header>
       )}
 
       <p className="summary">
-        Mark everything that must not be sent to the AI: your name, ID number and email, and those of
-        your team members and lecturers. Only what you mark is hidden, and nothing is sent until you
-        confirm.
+        {t('Mark everything that must not be sent to the AI: your name, ID number and email, and those of your team members and lecturers. Only what you mark is hidden, and nothing is sent until you confirm.')}
       </p>
 
       {!embedded && <div role="tablist" className="tabs">
         <button type="button" role="tab" aria-selected={mode === 'file'} disabled={preparing || Boolean(review)} onClick={() => { setMode('file'); setConfirmedResult(null) }}>
-          File
+          {t('File')}
         </button>
         <button type="button" role="tab" aria-selected={mode === 'text'} disabled={preparing || Boolean(review)} onClick={() => { setMode('text'); setConfirmedResult(null) }}>
-          Paste text
+          {t('Paste text')}
         </button>
       </div>}
 
@@ -185,21 +187,22 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
       {!review && mode === 'file' && (
         <section className="file-marker">
           <label className="file-pick">
-            Choose a PDF, scan or image
+            <Icon name="upload" className="file-pick-icon" />
+            {t('Choose a PDF, scan or image')}
             <input type="file" accept={ACCEPTED_TYPES.join(',')} onChange={pickFile} disabled={preparing} />
           </label>
 
-          {fileState.status === 'loading' && <p className="status" role="status">Opening the file…</p>}
+          {fileState.status === 'loading' && <p className="status" role="status">{t('Opening the file…')}</p>}
           {fileState.status === 'error' && <p className="status error" role="alert">{fileState.error}</p>}
 
           {pages.length > 0 && (
             <>
               <div className="page-nav">
-                <button type="button" onClick={() => setCurrent((n) => n - 1)} disabled={current === 0}>Previous page</button>
-                <span aria-live="polite">Page {current + 1} of {pages.length}</span>
-                <button type="button" onClick={() => setCurrent((n) => n + 1)} disabled={current === pages.length - 1}>Next page</button>
+                <button type="button" onClick={() => setCurrent((n) => n - 1)} disabled={current === 0}>{t('Previous page')}</button>
+                <span aria-live="polite">{t('Page {n} of {total}', { n: current + 1, total: pages.length })}</span>
+                <button type="button" onClick={() => setCurrent((n) => n + 1)} disabled={current === pages.length - 1}>{t('Next page')}</button>
               </div>
-              <p className="hint">Drag over an area to black it out. Use × to remove a mark.</p>
+              <p className="hint">{t('Drag over an area to black it out. Use × to remove a mark.')}</p>
               <PageMarker
                 page={pages[current]}
                 pageNumber={current + 1}
@@ -221,14 +224,14 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
         <div className="marker-footer">
           <span className="summary">
             {mode === 'file'
-              ? `${markCount} ${markCount === 1 ? 'area' : 'areas'} marked`
-              : `${ranges.length} ${ranges.length === 1 ? 'part' : 'parts'} hidden`}
+              ? plural(markCount, '1 area marked', '{n} areas marked')
+              : plural(ranges.length, '1 part hidden', '{n} parts hidden')}
           </span>
           {onCancel && (
-            <button type="button" className="link-button" onClick={onCancel} disabled={preparing}>Cancel</button>
+            <button type="button" className="link-button" onClick={onCancel} disabled={preparing}>{t('Cancel')}</button>
           )}
           <button type="button" onClick={handOver} disabled={!canContinue}>
-            {preparing ? 'Preparing pages…' : 'Continue'}
+            {preparing ? t('Preparing pages…') : t('Continue')}
           </button>
         </div>
       )}
@@ -240,10 +243,9 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
       {confirmedResult && (
         <p className="status" role="status">
           {confirmedResult.kind === 'file'
-            ? `You confirmed ${confirmedResult.pages.length === 1 ? 'this page' : `these ${confirmedResult.pages.length} pages`}. `
-            : 'You confirmed this text. '}
-          Nothing has been sent yet: on this page there is nothing to send it to. The features that send
-          your own content to the AI use this same review and confirmation.
+            ? plural(confirmedResult.pages.length, 'You confirmed this page.', 'You confirmed these {n} pages.')
+            : t('You confirmed this text.')}{' '}
+          {t('Nothing has been sent yet: on this page there is nothing to send it to. The features that send your own content to the AI use this same review and confirmation.')}
         </p>
       )}
     </div>

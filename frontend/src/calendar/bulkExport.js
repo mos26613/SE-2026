@@ -9,7 +9,7 @@ const MAX_WAITS = 5 // for one deadline; then it counts as failed
 /** The deadlines that can be exported: still ahead, not done and relevant, the nearest first. */
 export function upcomingTasks(tasks, now = new Date()) {
   return tasks
-    .filter((t) => t.status !== 'done' && t.is_relevant !== false && deadlineOf(t) && deadlineOf(t) >= now)
+    .filter((t) => t.status === 'open' && t.is_relevant !== false && deadlineOf(t) && deadlineOf(t) >= now)
     .sort((a, b) => deadlineOf(a) - deadlineOf(b))
 }
 

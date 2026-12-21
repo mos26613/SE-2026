@@ -261,6 +261,13 @@ def sync_tasks(
     # Gemini runs in concurrent batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
     ai_results = sync_worker.classify_in_batches(unique, settings)
     rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
+    # No due date from the extension means "Moodle showed none", which can also be a page we could not
+    # read. Like an empty description, it never erases a deadline we already have: only a new date
+    # replaces one.
+    for row in rows:
+        saved = stored.get(row["moodle_id"])
+        if row["due_date"] is None and saved and saved.get("due_date"):
+            row["due_date"] = saved["due_date"]
 
     # Which tasks are new, which changed on Moodle, and which came back identical (US 3.3.1).
     diff = compare_with_stored(stored, rows)
@@ -438,9 +445,10 @@ def update_task(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
 ):
-    """Called by the dashboard (US 3.3.3): save the student's notes, or hide the "deadline changed" notice.
+    """Called by the dashboard (US 3.3.3): save the student's notes, hide the "deadline changed" notice,
+    or mark the task done / open again (Bug AB#597).
 
-    Only `notes` and `acknowledge_deadline_change` are accepted. The title, the description and the
+    Only `notes`, `acknowledge_deadline_change` and `status` are accepted. The title, the description and the
     deadline belong to Moodle, and the sync keeps them up to date without touching the notes.
     Returns the task as it is now saved.
     """

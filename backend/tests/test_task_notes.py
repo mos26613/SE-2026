@@ -198,8 +198,8 @@ def test_notes_and_acknowledgement_in_one_request(client):
 @pytest.mark.parametrize(
     "body",
     [
-        {"status": "done"},  # not part of this story
-        {"notes": "x", "status": "done"},
+        {"status": "finished"},  # only "open" or "done" (Bug 597)
+        {"status": None},
         {"title": "My own title"},  # Moodle's fields
         {"due_date": DEC_20},
         {"description": "mine"},
@@ -208,11 +208,76 @@ def test_notes_and_acknowledgement_in_one_request(client):
         {"notes": "x" * (MAX_NOTES_CHARS + 1)},
     ],
 )
-def test_patch_accepts_only_notes_and_the_acknowledgement(client, body):
+def test_patch_accepts_only_notes_the_acknowledgement_and_the_status(client, body):
     sync(client, task())
     assert patch(client, body).status_code == 422
     t = saved(client)
     assert t["status"] == "open" and t["title"] == "Homework 3" and t["notes"] is None
+
+
+def test_a_task_is_marked_done_and_reopened(client):
+    """Bug AB#597: the student marks a task done from the dashboard, and can reopen it."""
+    sync(client, task())
+    r = patch(client, {"status": "done"})
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    assert saved(client)["status"] == "done"
+    assert patch(client, {"status": "open"}).json()["status"] == "open"
+
+
+def test_done_stays_done_after_a_sync_even_when_moodle_changes_the_task(client):
+    """The sync never writes the status: a task the student marked done is not reopened by Moodle."""
+    sync(client, task())
+    patch(client, {"status": "done", "notes": "Submitted on Sunday"})
+    sync(client, task())  # nothing changed
+    sync(client, task(due=DEC_15, description="Solve 1-6"))  # Moodle changed it
+    t = saved(client)
+    assert t["status"] == "done" and t["notes"] == "Submitted on Sunday"
+
+
+def test_a_done_task_leaves_the_dashboard_widgets(client):
+    """A done task is in no widget (summary.py), so marking it done clears it from "Overdue"."""
+    sync(client, task(due="2026-01-01T10:00:00+02:00"))
+    assert client.get("/api/dashboard").json()["summary"]["overdue"] == 1
+    patch(client, {"status": "done"})
+    assert client.get("/api/dashboard").json()["summary"]["overdue"] == 0
+
+
+def test_a_task_is_removed_and_restored(client):
+    """Review of PR #121: "Remove" for a task that is not relevant, as a third status, and "Restore"."""
+    sync(client, task())
+    assert patch(client, {"status": "dismissed"}).json()["status"] == "dismissed"
+    assert saved(client)["status"] == "dismissed"
+    assert patch(client, {"status": "open"}).json()["status"] == "open"
+
+
+def test_removed_stays_removed_after_a_sync_even_when_the_ai_marks_it_relevant(client):
+    """The sync never writes the status (unlike is_relevant, which the AI writes again)."""
+    sync(client, task())
+    patch(client, {"status": "dismissed"})
+    sync(client, task(due=DEC_15, description="Solve 1-6"))
+    assert saved(client)["status"] == "dismissed"
+
+
+def test_a_removed_task_is_in_no_widget_export_or_assistant_answer(client):
+    """A removed task is out of the widgets, the .ics/.csv export, the quick questions and the assistant."""
+    from datetime import datetime, timezone
+
+    from app import chat_tools, export, quick_questions
+    from app.models import TaskOut
+
+    sync(client, task(due="2026-01-01T10:00:00+02:00"), {**task(due=DEC_20), "moodle_id": "hw4", "title": "Homework 4"})
+    patch(client, {"status": "dismissed"})
+    patch(client, {"status": "dismissed"}, moodle_id="hw4")
+
+    summary = client.get("/api/dashboard").json()["summary"]
+    assert summary["overdue"] == 0 and summary["due_this_week"] == 0
+    tasks = [TaskOut(**t) for t in client.get("/api/tasks").json()]
+    assert {t.status for t in tasks} == {"dismissed"}
+    now = datetime(2026, 12, 14, 10, 0, tzinfo=timezone.utc)
+    assert list(export.upcoming(tasks, now)) == []
+    for question in quick_questions.QuickQuestion:
+        assert quick_questions.select(tasks, question, now) == []
+    assert chat_tools.TaskTools(lambda: tasks).get_tasks(status="all")["tasks"] == []
 
 
 def test_notes_up_to_the_limit_are_accepted(client):

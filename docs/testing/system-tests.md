@@ -60,6 +60,9 @@ The real keys in the root `.env` are never used: the test run overrides them wit
 |---|---|---|
 | AB#599 TC 4.3.1: Free-text search finds tasks while typing, with partial words | AB#27 US 4.3.1 Free-text task search | `frontend/e2e/free-search.e2e.js` |
 | AB#600 TC 5.3.5: Quick questions in the chat answer from the synced tasks without AI | AB#572 US 5.3.5 Quick questions in the chat without AI | `frontend/e2e/quick-questions.e2e.js` |
+| AB#609 TC 3.4.2: Export the upcoming deadlines as an ICS calendar file and as a CSV file | AB#434 US 3.4.2 Bulk export of upcoming deadlines | `frontend/e2e/export-deadlines.e2e.js` |
+| AB#610 TC 4.2.2 + 4.3.2: Filter the dashboard by deadline range and by course, alone and together | AB#24 US 4.2.2 Filter tasks by deadline range, AB#28 US 4.3.2 Filter tasks by course | `frontend/e2e/filters.e2e.js` |
+| AB#611 TC 3.3.3: A note on a task is saved, kept when Moodle changes the deadline, and can be cleared | AB#418 US 3.3.3 Conflict resolution between local edits and Moodle updates | `frontend/e2e/task-notes.e2e.js` |
 | AB#612 TC 1.1.3: A student who forgot the password resets it with the emailed link and signs in | AB#189 US 1.1.3 Password reset | `frontend/e2e/password-reset.e2e.js` |
 | AB#613 TC 4.1.1: The dashboard shows every task in deadline order, with widgets, countdowns and urgency | AB#19 US 4.1.1, AB#21 US 4.1.3, AB#23 US 4.2.1, AB#25 US 4.2.3, AB#26 US 4.2.4 | `frontend/e2e/dashboard-view.e2e.js` |
 | AB#614 TC 2.4.5: A student signs in to Task Hub from the extension popup, stays signed in, and signs out | AB#590 US 2.4.5 Sign in from the extension popup | `frontend/e2e/extension-popup-signin.e2e.js` |

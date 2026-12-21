@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { deleteReminder, fetchReminders, fetchSemester, fetchTasks } from '../api'
 import { supabase } from '../supabase'
 import { formatDeadline } from '../format'
 import SemesterSettings from '../components/SemesterSettings'
 import { personalItems } from '../calendar/personal'
 import { clampDay, inSemester, parseSemester, periodInSemester } from '../calendar/semester'
+import BackLink from '../components/BackLink'
+import { displayCourseName } from '../tasks/courseName'
+import { plural, t, useT } from '../i18n'
+import Icon from '../components/Icon'
 import {
   addDays,
   addMonths,
@@ -17,9 +21,9 @@ import {
   sameMonth,
   weekDays,
   weekTitle,
+  weekdayNames,
 } from '../calendar/grid'
 
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const BUSY_DAY = 3 // a day with this many deadlines or more is marked busy
 
 /**
@@ -30,7 +34,8 @@ const BUSY_DAY = 3 // a day with this many deadlines or more is marked busy
  * calendar opens on the nearest semester day.
  * Layout and decisions: docs/ui/calendar.md.
  */
-export default function CalendarPage({ token, initialDay }) {
+export default function CalendarPage({ token, initialDay, embedded = false }) {
+  useT()
   const navigate = useNavigate()
   const [state, setState] = useState({ status: 'loading', tasks: [], error: '' })
   const [view, setView] = useState('month')
@@ -52,7 +57,7 @@ export default function CalendarPage({ token, initialDay }) {
           (data) => ({ semester: parseSemester(data), note: '' }),
           (err) => ({
             semester: null,
-            note: err.status === 401 ? '' : 'Could not load your semester dates, so every month is shown.',
+            note: err.status === 401 ? '' : t('Could not load your semester dates, so every month is shown.'),
             err,
           }),
         ),
@@ -62,7 +67,8 @@ export default function CalendarPage({ token, initialDay }) {
       setSemesterState(saved.semester)
       setSemesterNote(saved.note)
       setDay((d) => clampDay(d, saved.semester))
-      setState({ status: 'ready', tasks: [...tasks, ...personal], error: '' })
+      // A task the student removed (Bug AB#597) is not on the calendar.
+      setState({ status: 'ready', tasks: [...tasks.filter((t) => t.status !== 'dismissed'), ...personal], error: '' })
     } catch (err) {
       if (err.status === 401) {
         await supabase.auth.signOut()
@@ -116,29 +122,30 @@ export default function CalendarPage({ token, initialDay }) {
 
   return (
     <div className="calendar-page">
-      <header className="dashboard-header">
-        <h1>Semester calendar</h1>
-        <nav className="header-links">
-          <Link to="/">Back to my tasks</Link>
-        </nav>
-      </header>
+      {/* Inside the Calendar page's tabs (US 4.3.5) the page header is the tabs' one. */}
+      {!embedded && (
+        <header className="dashboard-header">
+          <BackLink to="/">Back to my tasks</BackLink>
+          <h1>{t('Semester calendar')}</h1>
+        </header>
+      )}
 
       <div className="calendar-toolbar">
         <div className="calendar-nav">
-          <button type="button" onClick={() => step(-1)} disabled={!canStep(-1)} aria-label={view === 'month' ? 'Previous month' : 'Previous week'}>‹</button>
+          <button type="button" onClick={() => step(-1)} disabled={!canStep(-1)} aria-label={view === 'month' ? t('Previous month') : t('Previous week')}><Icon name="chevronLeft" /></button>
           <button
             type="button"
             onClick={() => setDay(clampDay(today, semester))}
-            title={inSemester(today, semester) ? undefined : 'Today is outside the semester'}
+            title={inSemester(today, semester) ? undefined : t('Today is outside the semester')}
           >
-            Today
+            {t('Today')}
           </button>
-          <button type="button" onClick={() => step(1)} disabled={!canStep(1)} aria-label={view === 'month' ? 'Next month' : 'Next week'}>›</button>
+          <button type="button" onClick={() => step(1)} disabled={!canStep(1)} aria-label={view === 'month' ? t('Next month') : t('Next week')}><Icon name="chevronRight" /></button>
           <h2 className="calendar-title" aria-live="polite">{view === 'month' ? monthTitle(day) : weekTitle(day)}</h2>
         </div>
-        <div className="view-toggle" role="group" aria-label="Calendar view">
-          <button type="button" aria-pressed={view === 'month'} onClick={() => setView('month')}>Month</button>
-          <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>Week</button>
+        <div className="view-toggle" role="group" aria-label={t('Calendar view')}>
+          <button type="button" aria-pressed={view === 'month'} onClick={() => setView('month')}>{t('Month')}</button>
+          <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>{t('Week')}</button>
         </div>
       </div>
 
@@ -148,24 +155,24 @@ export default function CalendarPage({ token, initialDay }) {
           {semesterNote && <p className="hint">{semesterNote}</p>}
           {hiddenCount > 0 && (
             <p className="hint">
-              {hiddenCount} {hiddenCount === 1 ? 'deadline is' : 'deadlines are'} outside the semester and not shown.
+              {plural(hiddenCount, '1 deadline is outside the semester and not shown.', '{n} deadlines are outside the semester and not shown.')}
             </p>
           )}
         </>
       )}
 
-      {state.status === 'loading' && <p className="status" role="status">Loading your deadlines…</p>}
+      {state.status === 'loading' && <p className="status" role="status">{t('Loading your deadlines…')}</p>}
       {state.status === 'error' && (
         <div className="status error" role="alert">
           <p>{state.error}</p>
-          <button type="button" onClick={load}>Retry</button>
+          <button type="button" onClick={load}>{t('Retry')}</button>
         </div>
       )}
 
       {state.status === 'ready' && (
         <table className={`calendar-grid view-${view}`} aria-label={view === 'month' ? monthTitle(day) : weekTitle(day)}>
           <thead>
-            <tr>{WEEKDAYS.map((w) => <th key={w} scope="col">{w}</th>)}</tr>
+            <tr>{weekdayNames().map((w) => <th key={w} scope="col">{w}</th>)}</tr>
           </thead>
           <tbody>
             {rows.map((week) => (
@@ -187,9 +194,9 @@ export default function CalendarPage({ token, initialDay }) {
                         <ul
                           className="day-events"
                           aria-label={[
-                            deadlines ? `${deadlines} ${deadlines === 1 ? 'deadline' : 'deadlines'}` : '',
-                            own ? `${own} ${own === 1 ? 'reminder or event' : 'reminders and events'}` : '',
-                          ].filter(Boolean).join(' and ') + ` on ${key}`}
+                            deadlines ? plural(deadlines, '1 deadline', '{n} deadlines') : '',
+                            own ? plural(own, '1 reminder or event', '{n} reminders and events') : '',
+                          ].filter(Boolean).join(t(' and ')) + t(' on {day}', { day: key })}
                         >
                           {dayEvents.map(({ task, time }) => (
                             <li key={task.moodle_id}>
@@ -199,7 +206,7 @@ export default function CalendarPage({ token, initialDay }) {
                                 onClick={() => { setDeleteError(''); setSelected(task) }}
                                 title={`${time} ${task.title}`}
                               >
-                                <span className="event-time">{time}</span> <span dir="auto">{task.title}</span>
+                                <span className="event-time">{time}</span> <span className="event-title" dir="auto">{task.title}</span>
                               </button>
                             </li>
                           ))}
@@ -226,22 +233,22 @@ export default function CalendarPage({ token, initialDay }) {
             <h2 id="task-dialog-title" dir="auto">{selected.title}</h2>
             {selected.personal ? (
               <dl>
-                <dt>Type</dt>
-                <dd>{selected.personal === 'event' ? 'Event' : 'Reminder'} (added from the assistant)</dd>
-                <dt>When</dt>
+                <dt>{t('Type')}</dt>
+                <dd>{selected.personal === 'event' ? t('Event') : t('Reminder')} {t('(added from the assistant)')}</dd>
+                <dt>{t('When')}</dt>
                 <dd>{formatDeadline(selected.due_date)}{selected.ends_at && ` – ${formatDeadline(selected.ends_at)}`}</dd>
               </dl>
             ) : (
             <dl>
-              <dt>Course</dt>
-              <dd dir="auto">{selected.course_name || 'No course'}</dd>
-              <dt>Deadline</dt>
+              <dt>{t('Course')}</dt>
+              <dd dir="auto">{selected.course_name ? displayCourseName(selected.course_name) : t('No course')}</dd>
+              <dt>{t('Deadline')}</dt>
               <dd>{formatDeadline(selected.due_date)}</dd>
-              <dt>Status</dt>
-              <dd>{selected.status === 'done' ? 'Done' : 'Open'}</dd>
+              <dt>{t('Status')}</dt>
+              <dd>{selected.status === 'done' ? t('Done') : t('Open')}</dd>
               {selected.ai_summary && (
                 <>
-                  <dt>Summary</dt>
+                  <dt>{t('Summary')}</dt>
                   <dd dir="auto">{selected.ai_summary}</dd>
                 </>
               )}
@@ -251,13 +258,13 @@ export default function CalendarPage({ token, initialDay }) {
             <div className="dialog-actions">
               {selected.personal && (
                 <button type="button" className="link-button" onClick={() => removePersonal(selected)}>
-                  Delete
+                  {t('Delete')}
                 </button>
               )}
               {selected.moodle_url && (
-                <a href={selected.moodle_url} target="_blank" rel="noreferrer">Open in Moodle</a>
+                <a href={selected.moodle_url} target="_blank" rel="noreferrer">{t('Open in Moodle')}</a>
               )}
-              <button type="button" onClick={() => setSelected(null)} autoFocus>Close</button>
+              <button type="button" onClick={() => setSelected(null)} autoFocus>{t('Close')}</button>
             </div>
           </div>
         </div>

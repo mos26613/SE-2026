@@ -161,13 +161,14 @@ describe('choosing (AB#455)', () => {
     expect(server.exported).toEqual(['1', '3'])
   })
 
-  it('leaves out what is past, done, not relevant or without a date', () => {
+  it('leaves out what is past, done, removed, not relevant or without a date', () => {
     const tasks = [
       task('1', 1, 'A'),
       task('2', 1, 'A', { due_date: '2020-01-01T00:00:00Z' }),
       task('3', 1, 'A', { status: 'done' }),
       task('4', 1, 'A', { is_relevant: false }),
       task('5', 1, 'A', { due_date: null }),
+      task('6', 1, 'A', { status: 'dismissed' }), // removed by the student (Bug AB#597)
     ]
     expect(upcomingTasks(tasks).map((t) => t.moodle_id)).toEqual(['1'])
   })

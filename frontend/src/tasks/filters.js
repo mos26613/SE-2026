@@ -2,8 +2,9 @@
 //
 // The filter lives in the page's URL, so it survives a reload and can be shared or bookmarked:
 //   /?due=today            due today
-//   /?due=week             due this week, Sunday to Saturday (the Israeli week)
-//   /?due=month            due this calendar month
+//   /?due=week             due in the next 7 days: from now until the same time a week later, like
+//                          the "This week" widget and the assistant (Bug 602). Passed deadlines are out.
+//   /?due=month            due in the next 30 days, from now, like the assistant's "This month" (Bug 602)
 //   /?due=custom&from=2026-12-01&to=2026-12-15   from / to are days, both included; either may be left out
 // No `due` (or an unknown value) means no filter.
 //
@@ -13,6 +14,7 @@
 //
 // The filter combines with the search box: the search results are filtered by the same range.
 import { TIME_ZONE, deadlineOf } from './sections'
+import { t } from '../i18n'
 
 export const RANGES = [
   { key: 'all', label: 'All' },
@@ -25,6 +27,10 @@ export const RANGES = [
 const KEYS = new Set(RANGES.map((r) => r.key))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 24 * 60 * 60 * 1000
+const WEEK_MS = 7 * DAY_MS
+const MONTH_MS = 30 * DAY_MS
+// "This week" and "This month" are time windows from now, not whole days (summary.py, quick_questions.py).
+const WINDOWS = { week: WEEK_MS, month: MONTH_MS }
 
 export const NO_FILTER = Object.freeze({ range: 'all', from: '', to: '' })
 
@@ -46,17 +52,6 @@ export function validDay(text) {
   const [y, m, d] = text.split('-').map(Number)
   const date = new Date(Date.UTC(y, m - 1, d))
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? text : ''
-}
-
-function addDays(day, count) {
-  const [y, m, d] = day.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d) + count * DAY_MS).toISOString().slice(0, 10)
-}
-
-/** 0 = Sunday ... 6 = Saturday, for a "YYYY-MM-DD" day. */
-function weekday(day) {
-  const [y, m, d] = day.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
 }
 
 /** The filter as the URL says it: { range, from, to }. Anything unknown or malformed is ignored. */
@@ -92,12 +87,10 @@ export function dayRange(filter, now = new Date()) {
   switch (filter?.range) {
     case 'today':
       return { from: today, to: today }
-    case 'week': {
-      const sunday = addDays(today, -weekday(today))
-      return { from: sunday, to: addDays(sunday, 6) }
-    }
+    case 'week':
     case 'month':
-      return { from: `${today.slice(0, 7)}-01`, to: `${today.slice(0, 7)}-31` } // "-31" is after every day of the month
+      // The days the window touches; matchesFilter() checks the exact times (see WINDOWS).
+      return { from: today, to: israelDay(new Date(now.getTime() + WINDOWS[filter.range])) }
     case 'custom': {
       const from = validDay(filter.from)
       const to = validDay(filter.to)
@@ -115,6 +108,8 @@ export function matchesFilter(task, filter, now = new Date()) {
   if (!range) return true
   const deadline = deadlineOf(task)
   if (!deadline) return false
+  // A time window: now <= deadline < now + 7 or 30 days.
+  if (WINDOWS[filter.range]) return deadline >= now && deadline.getTime() < now.getTime() + WINDOWS[filter.range]
   const day = israelDay(deadline)
   return (!range.from || day >= range.from) && (!range.to || day <= range.to)
 }
@@ -139,9 +134,13 @@ function shortDay(day) {
 export function describeFilter(filter, now = new Date()) {
   const range = dayRange(filter, now)
   if (!range) return ''
-  if (filter.range === 'today') return 'due today'
-  if (filter.range === 'week') return 'due this week'
-  if (filter.range === 'month') return 'due this month'
-  if (range.from && range.to) return range.from === range.to ? `due on ${shortDay(range.from)}` : `due ${shortDay(range.from)} – ${shortDay(range.to)}`
-  return range.from ? `due from ${shortDay(range.from)}` : `due until ${shortDay(range.to)}`
+  if (filter.range === 'today') return t('due today')
+  if (filter.range === 'week') return t('due in the next 7 days')
+  if (filter.range === 'month') return t('due in the next 30 days')
+  if (range.from && range.to) {
+    return range.from === range.to
+      ? t('due on {day}', { day: shortDay(range.from) })
+      : t('due {from} – {to}', { from: shortDay(range.from), to: shortDay(range.to) })
+  }
+  return range.from ? t('due from {day}', { day: shortDay(range.from) }) : t('due until {day}', { day: shortDay(range.to) })
 }

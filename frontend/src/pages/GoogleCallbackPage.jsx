@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { finishGoogleConnect } from '../api'
+import LanguageToggle from '../components/LanguageToggle'
+import { t, useT } from '../i18n'
 
 /**
  * Where Google sends the browser back after the consent screen (User Story 4.4.1, AB#31):
@@ -13,6 +15,7 @@ import { finishGoogleConnect } from '../api'
  * Then the student goes back to /google with a message.
  */
 export default function GoogleCallbackPage({ token, location = window.location, history = window.history }) {
+  useT()
   const navigate = useNavigate()
   const started = useRef(false)
   const [error, setError] = useState('')
@@ -30,16 +33,16 @@ export default function GoogleCallbackPage({ token, location = window.location, 
     if (googleError) {
       navigate('/google', {
         replace: true,
-        state: { notice: googleError === 'access_denied' ? 'You cancelled the connection. Nothing was connected.' : 'Google did not connect your account. Please try again.' },
+        state: { notice: googleError === 'access_denied' ? t('You cancelled the connection. Nothing was connected.') : t('Google did not connect your account. Please try again.') },
       })
       return
     }
     if (!token) {
-      setError('Please sign in, then click Connect Google Calendar again.')
+      setError(t('Please sign in, then click Connect Google Calendar again.'))
       return
     }
     if (!code || !state) {
-      setError('This page was opened without an answer from Google. Please click Connect Google Calendar again.')
+      setError(t('This page was opened without an answer from Google. Please click Connect Google Calendar again.'))
       return
     }
 
@@ -47,7 +50,7 @@ export default function GoogleCallbackPage({ token, location = window.location, 
       .then((google) =>
         navigate('/google', {
           replace: true,
-          state: { notice: `Connected${google.google_email ? ` as ${google.google_email}` : ''}.` },
+          state: { notice: google.google_email ? t('Connected as {email}.', { email: google.google_email }) : t('Connected.') },
         }),
       )
       .catch((err) => setError(err.message))
@@ -55,17 +58,18 @@ export default function GoogleCallbackPage({ token, location = window.location, 
 
   return (
     <div className="dashboard google-page">
+      <LanguageToggle className="page-lang" />
       <header className="dashboard-header">
-        <h1>Google Calendar</h1>
+        <h1>{t('Google Calendar')}</h1>
       </header>
       <main>
         {error ? (
           <div className="status error" role="alert">
             <p>{error}</p>
-            <p>{token ? <Link to="/google">Back to Google Calendar</Link> : <Link to="/login">Sign in</Link>}</p>
+            <p>{token ? <Link to="/google">{t('Back to Google Calendar')}</Link> : <Link to="/login">{t('Sign in')}</Link>}</p>
           </div>
         ) : (
-          <p className="status" role="status">Connecting your Google account…</p>
+          <p className="status" role="status">{t('Connecting your Google account…')}</p>
         )}
       </main>
     </div>

@@ -3,6 +3,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { disconnectGoogle, fetchGoogleStatus, startGoogleConnect } from '../api'
 import { supabase } from '../supabase'
 import CalendarStatusPanel from '../components/CalendarStatusPanel'
+import BackLink from '../components/BackLink'
+import { t, useT } from '../i18n'
+import Icon from '../components/Icon'
 
 /**
  * Connect or disconnect a Google account (User Story 4.4.1, AB#31). Page: /google, linked from the
@@ -15,7 +18,8 @@ import CalendarStatusPanel from '../components/CalendarStatusPanel'
  * When connected, the status panel (US 4.4.4, AB#459) shows the calendar's last sync with Moodle and
  * the events the sync updated; if Google refused the access, the page asks to connect again.
  */
-export default function GoogleCalendarPage({ token, redirect = (url) => window.location.assign(url) }) {
+export default function GoogleCalendarPage({ token, redirect = (url) => window.location.assign(url), embedded = false }) {
+  useT()
   const navigate = useNavigate()
   const location = useLocation()
   const [state, setState] = useState({ status: 'loading', google: null, error: '' })
@@ -64,7 +68,7 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
     try {
       const google = await disconnectGoogle(token)
       setState({ status: 'ready', google, error: '' })
-      setNotice('Your Google account was disconnected.')
+      setNotice(t('Your Google account was disconnected.'))
     } catch (err) {
       await handleError(err)
     } finally {
@@ -75,68 +79,75 @@ export default function GoogleCalendarPage({ token, redirect = (url) => window.l
   const google = state.google
 
   return (
-    <div className="dashboard google-page">
-      <header className="dashboard-header">
-        <h1>Google Calendar</h1>
-        <nav className="header-links">
-          <Link to="/google/export">Export deadlines</Link>
-          <Link to="/">Back to my tasks</Link>
+    <div className={embedded ? 'google-page' : 'dashboard google-page'}>
+      {/* Inside the Calendar page's tabs (US 4.3.5): no page header, the export link stays. */}
+      {embedded ? (
+        <nav className="header-links tab-links">
+          <Link to="/google/export" className="page-button">
+            <span className="page-button-icon"><Icon name="upload" /></span>
+            {t('Export deadlines to Google Calendar')}
+          </Link>
         </nav>
-      </header>
+      ) : (
+        <header className="dashboard-header">
+          <BackLink to="/">Back to my tasks</BackLink>
+          <h1>{t('Google Calendar')}</h1>
+          <nav className="header-links">
+            <Link to="/google/export">{t('Export deadlines')}</Link>
+          </nav>
+        </header>
+      )}
 
       <main>
         {notice && <p className="google-notice" role="status">{notice}</p>}
 
-        {state.status === 'loading' && <p className="status" role="status">Checking your Google connection…</p>}
+        {state.status === 'loading' && <p className="status" role="status">{t('Checking your Google connection…')}</p>}
 
         {state.status === 'error' && (
           <div className="status error" role="alert">
             <p>{state.error}</p>
-            <button type="button" onClick={load}>Retry</button>
+            <button type="button" onClick={load}>{t('Retry')}</button>
           </div>
         )}
 
         {state.status === 'ready' && google && (
-          <section className="google-panel" aria-label="Google connection">
+          <section className="google-panel" aria-label={t('Google connection')}>
             {!google.available && !google.connected && (
-              <p>Connecting a Google account is not available on this server yet.</p>
+              <p>{t('Connecting a Google account is not available on this server yet.')}</p>
             )}
 
             {google.connected ? (
               <>
                 <p>
-                  Connected as <strong dir="auto">{google.google_email || 'your Google account'}</strong>.
+                  {t('Connected as')} <strong dir="auto">{google.google_email || t('your Google account')}</strong>.
                 </p>
                 {google.reconnect_needed && (
                   <div className="google-reconnect" role="alert">
                     <p>
-                      Your Google connection has expired or was removed, so your calendar is not being updated.
-                      Connect again to keep it in sync with Moodle.
+                      {t('Your Google connection has expired or was removed, so your calendar is not being updated. Connect again to keep it in sync with Moodle.')}
                     </p>
                     <button type="button" onClick={connect} disabled={busy || !google.available}>
-                      {busy ? 'Opening Google…' : 'Connect again'}
+                      {busy ? t('Opening Google…') : t('Connect again')}
                     </button>
                   </div>
                 )}
                 <CalendarStatusPanel token={token} google={google} onError={handleError} />
                 <p className="google-hint">
-                  The app can only add and update its own &quot;Moodle deadlines&quot; calendar. It cannot read
-                  your other calendars.
+                  {t('The app can only add and update its own "Moodle deadlines" calendar. It cannot read your other calendars.')}
                 </p>
                 <button type="button" onClick={disconnect} disabled={busy}>
-                  {busy ? 'Disconnecting…' : 'Disconnect Google Calendar'}
+                  {busy ? t('Disconnecting…') : t('Disconnect Google Calendar')}
                 </button>
               </>
             ) : (
               google.available && (
                 <>
-                  <p>Connect your Google account to add your Moodle deadlines to Google Calendar.</p>
+                  <p>{t('Connect your Google account to add your Moodle deadlines to Google Calendar.')}</p>
                   <p className="google-hint">
-                    Google will ask you to allow access to a calendar the app creates. It cannot read your other
-                    calendars.
+                    {t('Google will ask you to allow access to a calendar the app creates. It cannot read your other calendars.')}
                   </p>
                   <button type="button" onClick={connect} disabled={busy}>
-                    {busy ? 'Opening Google…' : 'Connect Google Calendar'}
+                    {busy ? t('Opening Google…') : t('Connect Google Calendar')}
                   </button>
                 </>
               )

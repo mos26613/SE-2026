@@ -5,13 +5,19 @@
  * Each page is { url, width, height }. A PDF page's url is a PNG drawn from the page, so the
  * marking screen never shows (or keeps) the PDF's text layer.
  */
+import { t } from '../i18n'
 
 export const ACCEPTED_TYPES = ['application/pdf', 'image/png', 'image/jpeg']
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 /** Pages are drawn at most this wide: sharp enough for handwriting, small enough for memory. */
 const MAX_PAGE_WIDTH = 1600
 
-export class FileNotSupportedError extends Error {}
+/** A file that cannot be used; the message is for the student, in the app's language (Bug AB#626). */
+export class FileNotSupportedError extends Error {
+  constructor(message) {
+    super(t(message))
+  }
+}
 
 export function checkFile(file) {
   if (!ACCEPTED_TYPES.includes(file.type)) {
