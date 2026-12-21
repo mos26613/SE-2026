@@ -4,8 +4,8 @@
 // The real extension (../extension) is loaded into a real Chromium, and its popup is opened as the
 // toolbar button opens it. The extension's background worker signs in with the real backend
 // (POST /api/auth/login, dev mode). The extension has the addresses of a developer's machine built in
-// (API on localhost:8000, dashboard on localhost:5173), so the test loads a copy of it that points at this
-// run's backend and dashboard instead; nothing else in the copy changes.
+// (the API on localhost:8000, and the dashboard's address), so the test loads a copy of it that points at
+// this run's backend and dashboard instead; nothing else in the copy changes.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -22,11 +22,13 @@ async function extensionForThisRun(dir) {
   await cp(EXTENSION, dir, { recursive: true, filter: (source) => !SKIP.has(path.basename(source)) })
   const edit = async (file, from, to) => {
     const text = await readFile(path.join(dir, file), 'utf8')
-    if (!text.includes(from)) throw new Error(`${file} no longer has ${from}: update extension-popup-signin.e2e.js`)
+    const found = typeof from === 'string' ? text.includes(from) : from.test(text)
+    if (!found) throw new Error(`${file} no longer has ${from}: update extension-popup-signin.e2e.js`)
     await writeFile(path.join(dir, file), text.replace(from, to))
   }
   await edit('api.js', '"http://localhost:8000/api"', `"${API_URL}/api"`)
-  await edit('popup.js', '"http://localhost:5173"', `"${DASHBOARD_URL}"`)
+  // Whatever address the popup has built in (5173 for npm run dev, 3000 for Docker), it opens this run's dashboard.
+  await edit('popup.js', /const DASHBOARD_URL = "[^"]*"/, `const DASHBOARD_URL = "${DASHBOARD_URL}"`)
   await edit('manifest.json', '"http://localhost:8000/*"', `"http://localhost:8000/*", "${API_URL}/*"`)
 }
 
