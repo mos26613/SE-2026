@@ -280,7 +280,7 @@ The dashboard has a **Sync from Moodle** button. The dashboard cannot read Moodl
 - `background.js` runs `messages.js` and `dashboard_bridge.js` on the dashboard's own pages (http://localhost:3000 and http://localhost:5173), the same way it runs `content.js` on Moodle's: when a page loads, and on tabs that are open when the extension is installed or updated. They are not in the manifest's `content_scripts`.
 - The page and the bridge talk with `window.postMessage`, same origin only (`SYNC_NOW` → `SYNC_RESULT`). The bridge sets `data-taskhub-extension="ready"` on `<html>`, so the page knows the extension is there without its id.
 - The bridge sends `DASHBOARD_SYNC` to the background, which accepts it only from those two origins. It reads an open Moodle tab; with none open, it opens Moodle in a background tab, reads it and closes it (30 seconds at most).
-- The answer is `SYNCED` (with the number of tasks), `NOT_SIGNED_IN` (sign in to the extension first), `MOODLE_LOGIN` (log in to Moodle first) or `BUSY` (another sync is running). Like **Sync Now**, it skips the 15-minute wait but never runs next to another sync.
+- The answer is `SYNCED` (with how many tasks were read, how many are new and how many changed on Moodle), `NOT_SIGNED_IN` (sign in to the extension first), `MOODLE_LOGIN` (log in to Moodle first) or `BUSY` (another sync is running). Like **Sync Now**, it skips the 15-minute wait but never runs next to another sync.
 - This is why the manifest has `http://localhost:3000/*` and `http://localhost:5173/*` in `host_permissions`.
 
 ## Trying it

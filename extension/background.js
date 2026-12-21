@@ -859,7 +859,7 @@ async function syncTab(activeTab) {
 // "Sync from Moodle" on the dashboard (User Story 2.2.5, AB#634). The dashboard is not a Moodle
 // page, so the tasks are read from an open Moodle tab; with none open, Moodle is opened in a tab in
 // the background, read and closed again. Answers one of (messages.js, DashboardSyncResult):
-//   SYNCED         with syncedCount
+//   SYNCED         with syncedCount (tasks read), created (new ones) and updated (changed on Moodle)
 //   NOT_SIGNED_IN  the extension is not signed in to Task Hub (US 2.4.5): nothing is read
 //   MOODLE_LOGIN   the student is not logged in to Moodle (US 2.4.2)
 //   BUSY           another sync is running (US 2.2.3)
@@ -885,7 +885,10 @@ async function syncFromDashboard() {
     const result = await syncTab(tab);
     if (result && result.sessionProblem) return { status: "MOODLE_LOGIN" };
     if (result && result.skipped) return { status: "BUSY" };
-    return { status: "SYNCED", syncedCount: Number(result && (result.syncedCount ?? result.synced)) || 0 };
+    // From the backend's answer (SyncResponse): how many tasks it received, and of them how many were new
+    // and how many had changed on Moodle, so the dashboard can say what changed. No tasks: all 0.
+    const count = (key) => Number(result && result[key]) || 0;
+    return { status: "SYNCED", syncedCount: count("received"), created: count("created"), updated: count("updated") };
   } catch (error) {
     if (error && error.code === "BUSY") return { status: "BUSY" };
     const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);

@@ -7,10 +7,26 @@ import Icon from './Icon'
 export const MOODLE_LOGIN_URL = 'https://moodle.jct.ac.il/login/index.php'
 
 /**
+ * What a finished sync changed, in words: the new tasks and the tasks that changed on Moodle, or that
+ * nothing changed. `data` is the extension's answer: { syncedCount, created, updated }.
+ */
+export function describeSync(data, t) {
+  const read = Number(data?.syncedCount) || 0
+  const created = Number(data?.created) || 0
+  const updated = Number(data?.updated) || 0
+  if (read === 0) return t('No tasks were found on Moodle.')
+  if (created === 0 && updated === 0) return t('No changes on Moodle: the list is up to date.')
+  const parts = []
+  if (created > 0) parts.push(created === 1 ? t('One new task from Moodle.') : t('{count} new tasks from Moodle.', { count: created }))
+  if (updated > 0) parts.push(updated === 1 ? t('One task changed on Moodle.') : t('{count} tasks changed on Moodle.', { count: updated }))
+  return parts.join(' ')
+}
+
+/**
  * "Sync from Moodle" (User Story 2.2.5, AB#634), next to "Last update from Moodle". The dashboard
  * cannot read Moodle, so it asks the Task Hub extension (extensionBridge.js), which reads an open Moodle
  * tab or opens one in the background. When the sync ends, `onSynced` loads the list again.
- * The answer is said under the button (role="status"): how many tasks were read, or what to do first.
+ * The answer is said under the button (role="status"): what changed on Moodle, or what to do first.
  */
 export default function SyncNowButton({ onSynced }) {
   const t = useT()
@@ -42,15 +58,7 @@ export default function SyncNowButton({ onSynced }) {
       const answer = await askExtensionToSync()
       const status = answer?.success ? answer.data?.status : null
       if (status === 'SYNCED') {
-        const count = Number(answer.data.syncedCount) || 0
-        next = {
-          kind: 'ok',
-          text: count === 0
-            ? t('No tasks were found on Moodle.')
-            : count === 1
-              ? t('One task was read from Moodle.')
-              : t('{count} tasks were read from Moodle.', { count }),
-        }
+        next = { kind: 'ok', text: describeSync(answer.data, t) }
         onSynced?.()
       } else if (status === 'NOT_SIGNED_IN') {
         next = { kind: 'info', text: t('Sign in to the Task Hub extension first (click its icon in the toolbar).') }

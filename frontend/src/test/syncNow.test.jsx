@@ -9,7 +9,8 @@ vi.mock('../supabase', () => ({
   supabase: { auth: { signOut: vi.fn().mockResolvedValue({}) } },
 }))
 
-import SyncNowButton, { MOODLE_LOGIN_URL } from '../components/SyncNowButton'
+import SyncNowButton, { MOODLE_LOGIN_URL, describeSync } from '../components/SyncNowButton'
+import { t } from '../i18n'
 import DashboardPage from '../pages/DashboardPage'
 import { askExtensionToSync, extensionIsHere } from '../extensionBridge'
 
@@ -46,28 +47,24 @@ afterEach(() => {
 const button = () => screen.getByRole('button', { name: /Sync from Moodle|Syncing…/ })
 
 describe('Sync from Moodle', () => {
-  it('asks the extension, says how many tasks were read, and loads the list again', async () => {
-    extension = fakeExtension({ result: { success: true, data: { status: 'SYNCED', syncedCount: 3 } } })
+  it('asks the extension, says what changed on Moodle, and loads the list again', async () => {
+    extension = fakeExtension({ result: { success: true, data: { status: 'SYNCED', syncedCount: 5, created: 2, updated: 1 } } })
     const onSynced = vi.fn()
     render(<SyncNowButton onSynced={onSynced} />)
     fireEvent.click(button())
-    expect(await screen.findByRole('status')).toHaveTextContent('3 tasks were read from Moodle.')
+    expect(await screen.findByRole('status')).toHaveTextContent('2 new tasks from Moodle. One task changed on Moodle.')
     expect(onSynced).toHaveBeenCalledTimes(1)
     expect(extension.asked).toHaveLength(1)
     expect(extension.asked[0].id).toEqual(expect.any(String))
   })
 
-  it('says one task, and no tasks, in words', async () => {
-    extension = fakeExtension({ result: { success: true, data: { status: 'SYNCED', syncedCount: 1 } } })
-    const { unmount } = render(<SyncNowButton />)
+  it('says that nothing changed when every task came back the same', async () => {
+    extension = fakeExtension({ result: { success: true, data: { status: 'SYNCED', syncedCount: 4, created: 0, updated: 0 } } })
+    const onSynced = vi.fn()
+    render(<SyncNowButton onSynced={onSynced} />)
     fireEvent.click(button())
-    expect(await screen.findByRole('status')).toHaveTextContent('One task was read from Moodle.')
-    unmount()
-    extension.stop()
-    extension = fakeExtension({ result: { success: true, data: { status: 'SYNCED', syncedCount: 0 } } })
-    render(<SyncNowButton />)
-    fireEvent.click(button())
-    expect(await screen.findByRole('status')).toHaveTextContent('No tasks were found on Moodle.')
+    expect(await screen.findByRole('status')).toHaveTextContent('No changes on Moodle: the list is up to date.')
+    expect(onSynced).toHaveBeenCalledTimes(1)
   })
 
   it('says "Syncing…" and cannot be pressed again until the answer comes', async () => {
@@ -122,13 +119,27 @@ describe('Sync from Moodle', () => {
   })
 
   it('works when the extension arrives after the page (READY)', async () => {
-    extension = fakeExtension({ ready: false, result: { success: true, data: { status: 'SYNCED', syncedCount: 2 } } })
+    extension = fakeExtension({ ready: false, result: { success: true, data: { status: 'SYNCED', syncedCount: 2, created: 0, updated: 2 } } })
     render(<SyncNowButton />)
     act(() => {
       window.dispatchEvent(new MessageEvent('message', { data: { source: EXTENSION, type: 'READY' }, origin: window.location.origin, source: window }))
     })
     fireEvent.click(button())
-    expect(await screen.findByRole('status')).toHaveTextContent('2 tasks were read from Moodle.')
+    expect(await screen.findByRole('status')).toHaveTextContent('2 tasks changed on Moodle.')
+  })
+})
+
+describe('describeSync', () => {
+  it.each([
+    [{ syncedCount: 0, created: 0, updated: 0 }, 'No tasks were found on Moodle.'],
+    [{ syncedCount: 6, created: 0, updated: 0 }, 'No changes on Moodle: the list is up to date.'],
+    [{ syncedCount: 6, created: 1, updated: 0 }, 'One new task from Moodle.'],
+    [{ syncedCount: 6, created: 3, updated: 0 }, '3 new tasks from Moodle.'],
+    [{ syncedCount: 6, created: 0, updated: 1 }, 'One task changed on Moodle.'],
+    [{ syncedCount: 6, created: 2, updated: 4 }, '2 new tasks from Moodle. 4 tasks changed on Moodle.'],
+    [{}, 'No tasks were found on Moodle.'],
+  ])('%o: %s', (data, text) => {
+    expect(describeSync(data, t)).toBe(text)
   })
 })
 
@@ -161,12 +172,12 @@ describe('the dashboard', () => {
     const body = { tasks: [{ moodle_id: '1', title: 'Homework 3', course_name: 'Algorithms', due_date: '2026-12-20T21:59:00Z', status: 'open', synced_at: '2026-12-08T09:00:00Z' }], summary: { overdue: 0, due_today: 0, due_this_week: 0, as_of: '2026-12-08T12:00:00Z' } }
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body })
     vi.stubGlobal('fetch', fetchMock)
-    extension = fakeExtension({ result: { success: true, data: { status: 'SYNCED', syncedCount: 1 } } })
+    extension = fakeExtension({ result: { success: true, data: { status: 'SYNCED', syncedCount: 1, created: 1, updated: 0 } } })
     render(<MemoryRouter><DashboardPage token="student-token" /></MemoryRouter>)
     await screen.findByRole('region', { name: 'Tasks' })
     const loads = fetchMock.mock.calls.length
     fireEvent.click(button())
-    await screen.findByText('One task was read from Moodle.')
+    await screen.findByText('One new task from Moodle.')
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(loads))
   })
 })

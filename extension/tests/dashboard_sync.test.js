@@ -41,10 +41,10 @@ test("only the dashboard's own pages may ask for a sync", async (t) => {
 });
 
 test("with a Moodle tab open: it is read, the tasks are sent, and the answer says how many", async (t) => {
-  const bg = await start(t, { tabs: { open: [{ id: 7, url: MOODLE }] }, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ synced: 2 }) }) });
+  const bg = await start(t, { tabs: { open: [{ id: 7, url: MOODLE }] }, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ message: "Synced 2 tasks", received: 2, created: 1, updated: 0, unchanged: 1, filtered_out: 0 }) }) });
   for (const url of [DASHBOARD, "http://localhost:5173/calendar"]) {
     const answer = await bg.fromPage(url);
-    assert.deepEqual(answer, { success: true, data: { status: "SYNCED", syncedCount: 2 } }, url);
+    assert.deepEqual(answer, { success: true, data: { status: "SYNCED", syncedCount: 2, created: 1, updated: 0 } }, url);
   }
   assert.deepEqual(bg.fetches.at(-1).body.tasks.map((task) => task.moodle_id), ["1", "2"]);
   assert.equal(bg.created.length, 0, "no new tab when Moodle is already open");
@@ -60,6 +60,12 @@ test("with no Moodle tab: Moodle opens in a background tab, is read, and the tab
   await flush();
   assert.deepEqual(bg.removed, [9]);
   assert.equal(bg.fetches.length, 1);
+});
+
+test("a Moodle page with no tasks: SYNCED with 0", async (t) => {
+  const bg = await start(t, { tabs: { open: [{ id: 7, url: MOODLE }], forceScrape: () => ({ tasks: [] }) } });
+  assert.deepEqual(await bg.fromPage(), { success: true, data: { status: "SYNCED", syncedCount: 0, created: 0, updated: 0 } });
+  assert.equal(bg.fetches.length, 0);
 });
 
 test("not signed in to Task Hub: says so, and opens nothing", async (t) => {
