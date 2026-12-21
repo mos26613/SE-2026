@@ -286,3 +286,33 @@ def test_password_changed_but_sign_out_failed_gets_200_with_a_warning(client):
     assert r.status_code == 200  # not a 502: a retry would say "must be different from your current password"
     assert r.json()["signed_out_everywhere"] is False
     assert r.json()["message"] == RESET_DONE_NOT_SIGNED_OUT_MESSAGE
+
+
+# --- Bug AB#635: the emailed reset link opened the home page, and could not be used (US 1.1.3, TC AB#612) ---
+
+def test_the_reset_email_uses_the_implicit_flow_so_the_link_carries_the_token():
+    # PKCE (the library's default) would send ?code=pkce_..., which the reset page cannot exchange.
+    r = make_resetter(lambda req: httpx.Response(200), frontend_url="http://localhost:3000")
+    assert r._client.auth._flow_type == "implicit"
+
+
+def test_the_link_goes_to_the_reset_page_of_the_docker_dashboard():
+    sent = {}
+
+    class FakeAuth:
+        def reset_password_for_email(self, email, options):
+            sent["options"] = options
+
+    r = make_resetter(lambda req: httpx.Response(200), frontend_url="http://localhost:3000")
+    r._client = SimpleNamespace(auth=FakeAuth())
+    r.request_reset(EMAIL)
+    assert sent["options"] == {"redirect_to": "http://localhost:3000/reset-password"}
+
+
+def test_a_missing_frontend_url_is_warned_about_on_startup(caplog):
+    with caplog.at_level("WARNING", logger="task-api"):
+        assert auth_module.warn_if_no_frontend_url(supabase_settings()) is True
+    assert "FRONTEND_URL is not set" in caplog.text
+    assert auth_module.warn_if_no_frontend_url(supabase_settings(frontend_url="http://localhost:3000")) is False
+    assert auth_module.warn_if_no_frontend_url(Settings(_env_file=None, supabase_url="")) is False  # dev mode
+

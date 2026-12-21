@@ -77,9 +77,10 @@ class Settings(BaseSettings):
     enforce_https: bool = False
     hsts_max_age_seconds: int = Field(31_536_000, ge=0)  # one year
 
-    # Where the link in the verification email sends a new student (the dashboard's address).
-    # Empty = use the "Site URL" from the Supabase dashboard. To change it, also add the address under
-    # Authentication -> URL Configuration -> Redirect URLs in Supabase.
+    # The dashboard's address. The verification email links to it, and the password reset email to
+    # FRONTEND_URL/reset-password. Empty = the "Site URL" from the Supabase dashboard, the home page, so the
+    # reset link would not open the reset page (a warning is logged on startup). docker compose sets it to
+    # http://localhost:3000. Also add it under Authentication -> URL Configuration -> Redirect URLs in Supabase.
     frontend_url: str = ""
 
     # Safety limit on how many tasks one sync request may send.
