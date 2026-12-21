@@ -185,7 +185,7 @@ All settings and secrets live in one file at the repository root: `.env`. It is 
 | `PROMPT_VERSIONS` | Use another version of an AI prompt, e.g. `chat:v2` (see `docs/prompts.md`). Empty = the active versions | No |
 | `EXTENSION_ORIGINS` | Chrome extension IDs allowed to call the API (US 2.4.4). Empty in dev mode = any extension, empty in production = none | No |
 | `ENFORCE_HTTPS`, `HSTS_MAX_AGE_SECONDS` | HTTPS only, with HSTS, for production behind a TLS proxy (US 2.4.4) | No |
-| `FRONTEND_URL` | Dashboard address the verification email links back to. Also add it in Supabase, Authentication, URL Configuration, Redirect URLs | No |
+| `FRONTEND_URL` | Dashboard address the verification and password reset emails link back to (the reset link opens `FRONTEND_URL/reset-password`). `http://localhost:3000` with docker compose (also its default there). Also add it in Supabase, Authentication, URL Configuration, Redirect URLs. Empty: the emails link to the Supabase Site URL and the reset cannot finish | Yes, outside dev mode |
 | `PORT`, `ENVIRONMENT` | Server settings | No |
 
 The backend reads them with `pydantic-settings` (`backend/app/config.py`), so the code contains no key. In GitHub Actions, secrets come from GitHub Secrets, not from files.
