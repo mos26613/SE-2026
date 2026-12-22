@@ -182,6 +182,7 @@ All settings and secrets live in one file at the repository root: `.env`. It is 
 | `SUPABASE_KEY` | The **anon/public** key (never `service_role`) | Yes |
 | `GEMINI_API_KEY` | Google AI key. Empty = run without the AI step | Yes |
 | `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL`, `GEMINI_TIMEOUT_SECONDS`, `GEMINI_MAX_ATTEMPTS`, `GEMINI_TOTAL_SECONDS` | Gemini behavior. A call times out after `GEMINI_TIMEOUT_SECONDS` (20); timeouts and busy answers are retried up to `GEMINI_MAX_ATTEMPTS` calls (3) while another fits in `GEMINI_TOTAL_SECONDS` (45). Keep the timeout under half the total (minus the backoff), or a timed-out call is never retried | No |
+| `SYNC_AI_SECONDS` | How long a sync waits for the AI (20, at most 25). Tasks without an answer by then are saved without AI fields, and the next sync asks again | No |
 | `CORS_ORIGINS` | Browser addresses allowed to call the API. Exact addresses only, no wildcards (US 1.3.3) | No |
 | `API_RATE_LIMIT_PER_MINUTE` | Requests per minute from one IP address, to the whole API (US 1.3.3). Default 100 | No |
 | `PROMPT_VERSIONS` | Use another version of an AI prompt, e.g. `chat:v2` (see `docs/prompts.md`). Empty = the active versions | No |

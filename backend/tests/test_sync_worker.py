@@ -86,10 +86,23 @@ def test_a_batch_that_hangs_is_given_up_on(monkeypatch):
 
     monkeypatch.setattr(ai_filter, "classify_tasks", hangs_on_first)
     try:
-        results = sync_worker.classify_in_batches(make_tasks(50), settings(gemini_timeout_seconds=0.1))
+        results = sync_worker.classify_in_batches(make_tasks(50), settings(sync_ai_seconds=0.3))
     finally:
         release.set()
     assert len(results) == 25  # the second batch still arrived
+
+
+@pytest.mark.parametrize("count", [1, 200])
+def test_the_whole_ai_step_ends_in_time_for_the_extension(monkeypatch, count):
+    # Bug AB#657: the extension gave up while the server was still waiting for Gemini.
+    release = threading.Event()
+    monkeypatch.setattr(ai_filter, "classify_tasks", lambda batch, s: release.wait(10) and {})
+    started = time.perf_counter()
+    try:
+        assert sync_worker.classify_in_batches(make_tasks(count), settings(sync_ai_seconds=0.3)) == {}
+        assert time.perf_counter() - started < 1.5
+    finally:
+        release.set()
 
 
 def test_small_syncs_and_syncs_without_a_key_make_one_call(monkeypatch):

@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     # staying well inside Gemini's per-minute limits when several students sync at once.
     ai_batch_size: int = Field(25, ge=1, le=200)
     ai_batch_workers: int = Field(4, ge=1, le=16)
+    # How long a sync waits for the AI (Bug AB#657). Then the tasks are saved without the AI fields that are
+    # missing, and the next sync asks for them again. The extension waits 28 s (SYNC_TIMEOUT_MS in
+    # extension/api.js) and Chrome itself stops it at 30, so this leaves 8 s for the database.
+    sync_ai_seconds: float = Field(20.0, gt=0, le=25)
 
     # Checking the login token without a network call (US 1.1.4, see auth.py). Turn the first one off to
     # ask Supabase about every token instead: slower, but a revoked session stops working at once.

@@ -74,7 +74,7 @@ test("after pasting a token, the next page load syncs right away", async (t) => 
   assert.equal(bg.storage.data.syncStatus, "CONNECTED");
 });
 
-test("a server that does not answer is stopped after 15 seconds, and the lock is freed", async (t) => {
+test("a server that does not answer is stopped after 28 seconds, and the lock is freed", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let abortedEarly = null;
   const bg = await loadBackground({
@@ -82,7 +82,7 @@ test("a server that does not answer is stopped after 15 seconds, and the lock is
     fetchImpl: (url, init) => {
       // The request is out: move the clock to just before the limit, then past it.
       setImmediate(() => {
-        t.mock.timers.tick(Api.REQUEST_TIMEOUT_MS - 1);
+        t.mock.timers.tick(Api.SYNC_TIMEOUT_MS - 1);
         abortedEarly = init.signal.aborted;
         t.mock.timers.tick(1);
       });
@@ -95,7 +95,7 @@ test("a server that does not answer is stopped after 15 seconds, and the lock is
   bg.storage.data.lastSyncTime = "2026-12-01T10:00:00.000Z";
 
   const answer = await syncNow(bg);
-  assert.equal(abortedEarly, false, "not stopped before 15 seconds");
+  assert.equal(abortedEarly, false, "not stopped before 28 seconds");
   assert.equal(answer.success, false);
   assert.equal(answer.error, Api.MESSAGES.TIMEOUT);
   assert.equal(bg.storage.data.syncStatus, "ERROR");
