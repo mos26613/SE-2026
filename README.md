@@ -168,6 +168,8 @@ The backend reloads automatically when you edit files in `backend/`. The fronten
 | Is everything healthy? | `docker compose ps` (the backend shows `healthy`) |
 | Stop everything | `docker compose down` |
 
+The ports are open only on this computer (`127.0.0.1`), not to others on the same network, and the dashboard is served with security headers (Bug AB#642, see `docs/security/web-headers.md`).
+
 If a port is already in use (8000 or 3000), stop the other program first. An old container from a previous version of the project can hold port 8000: check with `docker ps`, then `docker compose down`.
 
 ### Secrets and environment variables
