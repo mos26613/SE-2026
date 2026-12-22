@@ -232,8 +232,17 @@ def _generate(
 ANALYSIS_UNAVAILABLE = "The analysis could not be done right now. Please try again."
 
 
+# Bug AB#640: the letter takes the analysis back (appeal_letter.MAX_ANALYSIS_CHARS). Without a cap, a long
+# analysis (many exam pages) could pass that limit, and the letter would refuse our own text. 4,000 tokens is
+# far longer than an analysis needs, and stays well under the letter's limit in Hebrew and in English.
+ANALYSIS_MAX_OUTPUT_TOKENS = 4000
+
+
 def analyze(req: AppealRequest, settings: Settings) -> AppealAnalysis:
-    return read_verdict(_generate(analysis_prompt(settings), _prompt(req), settings, ANALYSIS_UNAVAILABLE))
+    return read_verdict(_generate(
+        analysis_prompt(settings), _prompt(req), settings, ANALYSIS_UNAVAILABLE,
+        max_output_tokens=ANALYSIS_MAX_OUTPUT_TOKENS,
+    ))
 
 
 def _decode_pages(pages: list[str]) -> list[bytes]:
@@ -257,4 +266,7 @@ def analyze_with_pages(req: AppealWithPagesRequest, settings: Settings) -> Appea
     count = len(images)
     intro = f"The student attached {count} exam {'page' if count == 1 else 'pages'}, in order:"
     contents = [_prompt(req) + "\n\n" + intro, *content_guard.to_gemini_parts(images)]
-    return read_verdict(_generate(analysis_prompt(settings, with_pages=True), contents, settings, ANALYSIS_UNAVAILABLE))
+    return read_verdict(_generate(
+        analysis_prompt(settings, with_pages=True), contents, settings, ANALYSIS_UNAVAILABLE,
+        max_output_tokens=ANALYSIS_MAX_OUTPUT_TOKENS,
+    ))

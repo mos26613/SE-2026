@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from google import genai
 
-from app import appeal, main
+from app import appeal, appeal_letter, main
 from app.config import Settings, get_settings
 
 
@@ -189,3 +189,12 @@ def test_the_verdict_says_if_there_are_grounds_and_is_not_shown(client, fake, an
 def test_latex_in_the_analysis_becomes_plain_text(client, fake):
     fake(r"בעמוד 1 חושבו $\lim_{x\to 1}$ ו-$\lim_{x\to \pm\infty}$.")
     assert post(client).json()["analysis"] == "בעמוד 1 חושבו lim x→1 ו-lim x→±∞."
+
+
+def test_the_analysis_is_capped_so_the_letter_can_take_it_back(client, fake):
+    # Bug AB#640: an uncapped analysis of many pages could be longer than the letter accepts.
+    gemini = fake("עילות אפשריות לערעור ...")
+    assert post(client).status_code == 200
+    assert gemini.calls[0]["config"].max_output_tokens == appeal.ANALYSIS_MAX_OUTPUT_TOKENS
+    # Even in English (about 4 characters a token), the longest analysis fits the letter's limit.
+    assert appeal.ANALYSIS_MAX_OUTPUT_TOKENS * 4 < appeal_letter.MAX_ANALYSIS_CHARS

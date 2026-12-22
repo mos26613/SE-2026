@@ -577,7 +577,8 @@ function MarkedText({ id, label, hint, limit, text, ranges, sentLength, error, o
         label={label}
         text={text}
         ranges={ranges}
-        maxLength={limit}
+        // No maxLength (Bug AB#640): the browser would cut a long paste without a word. The whole text
+        // stays, the counter turns red, and Review says how long it is and what the limit is.
         onTextChange={onTextChange}
         onRangesChange={onRangesChange}
       />

@@ -184,6 +184,15 @@ def test_analysis_length_limit(client, fake):
     assert gemini.calls == []
 
 
+def test_a_long_analysis_of_many_pages_is_accepted(client, fake):
+    # Bug AB#640: at 8,000 characters the letter refused a long analysis that our own endpoint wrote.
+    long_analysis = (ANALYSIS + "\n") * (9000 // len(ANALYSIS) + 1)
+    assert len(long_analysis) > 9000
+    gemini = fake(TEXT)
+    assert post(client, analysis=long_analysis).status_code == 200
+    assert long_analysis.strip() in gemini.calls[0]["contents"]
+
+
 def test_without_gemini_key(fake):
     fake("unused")
     main.app.dependency_overrides[get_settings] = lambda: settings(gemini_api_key="")

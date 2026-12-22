@@ -158,3 +158,9 @@ def test_all_pages_together_have_a_size_limit(client, fake, monkeypatch):
 
 def test_the_total_limit_is_well_under_geminis_inline_limit():
     assert appeal.MAX_TOTAL_PAGE_BASE64_CHARS < 100 * 1024 * 1024
+
+
+def test_the_analysis_with_pages_is_capped_too(client, fake):
+    gemini = fake("עילות אפשריות לערעור: בעמוד 2 ...")
+    assert post(client).status_code == 200
+    assert gemini.calls[0]["config"].max_output_tokens == appeal.ANALYSIS_MAX_OUTPUT_TOKENS

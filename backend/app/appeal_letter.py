@@ -39,7 +39,10 @@ from .plain_math import plain_math
 
 log = logging.getLogger(__name__)
 
-MAX_ANALYSIS_CHARS = 8000
+# The analysis comes back from POST /api/appeals/analyze. Its length is capped there
+# (appeal.ANALYSIS_MAX_OUTPUT_TOKENS), so this limit is above anything it returns (Bug AB#640: at 8,000 a
+# long analysis of many exam pages was refused). It still bounds what a request can send.
+MAX_ANALYSIS_CHARS = 20000
 MAX_ARGUMENTS = 6
 BRIEF_ARGUMENTS = 3
 

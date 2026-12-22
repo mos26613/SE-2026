@@ -88,6 +88,23 @@ describe('AppealPage (tasks 163, 165)', () => {
     expect([...document.querySelectorAll('#appeal-assignments option')].map((o) => o.value)).toEqual(['Midterm'])
   })
 
+  it('keeps a long paste whole and says on Review that it is too long, so nothing is cut without a word (Bug AB#640)', async () => {
+    const api = mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await fillValid(user)
+    const long = 'x'.repeat(5000)
+    await user.clear(box("The grader's comments"))
+    await user.click(box("The grader's comments"))
+    await user.paste(long)
+    expect(box("The grader's comments")).toHaveValue(long)
+    expect(box("The grader's comments")).not.toHaveAttribute('maxlength')
+    expect(screen.getByText('5,000 / 4,000 characters')).toHaveClass('error-text')
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    expect(screen.getByText("The grader's comments is too long: 5,000 characters, the limit is 4,000.")).toBeInTheDocument()
+    expect(api.appealCalls()).toHaveLength(0)
+  })
+
   it('shows what is missing and sends nothing', async () => {
     const api = mockApi()
     const user = userEvent.setup()

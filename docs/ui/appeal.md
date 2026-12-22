@@ -28,7 +28,7 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, the letter, User Story 5.4.2 (
 |---|---|
 | Nothing leaves the browser before Send | The form and review steps make no request except loading the course and assignment suggestions (`GET /api/tasks`). The review step is the shared confirm screen (US 5.2.3, `components/ConfirmSend.jsx`): Send is disabled until the student accepts the responsibility statement, `api.js` refuses to send without `confirmed: true`, and the backend refuses any request without it |
 | Marking | Both texts use the marking box from US 5.2.1 (`TextMarker`): selected parts become `[הוסתר]`. Nothing is detected automatically |
-| Validation (task 164) | All four fields are required. Limits: course 200, assignment 300, comments 4,000, answer 8,000 characters, counted on the text that will be sent. Checked in the browser (`src/appeal/validate.js`) and again on the server (`backend/app/appeal.py`) |
+| Validation (task 164) | All four fields are required. Limits: course 200, assignment 300, comments 4,000, answer 8,000 characters, counted on the text that will be sent. A longer paste in the comments or the explanation is kept whole, not cut by the browser: the counter turns red and Review says how long it is (Bug AB#640). Checked in the browser (`src/appeal/validate.js`) and again on the server (`backend/app/appeal.py`) |
 | Suggestions | Course and assignment suggest names from the student's synced tasks. If loading them fails, the fields are plain text boxes |
 | Going back | "Back to edit" keeps everything typed and marked, and clears the confirmation |
 
