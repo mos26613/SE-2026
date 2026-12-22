@@ -195,6 +195,30 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Done/ })).not.toBeInTheDocument())
   })
 
+  it('the Done heading hides and shows the finished tasks, keeps the count, and remembers it (Bug AB#636)', async () => {
+    localStorage.clear()
+    const tasks = [{ ...base, status: 'done' }, { ...base, moodle_id: 'hw4', title: 'Homework 4', status: 'done' }]
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: async () => ({ tasks, summary: { overdue: 0, due_today: 0, due_this_week: 0 } }) })))
+    const { unmount } = renderDashboard()
+    const toggle = await screen.findByRole('button', { name: /^Done \(2\)/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('article', { name: 'Homework 3' })).toBeVisible()
+
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('Show')
+    expect(screen.queryByRole('article', { name: 'Homework 3' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /^Done \(2\)/ })).toBeInTheDocument()
+
+    unmount()
+    renderDashboard()
+    const again = await screen.findByRole('button', { name: /^Done \(2\)/ })
+    expect(again).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(again)
+    expect(await screen.findByRole('article', { name: 'Homework 4' })).toBeVisible()
+    localStorage.clear()
+  })
+
   it('removes a task: it leaves the list, "Show removed tasks" shows it with Restore, and Restore brings it back', async () => {
     let tasks = [{ ...base }, { ...base, moodle_id: 'hw4', title: 'Homework 4' }]
     const fetch = vi.fn((url, options = {}) => {
