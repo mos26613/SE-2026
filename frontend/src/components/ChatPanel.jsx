@@ -192,7 +192,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
     return (
       <button type="button" className="chat-toggle" onClick={() => setOpen(true)} aria-label={t('Open the study assistant')}>
         <Icon name="sparkles" />
-        {t('Ask the assistant')}
+        {t('AI Assistant')}
       </button>
     )
   }

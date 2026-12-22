@@ -217,7 +217,7 @@ export default {
   'Too many at once. Please wait a moment and try again.': 'יותר מדי בקשות בבת אחת. כדאי לחכות רגע ולנסות שוב.',
 
   // --- Study assistant --------------------------------------------------------------------------
-  'Ask the assistant': 'שאל/י את העוזר',
+  'AI Assistant': 'עוזר ה-AI',
   'Open the study assistant': 'פתיחת העוזר הלימודי',
   'Close the study assistant': 'סגירת העוזר הלימודי',
   'Study assistant': 'העוזר הלימודי',
