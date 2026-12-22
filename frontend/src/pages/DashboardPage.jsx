@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { exportTaskToGoogle, fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
@@ -8,7 +8,6 @@ import DeadlineFilter from '../components/DeadlineFilter'
 import Icon from '../components/Icon'
 import SearchBar from '../components/SearchBar'
 import SummaryWidgets from '../components/SummaryWidgets'
-import SyncNowButton from '../components/SyncNowButton'
 import TaskCard from '../components/TaskCard'
 import { useNow } from '../tasks/countdown'
 import { ALL_COURSES, coursesFromTasks, filterByCourse, readSavedCourse, saveCourse, userIdFromToken } from '../tasks/courseFilter'
@@ -23,6 +22,8 @@ import { displayCourseName } from '../tasks/courseName'
 import LanguageToggle from '../components/LanguageToggle'
 import ThemeSwitch from '../components/ThemeSwitch'
 import { dateFormatter, plural, t, useT } from '../i18n'
+// US 2.2.5 (AB#634): loaded after the dashboard, with its own CSS, so the first page stays within its budget.
+const SyncNowButton = lazy(() => import('../components/SyncNowButton'))
 
 const TIME = { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }
 
@@ -253,7 +254,11 @@ export default function DashboardPage({ token }) {
             <Link className="page-button" to="/appeal"><span className="page-button-icon"><Icon name="scale" /></span>{t('Appeal a grade')}</Link>
           </nav>
           {/* US 2.2.5 (AB#634): ask the extension to sync now; the list loads again when it is done. */}
-          {state.status === 'ready' && <SyncNowButton onSynced={load} />}
+          {state.status === 'ready' && (
+            <Suspense fallback={null}>
+              <SyncNowButton onSynced={load} />
+            </Suspense>
+          )}
           {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
         </div>
       </header>

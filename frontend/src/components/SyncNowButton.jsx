@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { askExtensionToSync, extensionIsHere, onExtensionReady } from '../extensionBridge'
 import { useT } from '../i18n'
 import Icon from './Icon'
+import './SyncNowButton.css'
 
 // Moodle's login page, as in the extension (popup.js, US 2.4.2).
 export const MOODLE_LOGIN_URL = 'https://moodle.jct.ac.il/login/index.php'

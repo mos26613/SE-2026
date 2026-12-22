@@ -478,26 +478,6 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .task-card.removed { opacity: 0.6; }
 .removed-toggle { margin: 0.25rem 0 0.5rem; }
 
-/* US 2.2.5 (AB#634): "Sync from Moodle" on the row of page buttons, before the search, and its answer under it. */
-.header-row .sync-now { margin-inline-start: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 0.3rem; }
-.header-row .sync-now + .search-bar { margin-inline-start: 0; }
-.sync-now-button { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.9rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--accent); box-shadow: var(--shadow-sm); font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
-.sync-now-button:hover:not(:disabled) { background: var(--accent-soft); }
-.sync-now-button.syncing .icon { animation: sync-spin 1s linear infinite; }
-@keyframes sync-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .sync-now-button.syncing .icon { animation: none; } }
-.sync-now-message { margin: 0; max-width: 22rem; font-size: 0.8rem; color: var(--muted); text-align: end; }
-.sync-now-message.ok { color: var(--ok); }
-.sync-now-message.error { color: var(--danger); }
-.sync-now-message a { white-space: nowrap; }
-@media (max-width: 599px) {
-  /* On a phone: a line of its own under the page buttons, which keep the search beside them. */
-  .header-row { flex-wrap: wrap; }
-  .header-row .page-buttons { flex: 1 1 0; min-width: 0; }
-  .header-row .sync-now { order: 3; flex-basis: 100%; margin-inline-start: 0; align-items: flex-start; }
-  .sync-now-message { text-align: start; max-width: none; }
-}
-
 /* ---------- Bug AB#631: the card's actions as icons, a ⋯ menu, and the note's own pencil and trash ---------- */
 .icon-button {
   display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0;
