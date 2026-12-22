@@ -1,4 +1,4 @@
--- Undoes 20261222203000_search_without_trash.sql: search_tasks() as in 20261206120000_task_search.sql.
+-- Undoes 20261222200000_search_without_trash.sql: search_tasks() as in 20261206120000_task_search.sql.
 -- No data is changed.
 
 create or replace function public.search_tasks(
