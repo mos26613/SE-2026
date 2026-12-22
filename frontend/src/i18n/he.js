@@ -196,6 +196,8 @@ export default {
   'Found in the description:': 'נמצא בתיאור:',
   'My notes': 'ההערות שלי',
   'Add note': 'הוסף הערה',
+  'Show': 'הצג',
+  'Hide': 'הסתר',
   'Edit notes': 'עריכת ההערות',
   'Delete note': 'מחיקת ההערה',
   'Could not save. Please try again.': 'לא ניתן היה לשמור. אפשר לנסות שוב.',

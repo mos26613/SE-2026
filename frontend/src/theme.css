@@ -530,3 +530,12 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .labeled-button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .task-footer .labeled-button.done-toggle { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
 .task-footer .labeled-button.done-toggle:hover:not(:disabled) { background: var(--ok); color: var(--card); }
+
+/* AB#636: the Done heading folds the section away; the chevron turns down while it is open. */
+.section-toggle { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.5rem; margin-inline-start: -0.5rem; border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.section-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+.section-chevron { transition: transform 0.15s; }
+.section-toggle[aria-expanded="true"] .section-chevron { transform: rotate(90deg); }
+:where([dir="rtl"]) .section-toggle[aria-expanded="false"] .section-chevron { transform: scaleX(-1); }
+.section-toggle-hint { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent); font-size: 0.78rem; }
+.task-list[hidden] { display: none; }

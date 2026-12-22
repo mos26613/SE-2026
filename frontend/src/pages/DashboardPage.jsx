@@ -15,6 +15,7 @@ import { formatDeadline } from '../format'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
 import { groupIntoSections } from '../tasks/sections'
+import { readDoneHidden, saveDoneHidden } from '../tasks/doneSection'
 import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
 import { displayCourseName } from '../tasks/courseName'
@@ -68,6 +69,13 @@ export default function DashboardPage({ token }) {
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
   const [showRemoved, setShowRemoved] = useState(false) // Bug AB#597
+  const [doneHidden, setDoneHidden] = useState(readDoneHidden) // Bug AB#636
+  const toggleDone = () => {
+    setDoneHidden((hidden) => {
+      saveDoneHidden(!hidden)
+      return !hidden
+    })
+  }
   // The deadline filter is the URL's (US 4.2.2): a reload or a shared link shows the same view.
   // replace: changing the filter doesn't fill the browser history with one entry per click.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -330,9 +338,25 @@ export default function DashboardPage({ token }) {
               {groupIntoSections(shown, now).map((section) => (
                 <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
                   <h2 id={`section-${section.key}`} className="section-title">
-                    {t(section.label)} <span className="section-count">({section.tasks.length})</span>
+                    {section.key === 'done' ? (
+                      // Bug AB#636: the Done heading folds the section away (and back); the count stays.
+                      <button type="button" className="section-toggle" aria-expanded={!doneHidden} aria-controls="done-tasks" onClick={toggleDone}>
+                        <Icon name="chevronRight" className="section-chevron" />
+                        {t(section.label)} <span className="section-count">({section.tasks.length})</span>
+                        <span className="section-toggle-hint">{doneHidden ? t('Show') : t('Hide')}</span>
+                      </button>
+                    ) : (
+                      <>
+                        {t(section.label)} <span className="section-count">({section.tasks.length})</span>
+                      </>
+                    )}
                   </h2>
-                  <ul className="task-list" aria-label={t(section.label)}>
+                  <ul
+                    className="task-list"
+                    id={section.key === 'done' ? 'done-tasks' : undefined}
+                    hidden={section.key === 'done' && doneHidden}
+                    aria-label={t(section.label)}
+                  >
                     {section.tasks.map((task) => (
                       <li key={task.moodle_id}>
                         <TaskCard
