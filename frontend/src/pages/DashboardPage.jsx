@@ -14,7 +14,7 @@ import { ALL_COURSES, coursesFromTasks, filterByCourse, readSavedCourse, saveCou
 import { formatDeadline } from '../format'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
-import { groupIntoSections } from '../tasks/sections'
+import { groupIntoSections, inTrash } from '../tasks/sections'
 import { readDoneHidden, saveDoneHidden } from '../tasks/doneSection'
 import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
@@ -35,8 +35,8 @@ const coursesText = (n) => plural(n, '1 course', '{n} courses')
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, the sync badge and Sign out in the corner, then Calendar and Appeal a grade as
- *     two buttons with icons (Bugs AB#617, AB#621); Google Calendar and the export are tabs of the Calendar page (US 4.3.5, AB#607))
+ *   header (title, the sync badge and Sign out in the corner, then Calendar, Appeal a grade and
+ *     Trash (US 4.1.6, with the number of tasks in it) as buttons with icons (Bugs AB#617, AB#621); Google Calendar and the export are tabs of the Calendar page (US 4.3.5, AB#607))
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
@@ -68,7 +68,6 @@ export default function DashboardPage({ token }) {
   const navigate = useNavigate()
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
-  const [showRemoved, setShowRemoved] = useState(false) // Bug AB#597
   const [doneHidden, setDoneHidden] = useState(readDoneHidden) // Bug AB#636
   const toggleDone = () => {
     setDoneHidden((hidden) => {
@@ -191,9 +190,9 @@ export default function DashboardPage({ token }) {
   // task that passes its deadline while the page is open moves to Overdue without a reload.
   // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
   const now = new Date(useNow())
-  // Tasks the student removed (Bug AB#597) are hidden unless "Show removed" is on.
-  const removedCount = state.tasks.filter((t) => t.status === 'dismissed').length
-  const listed = showRemoved ? state.tasks : state.tasks.filter((t) => t.status !== 'dismissed')
+  // Tasks in the trash (US 4.1.6) are only on the Trash page; the dashboard shows how many there are.
+  const listed = state.tasks.filter((t) => !inTrash(t))
+  const trashCount = state.tasks.length - listed.length
   const courses = coursesFromTasks(listed)
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
@@ -226,7 +225,7 @@ export default function DashboardPage({ token }) {
             <h1>{t('My tasks')}</h1>
           </div>
         </div>
-        {/* Bug AB#621: the sync badge and Sign out in the top corner; the two pages as two buttons
+        {/* Bug AB#621: the sync badge and Sign out in the top corner; the pages as buttons
             of their own under the title. Bug AB#626: the language button next to Sign out. */}
         <div className="header-corner">
           {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
@@ -245,11 +244,13 @@ export default function DashboardPage({ token }) {
             </button>
           </div>
         </div>
-        {/* The two pages and the search magnifier on one row (Bug AB#622): the search opens in place. */}
+        {/* The three pages and the search magnifier on one row (Bug AB#622): the search opens in place. */}
         <div className="header-row">
           <nav className="header-links page-buttons" aria-label={t('Dashboard')}>
             <Link className="page-button" to="/calendar"><span className="page-button-icon"><Icon name="calendar" /></span>{t('Calendar')}</Link>
             <Link className="page-button" to="/appeal"><span className="page-button-icon"><Icon name="scale" /></span>{t('Appeal a grade')}</Link>
+            {/* US 4.1.6: the tasks the student moved to the trash, with how many there are. */}
+            <Link className="page-button" to="/trash"><span className="page-button-icon"><Icon name="trash" /></span>{t('Trash')}{trashCount > 0 && ` (${trashCount})`}</Link>
           </nav>
           {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
         </div>
@@ -305,7 +306,6 @@ export default function DashboardPage({ token }) {
             search={search}
             filter={filter}
             course={activeCourse}
-            showRemoved={showRemoved}
             filterText={filterText}
             now={now}
             saveTask={saveTask}
@@ -314,7 +314,7 @@ export default function DashboardPage({ token }) {
           />
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && shown.length === 0 && (
+        {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && listed.length > 0 && shown.length === 0 && (
           <div className="status empty" role="status" aria-live="polite">
             <h2>{t('No tasks {filter}', { filter: filterText })}</h2>
             <p>{t('None of your {n} tasks matches the filters.', { n: listed.length })}</p>
@@ -322,12 +322,11 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && removedCount > 0 && !searching && (
-          <p className="removed-toggle">
-            <button type="button" className="link-button" aria-pressed={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
-              {showRemoved ? t('Hide removed tasks') : t('Show removed tasks ({n})', { n: removedCount })}
-            </button>
-          </p>
+        {state.status === 'ready' && listed.length === 0 && trashCount > 0 && !searching && (
+          <div className="status empty">
+            <h2>{t('No tasks on your dashboard')}</h2>
+            <p>{t('All your tasks are in the trash. You can restore them from there.')}</p>
+          </div>
         )}
 
         {state.status === 'ready' && shown.length > 0 && !searching && (
@@ -387,11 +386,11 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, course, showRemoved, filterText, now, saveTask, calendarFor, onClearFilter }) {
+function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, onClearFilter }) {
   const { status, query, error } = search
   // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
   const filtering = isFiltering(filter, now) || course !== ALL_COURSES
-  const found = showRemoved ? search.tasks : search.tasks.filter((t) => t.status !== 'dismissed') // Bug AB#597
+  const found = search.tasks.filter((t) => !inTrash(t)) // US 4.1.6
   const tasks = filterByCourse(filterTasks(found, filter, now), course)
   const hiddenByFilter = found.length - tasks.length
   const firstSearch = status === 'searching' && search.tasks.length === 0

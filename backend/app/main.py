@@ -48,8 +48,10 @@ from .routers import google as google_router
 from .routers import chat as chat_router
 from .routers import semester as semester_router
 from .routers import reminders as reminders_router
+from .semester import SemesterStore
 from .summary import CalendarStatus, DashboardData, TaskSummary, summarize
 from .transport import HttpsOnlyMiddleware, cors_options
+from .trash import empty_before
 
 
 def _configure_logging() -> None:
@@ -254,6 +256,7 @@ def sync_tasks(
     settings: Settings = Depends(get_settings),
     google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
     calendar_client: google_calendar.CalendarClient = Depends(get_calendar_client),
+    semester_store: SemesterStore = Depends(semester_router.get_semester_store),
 ):
     """Called by the Chrome extension with every assignment it found on Moodle.
 
@@ -324,6 +327,8 @@ def sync_tasks(
         _log_db_failure("Saving tasks failed", "upsert", user, len(to_save), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
 
+    _empty_old_trash(user, store, semester_store)
+
     # Every sync that read tasks moves "Last update from Moodle", even when nothing changed (Bug AB#637).
     # An empty list does not: it can also be a page the extension could not read.
     if unique:
@@ -347,6 +352,14 @@ def sync_tasks(
     )
     _log_sync_finished(user, response, len(unique), len(to_save), started)
     return response
+
+
+def _empty_old_trash(user: CurrentUser, store: TaskStore, semester_store: SemesterStore) -> None:
+    """Empty the trash once a semester (US 4.1.6, see trash.py). A failure only waits for the next sync."""
+    try:
+        store.empty_trash(user.id, empty_before(semester_store.get(user.id), datetime.now(timezone.utc)))
+    except Exception:
+        log.exception("Emptying the trash failed")
 
 
 # --- Sync logs (US 3.2.4) ------------------------------------------------------------------------
@@ -473,9 +486,9 @@ def update_task(
     store: TaskStore = Depends(get_store),
 ):
     """Called by the dashboard (US 3.3.3): save the student's notes, hide the "deadline changed" notice,
-    or mark the task done / open again (Bug AB#597).
+    mark the task done / open again (Bug AB#597), move it to the trash or delete it from there (US 4.1.6).
 
-    Only `notes`, `acknowledge_deadline_change` and `status` are accepted. The title, the description and the
+    Only `notes`, `acknowledge_deadline_change`, `status` and `hidden` are accepted. The title, the description and the
     deadline belong to Moodle, and the sync keeps them up to date without touching the notes.
     Returns the task as it is now saved.
     """

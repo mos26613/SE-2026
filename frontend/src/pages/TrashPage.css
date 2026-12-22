@@ -1,0 +1,18 @@
+/* The Trash page (US 4.1.6). Its own file, loaded with the page. */
+.trash-notice { margin: 0.5rem 0; color: var(--ok); font-weight: 600; outline: none; }
+.trash-notice:empty { margin: 0; }
+.trash-list { list-style: none; margin: 0.75rem 0 0; padding: 0; background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-sm); }
+.trash-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; padding: 0.9rem 1.1rem; }
+.trash-list > li + li { border-top: 1px solid var(--border); }
+.trash-task { flex: 1 1 18rem; min-width: 0; }
+.trash-task h2 { margin: 0 0 0.15rem; font-size: 1.02rem; overflow-wrap: anywhere; }
+.trash-task p { margin: 0; color: var(--muted); font-size: 0.88rem; }
+/* dir="auto" picks the reading direction of the text; the line itself stays on the page's side. */
+[dir="ltr"] .trash-task > [dir] { text-align: left; }
+[dir="rtl"] .trash-task > [dir], [dir="rtl"] .trash-notice { text-align: right; }
+.trash-actions, .trash-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.trash-page .trash-delete { color: var(--danger); }
+.trash-confirm { flex: 1 1 100%; justify-content: flex-end; padding: 0.75rem 0.9rem; border: 1px solid var(--danger); border-radius: 10px; }
+.trash-confirm p { flex: 1 1 18rem; margin: 0; overflow-wrap: anywhere; }
+.danger-button, .danger-button:hover:not(:disabled) { background: #c62828; border-color: #c62828; color: #ffffff; }
+.trash-list .error-text { flex-basis: 100%; }

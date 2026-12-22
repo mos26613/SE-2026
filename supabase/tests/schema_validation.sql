@@ -48,13 +48,22 @@ begin
     null;
   end;
 
-  -- 6. Status accepts only open or done.
+  -- 6. Status accepts only open, done or dismissed.
   begin
     insert into public.tasks (user_id, moodle_id, title, status) values (u1, 'a-3', 'Bad status', 'late');
     raise exception 'check 6 failed: an invalid status was accepted';
   exception when check_violation then
     null;
   end;
+
+  -- 6b. Only a task in the trash can be hidden (US 4.1.6).
+  begin
+    insert into public.tasks (user_id, moodle_id, title, hidden) values (u1, 'a-4', 'Hidden but open', true);
+    raise exception 'check 6b failed: an open task was hidden';
+  exception when check_violation then
+    null;
+  end;
+  insert into public.tasks (user_id, moodle_id, title, status, hidden) values (u1, 'a-4', 'Deleted from the trash', 'dismissed', true);
 
   -- 7. Deleting a course deletes its tasks, and only those.
   delete from public.courses where user_id = u1 and moodle_course_id = 100;

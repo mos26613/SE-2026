@@ -30,7 +30,6 @@ const PATHS = {
   chevronLeft: ['M15 18l-6-6 6-6'],
   chevronRight: ['M9 18l6-6-6-6'],
   close: ['M18 6L6 18', 'M6 6l12 12'],
-  hide: [CIRCLE, 'M5 19L19 5'],
   logout: ['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'M16 17l5-5-5-5', 'M21 12H9'],
   monitor: ['M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8 20h8', 'M12 16v4'],
   more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
