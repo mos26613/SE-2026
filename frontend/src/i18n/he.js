@@ -195,7 +195,7 @@ export default {
   'Updated on Moodle': 'עודכן ב-Moodle',
   'Found in the description:': 'נמצא בתיאור:',
   'My notes': 'ההערות שלי',
-  'Add note': 'הוסף הערה',
+  'Add note': 'הוספת הערה',
   'Edit notes': 'עריכת ההערות',
   'Delete note': 'מחיקת ההערה',
   'Could not save. Please try again.': 'לא ניתן היה לשמור. אפשר לנסות שוב.',
