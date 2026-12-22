@@ -1,4 +1,4 @@
--- Rollback of 20261222080000_users_last_synced_at.sql (US 1.2.3, task AB#219). See the semester_settings
+-- Rollback of 20261222071500_users_last_synced_at.sql (US 1.2.3, task AB#219). See the semester_settings
 -- rollback for how these files are used. Removes only the time of the last sync.
 
 alter table public.users drop column if exists last_synced_at;
