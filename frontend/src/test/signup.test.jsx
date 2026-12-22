@@ -50,22 +50,93 @@ describe('SignupPage', () => {
     expect(JSON.parse(init.body)).toEqual({ email: 'new@student.ac.il', password: 'Secret123' })
   })
 
-  it('checks a weak password in the browser and sends nothing', async () => {
-    await fillIn({ password: 'secret12' })
-    expect(await screen.findByRole('alert')).toHaveTextContent(PASSWORD_RULES)
+  it('opens the form step by step: email, then password, then repeat, then Create account (review of #116)', async () => {
+    render(<MemoryRouter><SignupPage /></MemoryRouter>)
+    const pw = screen.getByLabelText('Password')
+    const repeat = screen.getByLabelText('Repeat password')
+    const create = screen.getByRole('button', { name: 'Create account' })
+    expect(pw).toBeDisabled()
+    expect(repeat).toBeDisabled()
+    expect(create).toBeDisabled()
+    expect(screen.getByText('Enter a valid email first.')).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('Email'), 'new@student.ac.il')
+    expect(pw).toBeEnabled()
+    expect(repeat).toBeDisabled()
+    expect(screen.getByText('First choose a password that meets every rule.')).toBeInTheDocument()
+
+    await userEvent.type(pw, 'Secret123')
+    expect(repeat).toBeEnabled()
+    expect(create).toBeDisabled()
+
+    await userEvent.type(repeat, 'Secret123')
+    expect(screen.getByText('The passwords match.')).toBeInTheDocument()
+    expect(create).toBeEnabled()
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('checks the email in the browser and sends nothing', async () => {
-    await fillIn({ email: 'not-an-email' })
-    expect(await screen.findByRole('alert')).toHaveTextContent('Please enter a valid email address.')
-    expect(fetch).not.toHaveBeenCalled()
+  it('ticks the password rules while typing', async () => {
+    render(<MemoryRouter><SignupPage /></MemoryRouter>)
+    await userEvent.type(screen.getByLabelText('Email'), 'new@student.ac.il')
+    const rules = () => screen.getAllByRole('listitem').map((li) => li.textContent)
+    expect(rules()).toEqual(['○ At least 8 characters(missing)', '○ An uppercase letter (A-Z)(missing)', '○ A digit (0-9)(missing)'])
+    await userEvent.type(screen.getByLabelText('Password'), 'secret1')
+    expect(rules()).toEqual(['○ At least 8 characters(missing)', '○ An uppercase letter (A-Z)(missing)', '✓ A digit (0-9)(done)'])
+    await userEvent.type(screen.getByLabelText('Password'), 'S')
+    expect(rules().every((r) => r.startsWith('✓'))).toBe(true)
   })
 
-  it('asks for the same password twice', async () => {
-    await fillIn({ confirm: 'Secret124' })
-    expect(await screen.findByRole('alert')).toHaveTextContent('The two passwords do not match.')
-    expect(fetch).not.toHaveBeenCalled()
+  it('shows the email message under the email box while typing or after leaving it, and clears it when fixed', async () => {
+    render(<MemoryRouter><SignupPage /></MemoryRouter>)
+    const box = screen.getByLabelText('Email')
+    await userEvent.type(box, 'student')
+    expect(screen.queryByText('Please enter a valid email address.')).not.toBeInTheDocument() // still typing
+    await userEvent.tab()
+    expect(screen.getByText('Please enter a valid email address.')).toBeInTheDocument()
+    expect(box).toHaveAttribute('aria-invalid', 'true')
+    await userEvent.type(box, '@campus.ac.il')
+    expect(screen.queryByText('Please enter a valid email address.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Password')).toBeEnabled()
+  })
+
+  it('says at once when the two passwords differ, and locks Create account', async () => {
+    render(<MemoryRouter><SignupPage /></MemoryRouter>)
+    await userEvent.type(screen.getByLabelText('Email'), 'new@student.ac.il')
+    await userEvent.type(screen.getByLabelText('Password'), 'Secret123')
+    await userEvent.type(screen.getByLabelText('Repeat password'), 'Secret12')
+    expect(screen.getByText('The two passwords do not match.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Repeat password'), '3')
+    expect(screen.queryByText('The two passwords do not match.')).not.toBeInTheDocument()
+    expect(screen.getByText('The passwords match.')).toBeInTheDocument()
+  })
+
+  it('never shows two messages for one field, and no message stays behind after a change (review of #116)', async () => {
+    render(<MemoryRouter><SignupPage /></MemoryRouter>)
+    const messages = () => screen.queryAllByText((_, el) => el?.classList?.contains('field-message')).map((el) => el.textContent)
+    const steps = [
+      ['Email', 'bad'], ['Email', '{Tab}'], ['Email', '@x.co'],
+      ['Password', 'abc'], ['Password', 'DEFGH1'], ['Repeat password', 'abcDEF'],
+      ['Password', '{Backspace}'], ['Password', '1'], ['Repeat password', 'GH1'],
+    ]
+    for (const [label, keys] of steps) {
+      await userEvent.click(screen.getByLabelText(label))
+      await userEvent.keyboard(keys)
+      const shown = messages()
+      expect(new Set(shown).size).toBe(shown.length) // the same message never twice
+      expect(shown.length).toBeLessThanOrEqual(3) // at most one per field
+      expect(screen.queryByText(PASSWORD_RULES)).not.toBeInTheDocument() // the long rule text is now the checklist
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument() // the alert is only for the server
+    }
+    expect(screen.getByText('The passwords match.')).toBeInTheDocument()
+  })
+
+  it("clears the server's message when a field changes", async () => {
+    fetch.mockResolvedValue(fail(400, { detail: 'An account with this email already exists. Try logging in instead.' }))
+    await fillIn()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Email'), 'x')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it("shows the server's message when the server finds the password weak", async () => {

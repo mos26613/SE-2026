@@ -69,6 +69,8 @@ async def lifespan(app: FastAPI):
     _configure_logging()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
+    # Reset and verification emails need FRONTEND_URL to link back to the dashboard.
+    auth_router.warn_if_no_frontend_url(get_settings())
     yield
     # Close the shared HTTPS connections to Supabase (US 1.2.4, supabase_http.py).
     supabase_http.close_all()
@@ -263,8 +265,11 @@ def sync_tasks(
     rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
     # No due date from the extension means "Moodle showed none", which can also be a page we could not
     # read. Like an empty description, it never erases a deadline we already have: only a new date
-    # replaces one.
+    # replaces one. The exception is no_due_date (Bug AB#638): the lecturer removed the deadline.
+    removed = {t.moodle_id for t in unique if t.no_due_date and t.due_date is None}
     for row in rows:
+        if row["moodle_id"] in removed:
+            continue
         saved = stored.get(row["moodle_id"])
         if row["due_date"] is None and saved and saved.get("due_date"):
             row["due_date"] = saved["due_date"]
