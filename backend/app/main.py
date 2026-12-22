@@ -275,11 +275,15 @@ def sync_tasks(
     After saving, the Google Calendar events of exported tasks that changed are updated (US 3.3.2);
     a failure there never fails the sync, see google_calendar.refresh_exported().
     """
-    if len(body.tasks) > settings.max_tasks_per_sync:
+    if len(body.tasks) + len(body.skipped) > settings.max_tasks_per_sync:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"Too many tasks in one sync (max {settings.max_tasks_per_sync})",
         )
+
+    if body.skipped:
+        # Which fields and why, never their values.
+        log.warning("Sync: %d invalid tasks left out: %s", len(body.skipped), body.skipped[:10])
 
     started = time.perf_counter()
     # The same assignment twice in one batch: keep the last copy.
@@ -353,9 +357,10 @@ def sync_tasks(
 
     response = SyncResponse(
         message=_sync_message(len(body.tasks)),
-        received=len(body.tasks),
+        received=len(body.tasks) + len(body.skipped),
         created=len(diff.new),
         updated=len(diff.modified),
+        skipped=len(body.skipped),
         unchanged=len(diff.unchanged),
         filtered_out=sum(1 for r in ai_results.values() if not r.is_relevant),
         ai_applied=bool(ai_results),
@@ -388,6 +393,7 @@ def _log_sync_finished(user: CurrentUser, response: SyncResponse, unique: int, w
     counts = {
         "user_id": user.id,
         "received": response.received,
+        "skipped": response.skipped,
         "unique": unique,
         "new": response.created,  # not "created": that name is taken on a LogRecord (its timestamp)
         "updated": response.updated,

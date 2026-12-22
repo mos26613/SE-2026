@@ -8,10 +8,18 @@ from datetime import datetime, timezone
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, HttpUrl, PrivateAttr, ValidationError, field_validator, model_validator
+)
 
 # Moodle shows deadlines in local time. A date sent without a time zone is treated as Israel time.
 LOCAL_TIMEZONE = ZoneInfo("Asia/Jerusalem")
+
+# A due date outside these years is a misread date. The extension's page reader has the same range, and a
+# date at the edge of the calendar (year 9999) can't even be moved to another time zone (Bug AB#648).
+DUE_YEARS = range(2000, 2101)
+# The largest number that fits the moodle_course_id column (int).
+MAX_COURSE_ID = 2**31 - 1
 
 
 class TaskIn(BaseModel):
@@ -21,7 +29,7 @@ class TaskIn(BaseModel):
     title: str = Field(..., min_length=1, max_length=500)
     course_name: Optional[str] = Field(None, max_length=300)
     moodle_course_id: Optional[int] = Field(
-        None, ge=0, description="Moodle's own ID for the course (links the task to the courses table)"
+        None, ge=0, le=MAX_COURSE_ID, description="Moodle's own ID for the course (links the task to the courses table)"
     )
     description: Optional[str] = Field(None, max_length=10_000)
     due_date: Optional[datetime] = Field(None, description="ISO 8601, e.g. 2026-12-01T23:59:00+02:00")
@@ -32,11 +40,17 @@ class TaskIn(BaseModel):
     )
     moodle_url: Optional[HttpUrl] = None
 
+    @field_validator("title", "course_name", "description")
+    @classmethod
+    def _drop_nul(cls, value: Optional[str]) -> Optional[str]:
+        # Postgres can't store this invisible character: one of them failed the whole sync (Bug AB#648).
+        return value.replace("\x00", "") if value else value
+
     @field_validator("moodle_id", "title")
     @classmethod
     def _not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Must not be blank")
+        if not value.strip() or "\x00" in value:
+            raise ValueError("Must not be blank or hold a NUL character")
         return value
 
     @field_validator("due_date")
@@ -44,13 +58,43 @@ class TaskIn(BaseModel):
     def _assume_local_time(cls, value: Optional[datetime]) -> Optional[datetime]:
         # Without this, "2026-12-06T10:00:00" and "2026-12-06T10:00:00+02:00" can't be
         # compared or sorted, and the database would store the first one 2 hours off (as UTC).
+        if value is not None and value.year not in DUE_YEARS:
+            raise ValueError(f"The year must be between {DUE_YEARS[0]} and {DUE_YEARS[-1]}")
         if value is not None and value.tzinfo is None:
             return value.replace(tzinfo=LOCAL_TIMEZONE)
         return value
 
 
 class SyncRequest(BaseModel):
+    """The tasks of one sync. An invalid task is left out and the others are saved (Bug AB#648). Only when
+    every task is invalid, or the request itself is, the whole request is refused with 422."""
+
     tasks: list[TaskIn] = Field(..., description="All assignments the extension found in this scan")
+
+    # What was wrong with the tasks that were left out: one list of (field, reason) per task. No values.
+    _skipped: list[list[tuple[str, str]]] = PrivateAttr(default_factory=list)
+
+    @property
+    def skipped(self) -> list[list[tuple[str, str]]]:
+        return self._skipped
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _leave_out_invalid_tasks(cls, data, handler):
+        try:
+            return handler(data)
+        except ValidationError as error:
+            problems: dict[int, list[tuple[str, str]]] = {}
+            for e in error.errors(include_input=False, include_url=False):
+                loc = e["loc"]
+                if len(loc) < 2 or loc[0] != "tasks" or not isinstance(loc[1], int):
+                    raise  # the request itself is wrong, not one of its tasks
+                problems.setdefault(loc[1], []).append((str(loc[2]) if len(loc) > 2 else "task", e["type"]))
+            if len(problems) == len(data["tasks"]):
+                raise
+            body = handler({**data, "tasks": [t for i, t in enumerate(data["tasks"]) if i not in problems]})
+            body._skipped = list(problems.values())
+            return body
 
 
 class AIResult(BaseModel):
@@ -170,6 +214,7 @@ class SyncResponse(BaseModel):
     updated: int = Field(
         ..., description="Saved tasks whose title, description or due date changed on Moodle (flagged as modified)"
     )
+    skipped: int = Field(0, description="Invalid tasks (for example without a title) that were left out, not saved")
     unchanged: int = Field(0, description="Saved tasks that came back identical; not rewritten")
     filtered_out: int = Field(..., description="Tasks Gemini marked as not relevant (still saved, hidden by default)")
     ai_applied: bool = Field(..., description="False if Gemini was skipped or failed; tasks were saved anyway")
