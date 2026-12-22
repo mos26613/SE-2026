@@ -15,7 +15,7 @@ import { plural, t, useT } from '../i18n'
  *
  * Nothing is detected automatically and nothing leaves the browser here. "Continue" flattens
  * the marked pages into plain PNG images with the marks burned in (5.2.2, AB#557, see
- * redaction/flatten.js), or replaces marked text with [הוסתר], and shows the confirm screen
+ * redaction/flatten.js), or replaces marked text with [hidden] ([הוסתר] in Hebrew), and shows the confirm screen
  * (5.2.3, AB#562, components/ConfirmSend.jsx): exactly those images or that text, and the
  * responsibility statement. "Back to marking" returns here with every mark kept.
  *
