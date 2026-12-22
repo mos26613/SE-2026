@@ -25,6 +25,9 @@ from .config import Settings
 log = logging.getLogger(__name__)
 
 HIDDEN_TEXT = "[הוסתר]"  # what the dashboard puts in place of a marked part
+# The dashboard writes the marker in the student's language (Bug AB#626): [hidden] in English. The prompts name
+# one marker, so the English one is turned into HIDDEN_TEXT before anything reaches Gemini.
+HIDDEN_TEXT_EN = "[hidden]"
 MAX_COURSE_CHARS = 200
 MAX_ASSIGNMENT_CHARS = 300
 MAX_COMMENTS_CHARS = 4000
@@ -80,7 +83,7 @@ class AppealRequest(BaseModel):
         value = value.strip()
         if not value:
             raise ValueError("This field is required")
-        return value
+        return value.replace(HIDDEN_TEXT_EN, HIDDEN_TEXT)
 
 
 class AppealWithPagesRequest(AppealRequest):

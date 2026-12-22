@@ -69,9 +69,9 @@ describe('groupIntoSections', () => {
     expect(sections[1].tasks.map((t) => t.moodle_id)).toEqual(['done-past', 'done-none'])
   })
 
-  it('puts removed tasks in "Removed", after "Done" (Bug 597)', () => {
+  it('leaves out tasks in the trash (US 4.1.6)', () => {
     const sections = groupIntoSections([{ ...task('gone', '2026-12-03T20:00:00+02:00'), status: 'dismissed' }, { ...task('done', null), status: 'done' }], NOW)
-    expect(sections.map((s) => s.label)).toEqual(['Done', 'Removed'])
+    expect(sections.map((s) => s.label)).toEqual(['Done'])
   })
 
   it('returns no sections for no tasks', () => {

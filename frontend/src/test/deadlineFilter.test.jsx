@@ -10,6 +10,7 @@ vi.mock('../supabase', () => ({
 
 import DashboardPage from '../pages/DashboardPage'
 import { SEARCH_DELAY_MS } from '../components/SearchBar'
+import DeadlineFilter from '../components/DeadlineFilter'
 
 // "Now" is Wednesday 9 December 2026, 10:00 in Israel. This week = the next 7 days, until 16 December 10:00.
 const NOW = new Date('2026-12-09T10:00:00+02:00')
@@ -186,5 +187,17 @@ describe('Combined with the search box (Task 66)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show all tasks' }))
     expect(address()).toBe('/')
     expect(await screen.findByRole('list', { name: 'Matching tasks' })).toBeInTheDocument()
+  })
+})
+
+// Found by the filters system test while working on Bug AB#631: typing From and then To before the
+// dashboard drew the new From sent a To change built on the old, empty From, which erased From in the URL.
+describe('the custom range, changed quickly', () => {
+  it('keeps From when To is changed before the page is drawn again', () => {
+    const onChange = vi.fn() // the parent does not re-render, as when it is still busy
+    render(<DeadlineFilter filter={{ range: 'custom', from: '', to: '' }} onChange={onChange} />)
+    fireEvent.change(screen.getByLabelText('From', { exact: true }), { target: { value: '2026-12-21' } })
+    fireEvent.change(screen.getByLabelText('To', { exact: true }), { target: { value: '2026-12-28' } })
+    expect(onChange).toHaveBeenLastCalledWith({ range: 'custom', from: '2026-12-21', to: '2026-12-28' })
   })
 })

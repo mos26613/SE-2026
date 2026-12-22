@@ -150,7 +150,7 @@ describe('Dashboard with a saved list', () => {
     answer(200, { tasks: [NEW], summary: SUMMARY })
     const card = await screen.findByRole('article', { name: 'Lab report' })
 
-    await userEvent.click(within(card).getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Add note' }))
     await userEvent.type(within(card).getByLabelText('My notes'), 'Ask Dana')
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }))
     answer(200, { ...NEW, notes: 'Ask Dana' }) // the PATCH

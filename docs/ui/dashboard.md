@@ -48,6 +48,7 @@ App (routes, session)
              ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
              ├── DeadlineFilter    US 4.2.2: All / Today / This week / This month / Custom (From, To)
              ├── SearchResults     US 4.3.1: the matching tasks while the box has text (filtered by the range too)
+             ├── Trash (n)         US 4.1.6: opens /trash → TrashPage (Restore, Delete)
              └── TaskCard × n      title, course, deadline, status, AI summary,
                                    the student's notes and the "deadline changed" notice (US 3.3.3),
                                    "Updated on Moodle <time>" on a changed task (US 3.3.2),
@@ -203,6 +204,22 @@ Tasks AB#450 to AB#453. Uses the single-deadline export of US 3.4.1 (`POST /api/
 
 Code: `frontend/src/components/CalendarButton.jsx`, `TaskCard.jsx`, `DashboardPage.jsx`, and `_calendar_status` in
 `backend/app/main.py`. Tests: `frontend/src/test/calendarButton.test.jsx`, `backend/tests/test_dashboard_calendar.py`.
+
+## Trash (US 4.1.6, AB#639)
+
+For a task that is not relevant to the student. **Move to trash** is in the ⋯ menu of an open task's card; **Trash (n)**, a tile next to Calendar and Appeal a grade, opens the Trash page (`/trash`, loaded when first opened).
+
+| Where the task is | In the database | Shown |
+|---|---|---|
+| Dashboard | `status` is `open` or `done` | Everywhere |
+| Trash | `status = 'dismissed'`, `trashed_at` = when it was moved | Only on the Trash page, with **Restore** (back to `open`) and **Delete** |
+| Deleted | also `hidden = true` | Nowhere, and it can't be restored |
+
+- **Nothing is deleted from the `tasks` table.** The sync recognises an assignment by its row; without the row it would add the task again. The sync writes none of these three fields, so a change on Moodle never brings a task back.
+- **Delete asks first**, because it can't be undone.
+- **Emptied once a semester**, by the sync (`backend/app/trash.py`): it hides what was moved to the trash before the current semester started, or before the last one ended, by the student's own semester dates (US 4.3.4). A task stays in the trash for 180 days at most, also when no dates are saved.
+
+Code: `frontend/src/pages/TrashPage.jsx`, `TaskCard.jsx`, `inTrash()` in `tasks/sections.js`; migration `20261222090000_task_trash.sql`.
 
 ## Decisions
 
