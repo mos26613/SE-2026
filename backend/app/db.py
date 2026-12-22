@@ -44,6 +44,8 @@ class TaskStore(Protocol):
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None: ...
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]: ...
     def empty_trash(self, user_id: str, before: datetime) -> None: ...
+    def last_synced_at(self, user_id: str) -> datetime | None: ...
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None: ...
 
 
 def _sort_key(task: TaskOut):
@@ -68,6 +70,7 @@ def _best_first(tasks: list[TaskOut], rank) -> list[TaskOut]:
 class MemoryStore:
     def __init__(self) -> None:
         self._data: dict[str, dict[str, dict]] = {}  # user_id -> moodle_id -> row
+        self._last_synced: dict[str, datetime] = {}  # user_id -> the last sync, changes or not
 
     def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]:
         mine = self._data.get(user_id, {})
@@ -109,6 +112,12 @@ class MemoryStore:
             if matches(terms, t.title, t.description, t.course_name)
         ]
         return _best_first(found, lambda t: title_rank(terms, t.title))[:limit]
+
+    def last_synced_at(self, user_id: str) -> datetime | None:
+        return self._last_synced.get(user_id)
+
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None:
+        self._last_synced[user_id] = when
 
 
 class SupabaseStore:
@@ -211,7 +220,10 @@ class SupabaseStore:
         # courses(name) pulls the course name through the tasks -> courses foreign key.
         # hidden: deleted from the trash (US 4.1.6, migration 20261222090000_task_trash.sql), never shown again.
         query = (
-            self._client.table(self._table).select(f"*, {self._courses}(name)").eq("user_id", user_id).eq("hidden", False)
+            self._client.table(self._table)
+            .select(f"*, {self._courses}(name)")
+            .eq("user_id", user_id)
+            .eq("hidden", False)
         )
         if not include_filtered:
             query = query.eq("is_relevant", True)
@@ -294,3 +306,12 @@ class SupabaseStore:
             course = row.pop(self._courses, None) or {}
             tasks.append(TaskOut(**row, course_name=course.get("name")))
         return _best_first(tasks, lambda t: ranks.get(t.moodle_id, 0))
+
+    def last_synced_at(self, user_id: str) -> datetime | None:
+        """When the student last synced, even if nothing had changed on Moodle. None if never recorded."""
+        res = self._client.table("users").select("last_synced_at").eq("id", user_id).limit(1).execute()
+        value = res.data[0]["last_synced_at"] if res.data else None
+        return datetime.fromisoformat(value) if value else None
+
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None:
+        self._client.table("users").update({"last_synced_at": when.isoformat()}).eq("id", user_id).execute()

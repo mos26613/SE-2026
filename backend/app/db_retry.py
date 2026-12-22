@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import random
 import time
+from datetime import datetime
 from typing import Callable, TypeVar
 
 import httpx
@@ -154,3 +155,9 @@ class RetryingStore:
         return self._policy.run(
             "search of tasks", lambda: self._store.search_tasks(user_id, terms, include_filtered, limit)
         )
+
+    def last_synced_at(self, user_id: str) -> datetime | None:
+        return self._policy.run("read of the last sync time", lambda: self._store.last_synced_at(user_id))
+
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None:
+        return self._policy.run("save of the last sync time", lambda: self._store.set_last_synced_at(user_id, when))

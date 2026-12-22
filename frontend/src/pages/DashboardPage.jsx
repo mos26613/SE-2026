@@ -57,9 +57,9 @@ const coursesText = (n) => plural(n, '1 course', '{n} courses')
 function initialState(token) {
   const cached = readDashboardCache(token)
   // `calendar` (US 4.4.2) is not cached: until the fresh answer arrives the "Add to calendar" button is hidden.
-  if (!cached) return { status: 'loading', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: '' }
+  if (!cached) return { status: 'loading', tasks: [], summary: null, calendar: null, lastSyncedAt: null, savedAt: null, refreshing: false, error: '' }
   return {
-    status: 'ready', tasks: cached.tasks, summary: cached.summary, calendar: null, savedAt: cached.savedAt, refreshing: true, error: '',
+    status: 'ready', tasks: cached.tasks, summary: cached.summary, calendar: null, lastSyncedAt: cached.lastSyncedAt, savedAt: cached.savedAt, refreshing: true, error: '',
   }
 }
 
@@ -104,8 +104,8 @@ export default function DashboardPage({ token }) {
   const load = useCallback(async () => {
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      const { tasks, summary, calendar = null } = await fetchDashboard(token)
-      setState({ status: 'ready', tasks, summary, calendar, savedAt: Date.now(), refreshing: false, error: '' })
+      const { tasks, summary, calendar = null, last_synced_at: syncTime = null } = await fetchDashboard(token)
+      setState({ status: 'ready', tasks, summary, calendar, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -114,7 +114,7 @@ export default function DashboardPage({ token }) {
       setState((s) =>
         s.status === 'ready'
           ? { ...s, refreshing: false, error: err.message } // keep showing the saved tasks
-          : { status: 'error', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: err.message },
+          : { status: 'error', tasks: [], summary: null, calendar: null, lastSyncedAt: null, savedAt: null, refreshing: false, error: err.message },
       )
     }
   }, [token, signOut])
@@ -173,9 +173,11 @@ export default function DashboardPage({ token }) {
 
   useEffect(() => {
     if (state.status === 'ready' && state.savedAt !== null) {
-      writeDashboardCache(token, { tasks: state.tasks, summary: state.summary, savedAt: state.savedAt })
+      writeDashboardCache(token, {
+        tasks: state.tasks, summary: state.summary, lastSyncedAt: state.lastSyncedAt, savedAt: state.savedAt,
+      })
     }
-  }, [token, state.status, state.tasks, state.summary, state.savedAt])
+  }, [token, state.status, state.tasks, state.summary, state.lastSyncedAt, state.savedAt])
 
   // US 4.1.2 (AB#20): the moment the student first sees their tasks, for measuring the load time
   // (docs/performance/dashboard_load.md). Read it with performance.getEntriesByName('dashboard-ready').
@@ -205,8 +207,9 @@ export default function DashboardPage({ token }) {
     setFilter(NO_FILTER)
     setCourse(ALL_COURSES)
   }
-  // US 3.3.2: the newest change the sync saved from Moodle, so the student sees how fresh the list is.
-  const syncedAt = lastSyncedAt(state.tasks)
+  // US 3.3.2: when the student last synced, so they see how fresh the list is. Bug AB#637: a sync that
+  // found no changes counts too.
+  const syncedAt = lastSyncedAt(state.tasks, state.lastSyncedAt)
 
   return (
     <div className="dashboard">
@@ -227,7 +230,7 @@ export default function DashboardPage({ token }) {
         <div className="header-corner">
           {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
           {state.status === 'ready' && syncedAt && (
-            <p className="last-synced" title={t('The newest change the sync brought from Moodle')}>
+            <p className="last-synced" title={t('When your tasks were last checked on Moodle')}>
               <span className="sync-dot" aria-hidden="true" />
               {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
             </p>

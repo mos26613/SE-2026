@@ -48,6 +48,9 @@ The system tests run against the dashboard's **Vite dev server** and the backend
 | AI (Gemini) | Off (no `GEMINI_API_KEY`). The quick-questions test relies on this to show they need no AI |
 | Supabase Auth | Answered by the test (`frontend/e2e/auth.js`): the real login page is used, but the browser's sign-in, sign-out and reset-link session calls do not reach Supabase |
 | Sign-up and forgot password | Real backend endpoints (`/api/auth/signup`, `/api/auth/reset-password-request`, `/api/auth/reset-password-confirm`), in dev mode: accounts kept in memory, no email is sent. The browser never calls Supabase's `/signup` or `/recover` |
+| The reset email | Dev mode sends no email. It keeps the reset token, and `GET /api/auth/dev/reset-link?email=` (dev mode only, 404 otherwise) gives the test the token the email would carry: `resetLinkFor()` in `e2e/auth.js`, then `openPasswordResetLink(page, email, token)` |
+| Sign-in of a student registered through the backend | The fake sign-in asks the real backend (`POST /api/auth/login`, dev mode) for any address that is not one of its own accounts, so after a reset the old password is refused and the new one works |
+| The Chrome extension (popup test) | Real: the extension is loaded into Chromium (`channel: 'chromium'`, since the headless shell cannot load extensions) and its background worker signs in with the real backend. The test loads a copy whose built-in addresses (API `localhost:8000`, dashboard `localhost:5173`) point at this run's ports; nothing else changes |
 
 The real keys in the root `.env` are never used: the test run overrides them with empty values.
 
@@ -60,6 +63,9 @@ The real keys in the root `.env` are never used: the test run overrides them wit
 | AB#609 TC 3.4.2: Export the upcoming deadlines as an ICS calendar file and as a CSV file | AB#434 US 3.4.2 Bulk export of upcoming deadlines | `frontend/e2e/export-deadlines.e2e.js` |
 | AB#610 TC 4.2.2 + 4.3.2: Filter the dashboard by deadline range and by course, alone and together | AB#24 US 4.2.2 Filter tasks by deadline range, AB#28 US 4.3.2 Filter tasks by course | `frontend/e2e/filters.e2e.js` |
 | AB#611 TC 3.3.3: A note on a task is saved, kept when Moodle changes the deadline, and can be cleared | AB#418 US 3.3.3 Conflict resolution between local edits and Moodle updates | `frontend/e2e/task-notes.e2e.js` |
+| AB#612 TC 1.1.3: A student who forgot the password resets it with the emailed link and signs in | AB#189 US 1.1.3 Password reset | `frontend/e2e/password-reset.e2e.js` |
+| AB#613 TC 4.1.1: The dashboard shows every task in deadline order, with widgets, countdowns and urgency | AB#19 US 4.1.1, AB#21 US 4.1.3, AB#23 US 4.2.1, AB#25 US 4.2.3, AB#26 US 4.2.4 | `frontend/e2e/dashboard-view.e2e.js` |
+| AB#614 TC 2.4.5: A student signs in to Task Hub from the extension popup, stays signed in, and signs out | AB#590 US 2.4.5 Sign in from the extension popup | `frontend/e2e/extension-popup-signin.e2e.js` |
 
 Each `test.step()` in a file is one step of its Test Case, with the same number.
 

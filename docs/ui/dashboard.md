@@ -44,7 +44,7 @@ App (routes, session)
 ├── /signup → SignupPage         US 1.1.5: create account, then "Confirm your email"
 └── /      → DashboardPage        loads tasks, picks the state
              ├── SummaryWidgets    US 4.1.3: overdue / next 24 hours / this week
-             ├── "Last update from Moodle"  US 3.3.2: the newest synced_at of the tasks
+             ├── "Last update from Moodle"  US 3.3.2, Bug AB#637: the last sync, even with no changes
              ├── SearchBar         US 4.3.1: the search box (debounce 250 ms, × / Escape clears)
              ├── DeadlineFilter    US 4.2.2: All / Today / This week / This month / Custom (From, To)
              ├── SearchResults     US 4.3.1: the matching tasks while the box has text (filtered by the range too)

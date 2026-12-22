@@ -19,22 +19,22 @@ export function userFromToken(token) {
   }
 }
 
-/** { tasks, summary, savedAt } for this student, or null when there is nothing usable. */
+/** { tasks, summary, lastSyncedAt, savedAt } for this student, or null when there is nothing usable. */
 export function readDashboardCache(token, now = Date.now()) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY))
     if (!saved || !Array.isArray(saved.tasks) || typeof saved.savedAt !== 'number') return null
     if (saved.user !== userFromToken(token)) return null // another student signed in on this tab
     if (now - saved.savedAt > MAX_AGE_MS || saved.savedAt > now) return null
-    return { tasks: saved.tasks, summary: saved.summary ?? null, savedAt: saved.savedAt }
+    return { tasks: saved.tasks, summary: saved.summary ?? null, lastSyncedAt: saved.lastSyncedAt ?? null, savedAt: saved.savedAt }
   } catch {
     return null // unreadable or blocked storage: just load from the server
   }
 }
 
-export function writeDashboardCache(token, { tasks, summary, savedAt }) {
+export function writeDashboardCache(token, { tasks, summary, lastSyncedAt = null, savedAt }) {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ user: userFromToken(token), tasks, summary, savedAt }))
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ user: userFromToken(token), tasks, summary, lastSyncedAt, savedAt }))
   } catch {
     // Full or blocked storage: the dashboard works the same, only without the quick start.
   }

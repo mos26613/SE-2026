@@ -25,6 +25,11 @@ class TaskIn(BaseModel):
     )
     description: Optional[str] = Field(None, max_length=10_000)
     due_date: Optional[datetime] = Field(None, description="ISO 8601, e.g. 2026-12-01T23:59:00+02:00")
+    no_due_date: bool = Field(
+        False,
+        description="True when the extension is sure Moodle has no due date for this assignment: the calendar "
+        "does not list it and its own page shows none (Bug AB#638). Only then is a saved deadline removed.",
+    )
     moodle_url: Optional[HttpUrl] = None
 
     @field_validator("due_date")
@@ -118,7 +123,8 @@ class TaskUpdate(BaseModel):
         None, description="true hides the 'deadline changed' notice"
     )
     status: Optional[Literal["open", "done", "dismissed"]] = Field(
-        None, description="'done' marks the task as done, 'dismissed' moves it to the trash, 'open' reopens or restores it"
+        None,
+        description="'done' marks the task as done, 'dismissed' moves it to the trash, 'open' reopens or restores it",
     )
     hidden: Optional[Literal[True]] = Field(
         None, description="true deletes the task from the trash for good; it cannot be undone"
