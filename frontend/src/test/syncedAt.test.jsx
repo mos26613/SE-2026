@@ -32,6 +32,12 @@ describe('lastSyncedAt', () => {
     expect(lastSyncedAt([])).toBeNull()
     expect(lastSyncedAt(undefined)).toBeNull()
   })
+
+  it('is the last sync when that is newer than every task (Bug AB#637)', () => {
+    const tasks = [{ synced_at: '2026-12-17T18:50:27Z' }]
+    expect(lastSyncedAt(tasks, '2026-12-22T07:14:34Z')).toBe('2026-12-22T07:14:34Z')
+    expect(lastSyncedAt(tasks, null)).toBe('2026-12-17T18:50:27Z')
+  })
 })
 
 describe('TaskCard', () => {
@@ -49,8 +55,8 @@ describe('TaskCard', () => {
 })
 
 describe('Dashboard', () => {
-  function showDashboard(tasks) {
-    const body = { tasks, summary: { overdue: 0, due_today: 0, due_this_week: 0, as_of: '2026-12-08T12:00:00Z' } }
+  function showDashboard(tasks, extra = {}) {
+    const body = { tasks, summary: { overdue: 0, due_today: 0, due_this_week: 0, as_of: '2026-12-08T12:00:00Z' }, ...extra }
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body }))
     render(<MemoryRouter><DashboardPage token="student-token" /></MemoryRouter>)
   }
@@ -64,6 +70,12 @@ describe('Dashboard', () => {
     const line = screen.getByText(/Last update from Moodle/)
     expect(line).toHaveTextContent('Last update from Moodle: Tue, 8 Dec 2026, 14:05')
     expect(within(line).getByText(/14:05/)).toHaveAttribute('dateTime', '2026-12-08T12:05:00Z')
+  })
+
+  it('shows the last sync even when it changed no task (Bug AB#637)', async () => {
+    showDashboard([{ ...TASK, synced_at: '2026-12-17T18:50:27Z' }], { last_synced_at: '2026-12-22T07:14:34Z' })
+    await screen.findByRole('region', { name: 'Tasks' })
+    expect(screen.getByText(/Last update from Moodle/)).toHaveTextContent('Tue, 22 Dec 2026, 09:14')
   })
 
   it('shows no such line when the time is not known yet', async () => {
