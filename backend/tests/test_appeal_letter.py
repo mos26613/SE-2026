@@ -133,8 +133,6 @@ def test_arguments_are_capped(client, fake):
     "raw",
     [
         "just a letter without the markers",
-        as_text({"opening": "x", "request": "y"}),  # no arguments
-        as_text({**DRAFT, "arguments": ["", " "]}),  # only empty arguments
         as_text({**DRAFT, "opening": "  "}),
         as_text({**DRAFT, "request": ""}),
         TEXT.split("REQUEST:")[0],  # cut off before the request (max_output_tokens)
@@ -145,6 +143,19 @@ def test_broken_answers_give_503(client, fake, raw):
     r = post(client)
     assert r.status_code == 503
     assert r.json()["detail"] == appeal_letter.UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [as_text({"opening": "x", "request": "y"}), as_text({**DRAFT, "arguments": ["", " "]})],
+)
+def test_a_letter_with_no_argument_says_there_is_nothing_to_appeal(client, fake, raw):
+    """Bug AB#640: trying again can only make an argument up, so it is not offered."""
+    gemini = fake(raw)
+    r = post(client)
+    assert r.status_code == 422
+    assert r.json()["detail"] == appeal_letter.NO_ARGUMENTS
+    assert len(gemini.calls) == 1
 
 
 def test_gemini_error_gives_503_after_the_retries(client, fake):
@@ -276,3 +287,25 @@ def test_brief_with_an_older_prompt_version_still_gives_a_letter(fake):
     assert r.status_code == 200
     assert "Length:" not in gemini.calls[0]["config"].system_instruction  # v2 has no tones
     assert "טענה מספר 4" not in r.json()["letter"]
+
+
+def test_latex_in_the_letter_becomes_plain_text(client, fake):
+    """Bug AB#640: a student can't send $\\lim_{x\\to 1}$ to a lecturer."""
+    latex = {**DRAFT, "arguments": [r"בעמוד 1 חושב $\lim_{x\to 1} f(x) = \infty$ ו-$\frac{1}{x}$."]}
+    fake(as_text(latex))
+    letter = post(client).json()["letter"]
+    assert "lim x→1 f(x) = ∞" in letter and "1/x" in letter
+    assert "$" not in letter and "\\" not in letter
+
+
+def test_after_an_analysis_of_the_pages_the_texts_may_be_empty(client, fake):
+    """Bug AB#640: with exam pages, the comments and the answer were on the pages; the analysis has them."""
+    gemini = fake(TEXT)
+    assert post(client, grader_comments="", my_answer="").status_code == 200
+    assert "see the analysis" in gemini.calls[0]["contents"]
+
+
+def test_without_an_analysis_the_texts_are_required(client, fake):
+    gemini = fake("unused")
+    assert post(client, grader_comments="", my_answer="", analysis="").status_code == 422
+    assert gemini.calls == []

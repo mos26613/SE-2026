@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import PagePreview from './PagePreview'
 import { plural, t, useT } from '../i18n'
 
 /**
@@ -18,6 +19,10 @@ import { plural, t, useT } from '../i18n'
  * the confirmation flag (task AB#565) only then; there is no other way to send from here (task
  * AB#566). `onCancel` goes back to marking, where the marks are kept.
  * Mount it with a new `key` for new content, so an earlier tick never carries over.
+ *
+ * `onRemovePage(page)` (the appeal page, Bug AB#640): a Remove button under each page, so a page that
+ * is not needed is taken off right here, where all of them are seen. Not shown for the last page.
+ * × on a page removes it at once; a click on the page opens it large (PagePreview), with Remove too.
  */
 export const RESPONSIBILITY_STATEMENT =
   'I checked everything above. I am responsible for marking all personal information (names, ID numbers, emails), and anything I did not mark will be sent to the AI as it is.'
@@ -32,9 +37,11 @@ export default function ConfirmSend({
   error = '',
   onConfirm,
   onCancel,
+  onRemovePage,
 }) {
   useT()
   const [accepted, setAccepted] = useState(false)
+  const [preview, setPreview] = useState(null) // the index of the page shown large
 
   function confirm() {
     if (!accepted || sending) return
@@ -56,15 +63,36 @@ export default function ConfirmSend({
           <ol className="sent-pages">
             {pages.map((page, i) => (
               <li key={page.url}>
+                {onRemovePage && pages.length > 1 && (
+                  <button
+                    type="button"
+                    className="remove-page"
+                    aria-label={t('Remove page {n}', { n: i + 1 })}
+                    title={t('Remove page {n}', { n: i + 1 })}
+                    onClick={() => onRemovePage(page)}
+                    disabled={sending}
+                  >
+                    ×
+                  </button>
+                )}
                 <figure>
-                  <img src={page.url} alt={t('Page {n} of {total}, as it will be sent', { n: i + 1, total: pages.length })} />
-                  <figcaption>
-                    {page.name} · {page.width} × {page.height}
-                  </figcaption>
+                  <button type="button" className="page-zoom" onClick={() => setPreview(i)} title={t('Enlarge page {n}', { n: i + 1 })}>
+                    <img src={page.url} alt={t('Page {n} of {total}, as it will be sent', { n: i + 1, total: pages.length })} />
+                  </button>
+                  {/* "Page 1", not the neutral file name (page-01.png) or the size (Bug AB#640). */}
+                  <figcaption>{t('Page {n}', { n: i + 1 })}</figcaption>
                 </figure>
               </li>
             ))}
           </ol>
+          {preview !== null && pages[preview] && (
+            <PagePreview
+              page={pages[preview]}
+              number={preview + 1}
+              onRemove={onRemovePage && pages.length > 1 && !sending ? () => { onRemovePage(pages[preview]); setPreview(null) } : undefined}
+              onClose={() => setPreview(null)}
+            />
+          )}
         </>
       )}
 

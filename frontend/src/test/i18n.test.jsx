@@ -71,8 +71,8 @@ const LISTED = [
   'Overdue', 'deadline passed', 'Next 24 hours', 'due within a day', 'This week', 'next 7 days', // SummaryWidgets
   'Export finished', 'Export stopped', 'Export stopped: Google needs your permission again', // BulkExportPage
   'Confirm these pages', 'Confirm this text', 'Send for analysis', 'Analyzing…', 'Back to edit', 'Back to marking', // ConfirmSend
-  "The grader's comments", 'My answer', 'Paste the text, select a part to hide, and press "Hide selected text".', // TextMarker
-  'the course', 'the assignment', "the grader's comments", 'your answer', // appeal/validate.js
+  "The grader's comments", 'Why I think I deserve the points', 'In your own words, or quote what you wrote in the exam.', 'Paste the text, select a part to hide, and press "Hide selected text".', // TextMarker
+  'the course', 'the assignment', "the grader's comments", 'your explanation', // appeal/validate.js
   RESPONSIBILITY_STATEMENT, MISSING_DATES, END_BEFORE_START, TOO_LONG, OUT_OF_RANGE,
   'Password must be at least 8 characters and contain at least one uppercase letter and one digit',
   'Your session has expired. Please sign in again.',

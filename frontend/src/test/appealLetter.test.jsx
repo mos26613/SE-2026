@@ -60,7 +60,7 @@ async function reachResult(user) {
   await user.type(screen.getByLabelText('Course'), 'מבני נתונים')
   await user.type(screen.getByLabelText('Assignment or exam'), 'תרגיל בית 3')
   await user.type(screen.getByLabelText("The grader's comments"), 'Missing proof.')
-  await user.type(screen.getByLabelText('My answer'), 'The proof is in line 4.')
+  await user.type(screen.getByLabelText('Why I think I deserve the points'), 'The proof is in line 4.')
   await user.click(screen.getByRole('button', { name: 'Review before sending' }))
   await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('button', { name: 'Send for analysis' }))

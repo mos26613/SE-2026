@@ -9,9 +9,9 @@ Every system prompt the backend sends to Gemini is a versioned file under
 |---|---|---|---|
 | `task-filter` | v1 | `ai_filter.py` (US 3.3.1) | Sorts the items the extension scrapes from Moodle: relevant or not, category, priority, a one-line summary. JSON out |
 | `chat` | v1 | `chat.py` (US 5.3.1) | The study assistant: answers from the student's own tasks via `get_tasks` / `get_deadlines`, scope rules, never reveals its instructions. Today's date and time are added after it |
-| `appeal-analysis` | v1 | `appeal.py` (US 5.4.1) | Grounds for an appeal from the grader's comments and the student's answer; respects `[הוסתר]` |
+| `appeal-analysis` | v2 | `appeal.py` (US 5.4.1, Bug AB#640) | Grounds for an appeal from the grader's comments and the student's answer; respects `[הוסתר]`. v2: headings in the language of the comments, plain-text math (no LaTeX), and a last `VERDICT: APPEAL` / `VERDICT: NO_APPEAL` line that the backend reads and takes off |
 | `appeal-pages` | v1 | `appeal.py` (US 5.4.5) | Added after `appeal-analysis` when exam pages are attached: read the pages, cite page numbers, never guess under a black box |
-| `appeal-letter` | v2 | `appeal_letter.py` (US 5.4.2, 5.4.3) | The formal Hebrew letter as plain text with `OPENING:` / `ARGUMENT:` / `REQUEST:` markers, so it can be streamed (v1 wrote the same parts as JSON); no names, IDs or dates |
+| `appeal-letter` | v4 | `appeal_letter.py` (US 5.4.2, 5.4.3, 5.4.4, Bug AB#640) | The Hebrew letter as plain text with `OPENING:` / `ARGUMENT:` / `REQUEST:` markers, so it can be streamed (v1 wrote the same parts as JSON); no names, IDs or dates. v3: formal or brief. v4: addressed to the lecturer (never about them in the third person), clearly different lengths, plain-text math |
 
 Each prompt's folder has `CHANGELOG.md`: what changed in each version and why.
 

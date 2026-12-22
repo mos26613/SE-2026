@@ -53,7 +53,7 @@ async function fillValid(user) {
   await user.type(box('Course'), 'מבני נתונים')
   await user.type(box('Assignment or exam'), 'תרגיל בית 3')
   await user.type(box("The grader's comments"), 'Missing proof. Graded by Dana Levi.')
-  await user.type(box('My answer'), 'The proof is in line 4. Student 123456782.')
+  await user.type(box('Why I think I deserve the points'), 'The proof is in line 4. Student 123456782.')
 }
 
 beforeEach(() => vi.clearAllMocks())
@@ -79,7 +79,7 @@ describe('AppealPage (tasks 163, 165)', () => {
   it('shows the four fields and suggests my synced courses and assignments', async () => {
     mockApi()
     renderPage()
-    for (const label of ['Course', 'Assignment or exam', "The grader's comments", 'My answer']) {
+    for (const label of ['Course', 'Assignment or exam', "The grader's comments", 'Why I think I deserve the points']) {
       expect(box(label)).toBeInTheDocument()
     }
     await waitFor(() => expect(document.querySelectorAll('#appeal-courses option')).toHaveLength(2))
@@ -96,7 +96,7 @@ describe('AppealPage (tasks 163, 165)', () => {
     await user.click(screen.getByRole('button', { name: 'Review before sending' }))
     expect(screen.getByText('Please fill in the assignment.')).toBeInTheDocument()
     expect(screen.getByText("Please fill in the grader's comments.")).toBeInTheDocument()
-    expect(screen.getByText('Please fill in your answer.')).toBeInTheDocument()
+    expect(screen.getByText('Please fill in your explanation.')).toBeInTheDocument()
     expect(box('Assignment or exam')).toHaveFocus()
     expect(box('Assignment or exam')).toHaveAttribute('aria-invalid', 'true')
     expect(api.appealCalls()).toHaveLength(0)
@@ -108,7 +108,7 @@ describe('AppealPage (tasks 163, 165)', () => {
     renderPage()
     await fillValid(user)
     await hide(user, "The grader's comments", 'Dana Levi')
-    await hide(user, 'My answer', '123456782')
+    await hide(user, 'Why I think I deserve the points', '123456782')
     await user.click(screen.getByRole('button', { name: 'Review before sending' }))
 
     const review = screen.getByRole('region', { name: 'Review before sending' })
@@ -190,5 +190,52 @@ describe('AppealPage (tasks 163, 165)', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalled())
     expect(box('Course')).toBeEnabled()
     expect(document.querySelectorAll('#appeal-courses option')).toHaveLength(0)
+  })
+})
+
+describe('the analysis, Bug AB#640', () => {
+  async function analyse(user, body) {
+    mockApi({ body })
+    renderPage()
+    await fillValid(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: 'Send for analysis' }))
+    return screen.findByRole('region', { name: 'Grounds for an appeal' })
+  }
+
+  it('shows each line in its own direction, with the headings in bold', async () => {
+    const user = userEvent.setup()
+    const result = await analyse(user, {
+      analysis: 'עילות אפשריות לערעור:\nבסעיף 2 ההוכחה מופיעה, f(x) = 1/x.\n\nהמלצה:\nכדאי לערער.',
+      has_grounds: true,
+    })
+    const lines = result.querySelectorAll('.analysis p')
+    expect([...lines].map((p) => p.textContent)).toEqual([
+      'עילות אפשריות לערעור:', 'בסעיף 2 ההוכחה מופיעה, f(x) = 1/x.', 'המלצה:', 'כדאי לערער.',
+    ])
+    expect([...lines].every((p) => p.getAttribute('dir') === 'auto')).toBe(true)
+    expect([...lines].filter((p) => p.classList.contains('analysis-heading')).map((p) => p.textContent)).toEqual([
+      'עילות אפשריות לערעור:', 'המלצה:',
+    ])
+  })
+
+  it('without grounds offers no letter, and the analysis can be copied', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await analyse(user, { analysis: 'המלצה:\nלא כדאי לערער.', has_grounds: false })
+    expect(screen.queryByRole('button', { name: 'Write the appeal letter' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /Brief/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/continue with an AI assistant of your own/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Copy the analysis' }))
+    expect(writeText).toHaveBeenCalledWith('המלצה:\nלא כדאי לערער.')
+    expect(await screen.findByText('Copied.')).toBeInTheDocument()
+  })
+
+  it('an answer without has_grounds (an older server) still offers the letter', async () => {
+    const user = userEvent.setup()
+    await analyse(user, { analysis: 'Ground 1: the proof is there.' })
+    expect(screen.getByRole('button', { name: 'Write the appeal letter' })).toBeInTheDocument()
   })
 })
