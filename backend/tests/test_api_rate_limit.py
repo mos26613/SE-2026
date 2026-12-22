@@ -233,7 +233,7 @@ def test_the_dashboard_is_allowed_and_only_by_its_exact_name():
     assert "access-control-allow-credentials" not in r.headers  # the token is a header: no cookies
 
 
-@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+@pytest.mark.parametrize("method", ["TRACE", "CONNECT"])
 def test_methods_the_api_does_not_use_are_refused(method):
     assert preflight(cors_client(), method=method).status_code == 400
 
