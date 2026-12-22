@@ -521,6 +521,24 @@ def test_assignment_without_due_date_is_synced_and_listed_last(client, monkeypat
     assert {t["moodle_id"]: t["due_date"] for t in tasks}["990001"] is None
 
 
+def test_a_deadline_the_lecturer_removed_is_removed_here_too(client, monkeypatch):
+    """Bug AB#638: the extension says no_due_date when the calendar and the assignment page both show none."""
+    monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
+    dated = {"moodle_id": "984041", "title": "Physics", "due_date": "2026-10-27T23:00:00+02:00"}
+    client.post("/api/tasks/sync", json={"tasks": [dated]})
+    assert client.get("/api/tasks/summary").json()["overdue"] == 1
+
+    # A date that was read always wins over the flag.
+    client.post("/api/tasks/sync", json={"tasks": [{**dated, "no_due_date": True}]})
+    assert client.get("/api/tasks").json()[0]["due_date"] is not None
+
+    r = client.post("/api/tasks/sync", json={"tasks": [{**dated, "due_date": None, "no_due_date": True}]})
+    assert r.json()["updated"] == 1
+    [task] = client.get("/api/tasks").json()
+    assert task["due_date"] is None and task["is_modified"] is True
+    assert client.get("/api/tasks/summary").json()["overdue"] == 0
+
+
 def test_a_missing_due_date_never_erases_a_saved_one(client, monkeypatch):
     """An undated reading (an assignment page we misread) keeps the deadline we already have."""
     monkeypatch.setattr(ai_filter, "classify_tasks", fake_ai({}))
