@@ -1,11 +1,11 @@
 import { useRef } from 'react'
-import { HIDDEN_TEXT, addRange, removeRange, splitText } from '../redaction/marks'
+import { addRange, hiddenText, removeRange, splitText } from '../redaction/marks'
 import Icon from './Icon'
 import { useT } from '../i18n'
 
 /**
  * Pasted text with the parts the student hides (User Story 5.2.1, task AB#555). Marked parts
- * become the fixed word [הוסתר] in what is sent. Changing the text clears the marks, because
+ * become the fixed word [hidden] ([הוסתר] in Hebrew) in what is sent. Changing the text clears the marks, because
  * they point at positions in the old text.
  *
  * `id` and `label` let a page show more than one box (the appeal form, US 5.4.1, has two).
@@ -58,7 +58,7 @@ export default function TextMarker({ text, ranges, onTextChange, onRangesChange,
             {splitText(text, ranges).map((part, i) =>
               part.hidden ? (
                 <span key={i} className="hidden-text" data-testid="hidden-text">
-                  {HIDDEN_TEXT}
+                  {hiddenText()}
                   <button
                     type="button"
                     className="remove-mark"
