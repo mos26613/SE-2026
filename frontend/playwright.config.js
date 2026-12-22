@@ -57,6 +57,11 @@ export default defineConfig({
         GEMINI_API_KEY: '',
         CORS_ORIGINS: DASHBOARD_URL,
         LOG_LEVEL: 'WARNING',
+        // Every test signs up and signs in from the same address (127.0.0.1), one after the other. The
+        // real limits (3 sign-ups and 5 sign-ins a minute, US 1.1.5 and task 1.1.2.5) would refuse the 4th
+        // sign-up of the run, so the run allows more. The limits themselves are tested in test_rate_limit.py.
+        SIGNUP_RATE_LIMIT_IP_PER_MINUTE: '100',
+        LOGIN_RATE_LIMIT_IP_PER_MINUTE: '100',
       },
     },
     {
