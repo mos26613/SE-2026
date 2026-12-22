@@ -120,7 +120,7 @@ describe('t() and the language', () => {
 
   it('translates, fills in placeholders, and falls back to the English for an unknown text', () => {
     setLanguage('he')
-    expect(t('My tasks')).toBe('המשימות שלי')
+    expect(t('My tasks')).toBe('המטלות שלי')
     expect(t('Added {date}', { date: '1/1' })).toBe('נוסף ב-1/1')
     expect(plural(3, '1 course', '{n} courses')).toBe('3 קורסים')
     expect(plural(1, '1 course', '{n} courses')).toBe('קורס אחד')
@@ -163,7 +163,7 @@ describe('the language button', () => {
     await user.click(screen.getByRole('button', { name: 'עברית' }))
     expect(getLanguage()).toBe('he')
     expect(document.documentElement.dir).toBe('rtl')
-    expect(screen.getByRole('heading', { name: 'מרכז המשימות החכם' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'מרכז המטלות החכם' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'התחברות' })).toBeInTheDocument()
     expect(screen.getByLabelText('סיסמה')).toBeInTheDocument()
 
@@ -192,14 +192,14 @@ describe('the dashboard in Hebrew', () => {
         <Routes><Route path="/" element={<DashboardPage token="tok" />} /></Routes>
       </MemoryRouter>,
     )
-    expect(await screen.findByRole('heading', { name: 'המשימות שלי' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'המטלות שלי' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'English' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /התנתקות/ })).toBeInTheDocument()
     const card = await screen.findByRole('article', { name: 'Homework 3' })
     expect(within(card).getByText('קומפיילרים ומתרגמים')).toBeInTheDocument()
     expect(within(card).getByText('פתוח')).toBeInTheDocument()
     expect(within(card).getByText(/^נותרו /)).toBeInTheDocument()
-    expect(screen.getByText('משימה אחת · קורס אחד')).toBeInTheDocument()
+    expect(screen.getByText('מטלה אחת · קורס אחד')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('link', { name: /לוח שנה/ })).toBeInTheDocument())
   })
 })
