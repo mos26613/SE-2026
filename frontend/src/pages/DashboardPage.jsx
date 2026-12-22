@@ -35,8 +35,8 @@ const coursesText = (n) => plural(n, '1 course', '{n} courses')
  * User Story 4.1.1 (AB#19): all upcoming tasks from all synced courses on one screen.
  *
  * Layout (docs/ui/dashboard.md):
- *   header (title, the sync badge and Sign out in the corner, then Calendar and Appeal a grade as
- *     two buttons with icons (Bugs AB#617, AB#621); Google Calendar and the export are tabs of the Calendar page (US 4.3.5, AB#607))
+ *   header (title, the sync badge and Sign out in the corner, then Calendar, Appeal a grade and
+ *     Trash (US 4.1.6, with the number of tasks in it) as buttons with icons (Bugs AB#617, AB#621); Google Calendar and the export are tabs of the Calendar page (US 4.3.5, AB#607))
  *   summary widgets: overdue / due today / this week (US 4.1.3, AB#21)
  *   task list, soonest deadline first, in date sections: Overdue, Today, Tomorrow,
  *     This week, Later, No deadline (US 4.2.1, AB#23, see tasks/sections.js); each task has the
@@ -49,7 +49,6 @@ const coursesText = (n) => plural(n, '1 course', '{n} courses')
  *     the summary widgets keep counting every task (see tasks/filters.js)
  *   course filter next to it (US 4.3.2, AB#28): a dropdown of the student's courses, remembered in
  *     this browser between sessions; it combines with the deadline filter and the search
- *   Trash button at the end of that row (US 4.1.6, AB#639), with the number of tasks in the trash
  *
  * Loading (US 4.1.2, AB#20, docs/performance/dashboard_load.md): one request, GET /api/dashboard,
  * for the list and the counts. The last list this tab saw is shown at once while it loads.
@@ -223,7 +222,7 @@ export default function DashboardPage({ token }) {
             <h1>{t('My tasks')}</h1>
           </div>
         </div>
-        {/* Bug AB#621: the sync badge and Sign out in the top corner; the two pages as two buttons
+        {/* Bug AB#621: the sync badge and Sign out in the top corner; the pages as buttons
             of their own under the title. Bug AB#626: the language button next to Sign out. */}
         <div className="header-corner">
           {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
@@ -242,11 +241,13 @@ export default function DashboardPage({ token }) {
             </button>
           </div>
         </div>
-        {/* The two pages and the search magnifier on one row (Bug AB#622): the search opens in place. */}
+        {/* The three pages and the search magnifier on one row (Bug AB#622): the search opens in place. */}
         <div className="header-row">
           <nav className="header-links page-buttons" aria-label={t('Dashboard')}>
             <Link className="page-button" to="/calendar"><span className="page-button-icon"><Icon name="calendar" /></span>{t('Calendar')}</Link>
             <Link className="page-button" to="/appeal"><span className="page-button-icon"><Icon name="scale" /></span>{t('Appeal a grade')}</Link>
+            {/* US 4.1.6: the tasks the student moved to the trash, with how many there are. */}
+            <Link className="page-button" to="/trash"><span className="page-button-icon"><Icon name="trash" /></span>{t('Trash')}{trashCount > 0 && ` (${trashCount})`}</Link>
           </nav>
           {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
         </div>
@@ -293,8 +294,6 @@ export default function DashboardPage({ token }) {
             <div className="task-toolbar">
               <DeadlineFilter filter={filter} onChange={setFilter} />
               <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
-              {/* US 4.1.6: the tasks the student moved to the trash, on a page of their own. */}
-              <Link className="trash-link" to="/trash"><Icon name="trash" />{t('Trash')}{trashCount > 0 && ` (${trashCount})`}</Link>
             </div>
           </>
         )}

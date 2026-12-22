@@ -207,7 +207,7 @@ Code: `frontend/src/components/CalendarButton.jsx`, `TaskCard.jsx`, `DashboardPa
 
 ## Trash (US 4.1.6, AB#639)
 
-For a task that is not relevant to the student. **Move to trash** is in the ⋯ menu of an open task's card; **Trash (n)**, at the end of the filter row, opens the Trash page (`/trash`, loaded when first opened).
+For a task that is not relevant to the student. **Move to trash** is in the ⋯ menu of an open task's card; **Trash (n)**, a tile next to Calendar and Appeal a grade, opens the Trash page (`/trash`, loaded when first opened).
 
 | Where the task is | In the database | Shown |
 |---|---|---|
