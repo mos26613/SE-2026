@@ -96,7 +96,7 @@ class AppealRequest(BaseModel):
     @field_validator("grader_comments", "my_answer")
     @classmethod
     def stripped(cls, value: str) -> str:
-        return value.strip()
+        return value.strip().replace(HIDDEN_TEXT_EN, HIDDEN_TEXT)
 
     def texts_may_be_empty(self) -> bool:
         """The comments and the answer may be empty when they are somewhere else (Bug AB#640)."""

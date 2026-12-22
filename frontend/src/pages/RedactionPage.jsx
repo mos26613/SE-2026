@@ -9,6 +9,7 @@ import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
 import { plural, t, useT } from '../i18n'
+import './AppealPages.css'
 
 /**
  * User Story 5.2.1 (AB#552): the student marks what must not be sent to the AI.

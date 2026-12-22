@@ -400,7 +400,7 @@ export default {
 
   // --- Appeal a grade ---------------------------------------------------------------------------
   'Appeal details': 'פרטי הערעור',
-  "Paste the grader's comments and explain why you think you deserve the points. Mark anything that must not be sent to the AI (names, ID numbers, emails): it becomes [הוסתר]. Nothing is sent until you review and confirm.":
+  "Paste the grader's comments and explain why you think you deserve the points. Mark anything that must not be sent to the AI (names, ID numbers, emails): it becomes [hidden]. Nothing is sent until you review and confirm.":
     'יש להדביק את הערות הבודק ולהסביר למה לדעתך מגיעות לך נקודות. כל מה שאסור לשלוח ל-AI (שמות, מספרי ת"ז, כתובות אימייל) צריך לסמן, והוא יוחלף ב-[הוסתר]. שום דבר לא נשלח לפני בדיקה ואישור.',
   'Assignment or exam': 'מטלה או מבחן',
   'Assignment': 'מטלה',

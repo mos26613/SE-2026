@@ -140,10 +140,6 @@ button:disabled { opacity: 0.6; cursor: default; }
 .tabs [role="tab"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
 .file-pick { display: grid; gap: 0.35rem; font-weight: 500; margin-bottom: 1rem; }
 .page-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
-/* Bug AB#640: the file button keeps a visible focus (its input is hidden), the chosen files, removing a page. */
-.file-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.picked-files { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.2rem; font-size: 0.9rem; color: var(--muted); }
-.page-tools { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 .hint { color: var(--muted); margin: 0.5rem 0; }
 .page-surface { position: relative; touch-action: none; user-select: none; cursor: crosshair; border: 1px solid var(--border); background: #fff; line-height: 0; }
 .page-surface.locked { cursor: wait; }
@@ -176,10 +172,6 @@ button:disabled { opacity: 0.6; cursor: default; }
 .confirm-box { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 500; margin: 0.5rem 0; }
 .confirm-box input { margin-top: 0.25rem; }
 .appeal-result .analysis { line-height: 1.5; }
-/* Bug AB#640: a paragraph per line, each in its own direction. */
-.appeal-result .analysis p { margin: 0; }
-.appeal-result .analysis .analysis-heading { font-weight: 600; margin-top: 0.25rem; }
-.appeal-result .no-grounds { display: grid; gap: 0.25rem; }
 
 /* User Story 5.4.2 (AB#48): the appeal letter, with its blanks filled in on the page */
 .appeal-letter { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
@@ -241,13 +233,6 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Exam pages attached to an appeal (US 5.4.5): small thumbnails on the form. */
 .appeal-pages h2 { font-size: 1rem; margin: 0; }
 .appeal-page-thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
-/* Bug AB#640: × removes one page (on the form's thumbnails and the review step). */
-.sent-pages li { position: relative; }
-.sent-pages .remove-page { z-index: 1; position: absolute; top: 0.25rem; inset-inline-end: 0.25rem; width: 1.6rem; height: 1.6rem; padding: 0; border-radius: 50%; line-height: 1; font-size: 1rem; }
-.page-zoom { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
-.page-preview-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 0.6); }
-.page-preview { display: grid; gap: 0.75rem; max-width: min(900px, 100%); max-height: 100%; overflow: auto; padding: 1rem; border-radius: var(--radius, 12px); background: var(--card); }
-.page-preview img { width: 100%; height: auto; border: 1px solid var(--border); background: #fff; }
 .redaction.embedded { margin-top: 1rem; }
 
 /* Free-text search (US 4.3.1, AB#27) */

@@ -13,6 +13,7 @@ import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
 import { plural, t, useT } from '../i18n'
+import './AppealPages.css'
 
 /**
  * User Story 5.4.1 (AB#47): submit the grader's comments and my answer, so the assistant can
@@ -291,7 +292,7 @@ export default function AppealPage({ token }) {
       {step === 'form' && (
         <form onSubmit={review} noValidate aria-label={t('Appeal details')} className="page-card">
           <p className="summary">
-            {t("Paste the grader's comments and explain why you think you deserve the points. Mark anything that must not be sent to the AI (names, ID numbers, emails): it becomes [הוסתר]. Nothing is sent until you review and confirm.")}
+            {t("Paste the grader's comments and explain why you think you deserve the points. Mark anything that must not be sent to the AI (names, ID numbers, emails): it becomes [hidden]. Nothing is sent until you review and confirm.")}
           </p>
 
           <div className="appeal-row">
