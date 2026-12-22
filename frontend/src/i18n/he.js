@@ -37,7 +37,7 @@ export default {
   'Open': 'פתוח',
   // Bug AB#597: done / removed tasks
   'Finished': 'סיימתי',
-  'Reopen': 'פתיחה מחדש',
+  'Not finished': 'לא סיימתי',
   'Remove': 'הסרה',
   'More actions': 'פעולות נוספות',
   'Restore': 'שחזור',
