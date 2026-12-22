@@ -199,11 +199,11 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
-      {/* The card's buttons, at its bottom (Bug AB#623), as icons with tooltips (Bug AB#631): a note and
-          the calendar on the left; Finished / Reopen / Restore and the ⋯ menu (Open in Moodle,
-          Remove) on the right. Each icon button keeps its name for screen readers as hidden text.
-          "Add note" and "Finished" show a short word beside the icon (AB#631: the icons alone were not
-          clear enough). A done task gets no "Add note"; a note that is already there keeps its pencil and trash.
+      {/* The card's buttons, at its bottom (Bug AB#623), with icons (Bug AB#631): a note and the calendar
+          on the left; Finished / Not finished / Restore and the ⋯ menu (calendar, Remove) on the right.
+          The title already opens Moodle, so the menu doesn't repeat it. "Add note", "Finished" and
+          "Not finished" show a short word beside the icon (the icons alone were not clear enough).
+          A done task gets no "Add note"; a note that is already there keeps its pencil and trash.
           Bug AB#597: the sync never changes the status, so a task stays done or removed. */}
       {onSave && !editing && (
         <div className="task-footer">
@@ -224,9 +224,9 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
               </button>
             )}
             {done && (
-              <button type="button" className="icon-button" title={t('Reopen')} onClick={() => save({ status: 'open' })} disabled={saving}>
+              <button type="button" className="labeled-button" onClick={() => save({ status: 'open' })} disabled={saving}>
                 <Icon name="undo" />
-                <span className="visually-hidden">{t('Reopen')}</span>
+                {t('Not finished')}
               </button>
             )}
             {!done && !removed && (
@@ -251,7 +251,6 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
                     ...(calendar && !calendar.connected && task.due_date && !deadlinePassed
                       ? [{ key: 'connect', label: t('Connect Google Calendar'), icon: 'calendarPlus', to: '/calendar?tab=google' }]
                       : []),
-                    ...(task.moodle_url ? [{ key: 'moodle', label: t('Open in Moodle'), icon: 'external', href: task.moodle_url }] : []),
                     { key: 'remove', label: t('Remove'), icon: 'hide', danger: true, onClick: () => save({ status: 'dismissed' }) },
                   ]}
                 />

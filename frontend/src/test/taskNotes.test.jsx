@@ -189,7 +189,7 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     // The widget counts come from the server again (GET /api/dashboard twice: the first load and now).
     await waitFor(() => expect(fetch.mock.calls.filter(([url]) => url.endsWith('/api/dashboard'))).toHaveLength(2))
 
-    await userEvent.click(within(doneCard).getByRole('button', { name: 'Reopen' }))
+    await userEvent.click(within(doneCard).getByRole('button', { name: 'Not finished' }))
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'open' }) }))
     expect(await screen.findByRole('button', { name: 'Finished' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Done/ })).not.toBeInTheDocument())
@@ -258,21 +258,21 @@ describe('Mark as done / Reopen (Bug 597)', () => {
 
   it('a done task has Reopen and no Remove', () => {
     render(<TaskCard task={{ ...base, status: 'done' }} now={NOW} onSave={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Not finished' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument() // the menu holds Remove
   })
 
   // Bug AB#631: the card's actions are icons with tooltips, and Remove is in a ⋯ menu.
-  it('the ⋯ menu opens with Open in Moodle and Remove, and closes with Escape', async () => {
+  it('the ⋯ menu opens with Add to calendar and Remove (no Open in Moodle: the title opens it), and closes with Escape', async () => {
     const onSave = vi.fn().mockResolvedValue()
-    render(<TaskCard task={{ ...base, moodle_url: 'https://moodle.jct.ac.il/mod/assign/view.php?id=3' }} now={NOW} onSave={onSave} />)
+    render(<TaskCard task={{ ...base, moodle_url: 'https://moodle.jct.ac.il/mod/assign/view.php?id=3' }} now={NOW} onSave={onSave} calendar={{ connected: true, onAdd: vi.fn() }} />)
     const more = screen.getByRole('button', { name: 'More actions' })
     expect(more).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(more)
     expect(more).toHaveAttribute('aria-expanded', 'true')
     const items = within(screen.getByRole('menu', { name: 'More actions' })).getAllByRole('menuitem')
-    expect(items.map((i) => i.textContent)).toEqual(['Open in Moodle', 'Remove'])
-    expect(items[0]).toHaveAttribute('href', 'https://moodle.jct.ac.il/mod/assign/view.php?id=3')
+    expect(items.map((i) => i.textContent)).toEqual(['Add to calendar', 'Remove'])
+    expect(screen.getByRole('link', { name: /Homework 3/ })).toHaveAttribute('href', 'https://moodle.jct.ac.il/mod/assign/view.php?id=3')
     expect(items[0]).toHaveFocus() // the keyboard starts on the first item
     await userEvent.keyboard('{ArrowDown}')
     expect(items[1]).toHaveFocus()
