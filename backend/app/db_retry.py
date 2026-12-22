@@ -147,6 +147,9 @@ class RetryingStore:
         # Safe to retry: it sets the same values again.
         return self._policy.run("update of a task", lambda: self._store.update_task(user_id, moodle_id, changes))
 
+    def empty_trash(self, user_id: str, before) -> None:
+        return self._policy.run("emptying of the trash", lambda: self._store.empty_trash(user_id, before))
+
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
         # A read: safe to retry (US 4.3.1).
         return self._policy.run(

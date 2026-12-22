@@ -54,10 +54,10 @@ beforeEach(() => mockApi())
 afterEach(() => vi.unstubAllGlobals())
 
 describe('the dashboard header (AC 1, 6)', () => {
-  it('has one Calendar link and Appeal a grade, Sign out, and nothing else', async () => {
+  it('has one Calendar link, Appeal a grade, Trash (US 4.1.6), Sign out, and nothing else', async () => {
     openAt('/')
     const header = await screen.findByRole('navigation', { name: 'Dashboard' })
-    expect(within(header).getAllByRole('link').map((l) => l.textContent)).toEqual(['Calendar', 'Appeal a grade'])
+    expect(within(header).getAllByRole('link').map((l) => l.textContent)).toEqual(['Calendar', 'Appeal a grade', 'Trash'])
     expect(within(header).getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/calendar')
     // Sign out is in the header's corner, outside the page links (Bug AB#621).
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()

@@ -156,7 +156,7 @@ _EMPTY_HE = {
 
 def _heading(question: QuickQuestion, count: int, lang: Language = "en") -> str:
     if lang == "he":
-        tasks = "משימה אחת" if count == 1 else f"{count} משימות"
+        tasks = "מטלה אחת" if count == 1 else f"{count} מטלות"
         return {
             QuickQuestion.next: "המטלה הבאה שלך:",
             QuickQuestion.week: f"{tasks} להגשה ב-7 הימים הקרובים:",
@@ -189,7 +189,7 @@ def answer(
         more = len(found) - MAX_LISTED
         if more > 0:
             lines.append(
-                f"- …ועוד {more}. כל המשימות מופיעות ברשימה." if lang == "he"
+                f"- …ועוד {more}. כל המטלות מופיעות ברשימה." if lang == "he"
                 else f"- …and {more} more. See the task list for all of them."
             )
         reply = "\n".join(lines)
