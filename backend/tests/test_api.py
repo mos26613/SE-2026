@@ -555,3 +555,19 @@ def test_a_missing_due_date_never_erases_a_saved_one(client, monkeypatch):
     client.post("/api/tasks/sync", json={"tasks": [{**dated, "due_date": "2026-12-07T23:59:00+02:00"}]})
     [task] = client.get("/api/tasks").json()
     assert task["due_date"].startswith("2026-12-07")
+
+
+@pytest.mark.parametrize("field", ["moodle_id", "title"])
+def test_blank_ids_and_titles_are_refused(client, field):
+    # Bug AB#648
+    r = client.post("/api/tasks/sync", json={"tasks": [{**TASKS[0], field: "   "}]})
+    assert r.status_code == 422
+    assert client.get("/api/tasks").json() == []
+
+
+def test_half_an_emoji_is_refused_with_422(client):
+    # Bug AB#648: the 422 answer repeats the value, which can't be written as UTF-8, so it became a 500.
+    body = b'{"tasks": [{"moodle_id": "1", "title": "HW \\ud83d"}]}'
+    r = client.post("/api/tasks/sync", content=body, headers={"Content-Type": "application/json"})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["loc"] == ["body", "tasks", 0, "title"]

@@ -32,6 +32,13 @@ class TaskIn(BaseModel):
     )
     moodle_url: Optional[HttpUrl] = None
 
+    @field_validator("moodle_id", "title")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Must not be blank")
+        return value
+
     @field_validator("due_date")
     @classmethod
     def _assume_local_time(cls, value: Optional[datetime]) -> Optional[datetime]:
@@ -135,6 +142,8 @@ class TaskUpdate(BaseModel):
         others = (self.acknowledge_deadline_change, self.status, self.hidden)
         if "notes" not in self.model_fields_set and all(value is None for value in others):
             raise ValueError("Send notes, acknowledge_deadline_change, status or hidden")
+        if self.hidden and self.status not in (None, "dismissed"):
+            raise ValueError("A deleted task stays in the trash: hidden can't be sent with another status")
         return self
 
     def changes(self) -> dict:
