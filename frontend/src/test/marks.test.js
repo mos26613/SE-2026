@@ -1,6 +1,7 @@
 // User Story 5.2.1 (AB#552), task AB#556: the pure rules behind the marks.
-import { describe, expect, it } from 'vitest'
-import { HIDDEN_TEXT, addRange, isUsableRect, rectFromPoints, redactText, removeRange, splitText } from '../redaction/marks'
+import { afterEach, describe, expect, it } from 'vitest'
+import { loadLanguage, setLanguage } from '../i18n'
+import { addRange, hiddenText, isUsableRect, rectFromPoints, redactText, removeRange, splitText } from '../redaction/marks'
 
 describe('rectFromPoints', () => {
   it('works in any drag direction', () => {
@@ -45,16 +46,28 @@ describe('text ranges', () => {
   it('replaces each marked part with the fixed word, whatever its length', () => {
     const text = 'Dana Cohen 123456782 wrote: the proof is correct.'
     const out = redactText(text, [{ start: 0, end: 10 }, { start: 11, end: 20 }])
-    expect(out).toBe(`${HIDDEN_TEXT} ${HIDDEN_TEXT} wrote: the proof is correct.`)
+    expect(out).toBe('[hidden] [hidden] wrote: the proof is correct.')
     expect(out).not.toContain('Dana')
     expect(out).not.toContain('123456782')
-    expect(HIDDEN_TEXT).toBe('[הוסתר]')
   })
 
   it('works on Hebrew text', () => {
     const text = 'שלום, אני דנה כהן'
     const start = text.indexOf('דנה')
-    expect(redactText(text, [{ start, end: text.length }])).toBe('שלום, אני [הוסתר]')
+    expect(redactText(text, [{ start, end: text.length }])).toBe('שלום, אני [hidden]')
+  })
+
+  describe('in Hebrew (Bug AB#626)', () => {
+    afterEach(() => setLanguage('en', { remember: false }))
+
+    it('writes the fixed word in the app\'s language', async () => {
+      expect(hiddenText()).toBe('[hidden]')
+      await loadLanguage('he')
+      setLanguage('he', { remember: false })
+      expect(hiddenText()).toBe('[הוסתר]')
+      const text = 'שלום, אני דנה כהן'
+      expect(redactText(text, [{ start: text.indexOf('דנה'), end: text.length }])).toBe('שלום, אני [הוסתר]')
+    })
   })
 
   it('splits text into plain and hidden parts in order', () => {

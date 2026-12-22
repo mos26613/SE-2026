@@ -4,8 +4,13 @@
  * only what the student marks is hidden.
  */
 
-/** Marked text is replaced with this fixed word, whatever its length. */
-export const HIDDEN_TEXT = '[הוסתר]'
+import { t } from '../i18n'
+
+/**
+ * Marked text is replaced with this fixed word, whatever its length, in the app's language (Bug AB#626):
+ * [hidden] in English, [הוסתר] in Hebrew. The backend reads both as the same marker.
+ */
+export const hiddenText = () => t('[hidden]')
 
 /** A mark smaller than 1% of the page in either direction is treated as a stray click. */
 export const MIN_MARK_SIZE = 0.01
@@ -66,9 +71,9 @@ export function splitText(text, ranges) {
   return parts
 }
 
-/** The text as it may leave the browser: every marked range replaced with HIDDEN_TEXT. */
+/** The text as it may leave the browser: every marked range replaced with hiddenText(). */
 export function redactText(text, ranges) {
   return splitText(text, ranges)
-    .map((p) => (p.hidden ? HIDDEN_TEXT : p.text))
+    .map((p) => (p.hidden ? hiddenText() : p.text))
     .join('')
 }

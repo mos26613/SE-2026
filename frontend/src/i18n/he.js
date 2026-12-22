@@ -508,4 +508,6 @@ export default {
   'Light theme': 'ערכה בהירה',
   'Dark theme': 'ערכה כהה',
   'System theme': 'ערכה לפי המערכת',
+  // What marked text becomes before it is sent (US 5.2.1)
+  '[hidden]': '[הוסתר]',
 }
