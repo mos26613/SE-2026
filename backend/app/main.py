@@ -478,7 +478,9 @@ def search_tasks(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not search tasks in the database")
 
 
-@app.patch("/api/tasks/{moodle_id}", response_model=TaskOut, tags=["tasks"])
+# :path, because an id may contain "/" (Bug AB#646). The dashboard sends it as %2F, which the server decodes
+# before it looks for the route.
+@app.patch("/api/tasks/{moodle_id:path}", response_model=TaskOut, tags=["tasks"])
 def update_task(
     body: TaskUpdate,
     moodle_id: str = Path(..., min_length=1, max_length=100),
