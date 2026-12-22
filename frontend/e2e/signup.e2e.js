@@ -94,9 +94,16 @@ test('TC: a new student creates an account step by step, and signs in with it (U
   await test.step('9. After confirming the email, sign in with the new account: the dashboard opens', async () => {
     addAccount(email, PASSWORD) // stands in for clicking the link in the email (dev mode sends none)
     await page.getByRole('link', { name: 'Already have an account? Sign in' }).click()
+    // The sign-up page has "Email" and "Password" fields too: wait until it is gone and the login page is
+    // there, or the email may be typed into the page that is closing (review of #142).
+    const signInButton = page.getByRole('button', { name: 'Sign in' })
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(signInButton).toBeVisible()
+    await expect(page.getByLabel('Repeat password')).toHaveCount(0)
     await page.getByLabel('Email').fill(email)
-    await page.getByLabel('Password').fill(PASSWORD)
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await expect(page.getByLabel('Email')).toHaveValue(email)
+    await signInButton.click()
     await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible()
   })
 })
