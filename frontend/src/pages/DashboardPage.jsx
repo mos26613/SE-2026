@@ -14,7 +14,7 @@ import { ALL_COURSES, coursesFromTasks, filterByCourse, readSavedCourse, saveCou
 import { formatDeadline } from '../format'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
-import { groupIntoSections } from '../tasks/sections'
+import { groupIntoSections, inTrash } from '../tasks/sections'
 import { readDoneHidden, saveDoneHidden } from '../tasks/doneSection'
 import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
@@ -49,6 +49,7 @@ const coursesText = (n) => plural(n, '1 course', '{n} courses')
  *     the summary widgets keep counting every task (see tasks/filters.js)
  *   course filter next to it (US 4.3.2, AB#28): a dropdown of the student's courses, remembered in
  *     this browser between sessions; it combines with the deadline filter and the search
+ *   Trash button at the end of that row (US 4.1.6, AB#639), with the number of tasks in the trash
  *
  * Loading (US 4.1.2, AB#20, docs/performance/dashboard_load.md): one request, GET /api/dashboard,
  * for the list and the counts. The last list this tab saw is shown at once while it loads.
@@ -68,7 +69,6 @@ export default function DashboardPage({ token }) {
   const navigate = useNavigate()
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
-  const [showRemoved, setShowRemoved] = useState(false) // Bug AB#597
   const [doneHidden, setDoneHidden] = useState(readDoneHidden) // Bug AB#636
   const toggleDone = () => {
     setDoneHidden((hidden) => {
@@ -189,9 +189,9 @@ export default function DashboardPage({ token }) {
   // task that passes its deadline while the page is open moves to Overdue without a reload.
   // Ticks every 30 s here, which is enough for sections and badges (they don't show seconds).
   const now = new Date(useNow())
-  // Tasks the student removed (Bug AB#597) are hidden unless "Show removed" is on.
-  const removedCount = state.tasks.filter((t) => t.status === 'dismissed').length
-  const listed = showRemoved ? state.tasks : state.tasks.filter((t) => t.status !== 'dismissed')
+  // Tasks in the trash (US 4.1.6) are only on the Trash page; the dashboard shows how many there are.
+  const listed = state.tasks.filter((t) => !inTrash(t))
+  const trashCount = state.tasks.length - listed.length
   const courses = coursesFromTasks(listed)
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
@@ -293,6 +293,8 @@ export default function DashboardPage({ token }) {
             <div className="task-toolbar">
               <DeadlineFilter filter={filter} onChange={setFilter} />
               <CourseFilter courses={courses} value={activeCourse} onChange={setCourse} />
+              {/* US 4.1.6: the tasks the student moved to the trash, on a page of their own. */}
+              <Link className="trash-link" to="/trash"><Icon name="trash" />{t('Trash')}{trashCount > 0 && ` (${trashCount})`}</Link>
             </div>
           </>
         )}
@@ -302,7 +304,6 @@ export default function DashboardPage({ token }) {
             search={search}
             filter={filter}
             course={activeCourse}
-            showRemoved={showRemoved}
             filterText={filterText}
             now={now}
             saveTask={saveTask}
@@ -311,7 +312,7 @@ export default function DashboardPage({ token }) {
           />
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && shown.length === 0 && (
+        {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && listed.length > 0 && shown.length === 0 && (
           <div className="status empty" role="status" aria-live="polite">
             <h2>{t('No tasks {filter}', { filter: filterText })}</h2>
             <p>{t('None of your {n} tasks matches the filters.', { n: listed.length })}</p>
@@ -319,12 +320,11 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && removedCount > 0 && !searching && (
-          <p className="removed-toggle">
-            <button type="button" className="link-button" aria-pressed={showRemoved} onClick={() => setShowRemoved((v) => !v)}>
-              {showRemoved ? t('Hide removed tasks') : t('Show removed tasks ({n})', { n: removedCount })}
-            </button>
-          </p>
+        {state.status === 'ready' && listed.length === 0 && trashCount > 0 && !searching && (
+          <div className="status empty">
+            <h2>{t('No tasks on your dashboard')}</h2>
+            <p>{t('All your tasks are in the trash. You can restore them from there.')}</p>
+          </div>
         )}
 
         {state.status === 'ready' && shown.length > 0 && !searching && (
@@ -384,11 +384,11 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, course, showRemoved, filterText, now, saveTask, calendarFor, onClearFilter }) {
+function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, onClearFilter }) {
   const { status, query, error } = search
   // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
   const filtering = isFiltering(filter, now) || course !== ALL_COURSES
-  const found = showRemoved ? search.tasks : search.tasks.filter((t) => t.status !== 'dismissed') // Bug AB#597
+  const found = search.tasks.filter((t) => !inTrash(t)) // US 4.1.6
   const tasks = filterByCourse(filterTasks(found, filter, now), course)
   const hiddenByFilter = found.length - tasks.length
   const firstSearch = status === 'searching' && search.tasks.length === 0

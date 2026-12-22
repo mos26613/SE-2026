@@ -137,3 +137,6 @@ class EncryptingStore:
                 changes["notes_encrypted"] = self._cipher.encrypt(user_id, moodle_id, notes)
             changes["notes"] = None  # clears a legacy plain value
         return self._task(user_id, self._store.update_task(user_id, moodle_id, changes))
+
+    def empty_trash(self, user_id: str, before) -> None:
+        self._store.empty_trash(user_id, before)
