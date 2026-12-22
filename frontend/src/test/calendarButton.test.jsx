@@ -49,6 +49,17 @@ function renderDashboard() {
 }
 
 const card = (title) => screen.getByRole('article', { name: title })
+// Since Bug AB#631 "Add to calendar" is an item of the card's ⋯ menu.
+async function menuItems(user, title) {
+  await user.click(within(card(title)).getByRole('button', { name: 'More actions' }))
+  const items = within(card(title)).getAllByRole('menuitem').map((i) => i.textContent)
+  await user.keyboard('{Escape}')
+  return items
+}
+async function chooseInMenu(user, title, name) {
+  await user.click(within(card(title)).getByRole('button', { name: 'More actions' }))
+  await user.click(within(card(title)).getByRole('menuitem', { name }))
+}
 async function open() {
   renderDashboard()
   await screen.findByRole('region', { name: 'Tasks' })
@@ -67,9 +78,10 @@ afterEach(() => {
 describe('when the button is shown (tasks 450, 453)', () => {
   it('shows "Add to calendar" on every card with a deadline when Google is connected', async () => {
     mockApi()
+    const user = userEvent.setup()
     await open()
-    expect(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' })).toBeEnabled()
-    expect(within(card('Reading')).queryByRole('button', { name: /^(Add to|Update in) calendar$/ })).not.toBeInTheDocument() // no deadline
+    expect(await menuItems(user, 'Homework 3')).toContain('Add to calendar')
+    expect(await menuItems(user, 'Reading')).not.toContain('Add to calendar') // no deadline
   })
 
   it('is not offered on a task whose deadline passed, unless it is already in the calendar (Bug 604)', async () => {
@@ -79,10 +91,11 @@ describe('when the button is shown (tasks 450, 453)', () => {
       { moodle_id: 'old2', title: 'Old lab', course_name: 'Physics', due_date: '2026-12-06T10:00:00+02:00', status: 'open' },
     )
     try {
+      const user = userEvent.setup()
       await open()
-      expect(within(card('Old quiz')).queryByRole('button', { name: /calendar/ })).not.toBeInTheDocument()
+      expect((await menuItems(user, 'Old quiz')).some((i) => /calendar/.test(i))).toBe(false)
       expect(within(card('Old lab')).getByText('In calendar')).toBeInTheDocument() // already added: kept
-      expect(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' })).toBeEnabled()
+      expect(await menuItems(user, 'Homework 3')).toContain('Add to calendar')
     } finally {
       TASKS.splice(-2)
     }
@@ -90,22 +103,27 @@ describe('when the button is shown (tasks 450, 453)', () => {
 
   it('shows the "In calendar" badge on a task already added, with "Update in calendar"', async () => {
     mockApi()
+    const user = userEvent.setup()
     await open()
     expect(within(card('Lab report')).getByText('In calendar')).toBeInTheDocument()
-    expect(within(card('Lab report')).getByRole('button', { name: 'Update in calendar' })).toBeInTheDocument()
+    expect(await menuItems(user, 'Lab report')).toContain('Update in calendar')
     expect(within(card('Homework 3')).queryByText('In calendar')).not.toBeInTheDocument()
   })
 
   it('is hidden when no Google account is connected', async () => {
     mockApi({ calendar: { connected: false, in_calendar: {} } })
+    const user = userEvent.setup()
     await open()
-    expect(screen.queryByRole('button', { name: /^(Add to|Update in) calendar$/ })).not.toBeInTheDocument()
+    const items = await menuItems(user, 'Homework 3')
+    expect(items).not.toContain('Add to calendar')
+    expect(items).toContain('Connect Google Calendar') // the menu offers to connect instead (Bug AB#631)
   })
 
   it('is hidden when the calendar state could not be read', async () => {
     mockApi({ calendar: null })
+    const user = userEvent.setup()
     await open()
-    expect(screen.queryByRole('button', { name: /^(Add to|Update in) calendar$/ })).not.toBeInTheDocument()
+    expect((await menuItems(user, 'Homework 3')).some((i) => /calendar/i.test(i))).toBe(false)
   })
 
   it('needs no extra request: the state comes with GET /api/dashboard', async () => {
@@ -123,9 +141,8 @@ describe('adding a deadline (tasks 451, 452, 453)', () => {
     const user = userEvent.setup()
     await open()
 
-    await user.click(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' }))
-    const busy = within(card('Homework 3')).getByRole('button', { name: 'Adding…' })
-    expect(busy).toBeDisabled()
+    await chooseInMenu(user, 'Homework 3', 'Add to calendar')
+    expect(within(card('Homework 3')).getByRole('status')).toHaveTextContent('Adding…')
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/calendar', {
       method: 'POST',
       headers: { Authorization: 'Bearer student-token', 'Content-Type': 'application/json' },
@@ -134,7 +151,7 @@ describe('adding a deadline (tasks 451, 452, 453)', () => {
 
     finish({ ok: true, status: 200, json: async () => ({ moodle_id: '1', status: 'created' }) })
     expect(await within(card('Homework 3')).findByText('In calendar')).toBeInTheDocument()
-    expect(within(card('Homework 3')).getByRole('button', { name: 'Update in calendar' })).toBeEnabled()
+    expect(await menuItems(user, 'Homework 3')).toContain('Update in calendar')
   })
 
   it('shows a clear error when it fails, and the button can be clicked again', async () => {
@@ -142,11 +159,11 @@ describe('adding a deadline (tasks 451, 452, 453)', () => {
     const user = userEvent.setup()
     await open()
 
-    await user.click(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' }))
+    await chooseInMenu(user, 'Homework 3', 'Add to calendar')
     expect(await within(card('Homework 3')).findByRole('alert')).toHaveTextContent('Google Calendar is busy')
     expect(within(card('Homework 3')).queryByText('In calendar')).not.toBeInTheDocument()
 
-    await user.click(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' })) // again: works
+    await chooseInMenu(user, 'Homework 3', 'Add to calendar') // again: works
     expect(await within(card('Homework 3')).findByText('In calendar')).toBeInTheDocument()
     expect(within(card('Homework 3')).queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -156,7 +173,7 @@ describe('adding a deadline (tasks 451, 452, 453)', () => {
     const user = userEvent.setup()
     await open()
 
-    await user.click(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' }))
+    await chooseInMenu(user, 'Homework 3', 'Add to calendar')
     const alert = await within(card('Homework 3')).findByRole('alert')
     expect(alert).toHaveTextContent('Your Google access has expired')
     await user.click(within(alert).getByRole('link', { name: 'Connect Google again' }))
@@ -167,7 +184,7 @@ describe('adding a deadline (tasks 451, 452, 453)', () => {
     mockApi({ exportReplies: [{ status: 502, body: { detail: 'Could not add the deadline to Google Calendar.' } }] })
     const user = userEvent.setup()
     await open()
-    await user.click(within(card('Homework 3')).getByRole('button', { name: 'Add to calendar' }))
+    await chooseInMenu(user, 'Homework 3', 'Add to calendar')
     await within(card('Homework 3')).findByRole('alert')
     expect(within(card('Lab report')).queryByRole('alert')).not.toBeInTheDocument()
     expect(within(card('Lab report')).getByText('In calendar')).toBeInTheDocument()

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { RANGES } from '../tasks/filters'
 import { useT } from '../i18n'
 
@@ -11,9 +12,18 @@ import { useT } from '../i18n'
  */
 export default function DeadlineFilter({ filter, onChange }) {
   const t = useT()
+  // The filter as last changed, even before the dashboard has drawn it again: typing From and then To
+  // quickly must not send a To change built on the old, empty From (it erased From in the URL).
+  const latest = useRef(filter)
+  latest.current = filter
+  const change = (next) => {
+    latest.current = next
+    onChange(next)
+  }
   const choose = (range) => {
-    if (range === filter.range) return
-    onChange(range === 'custom' ? { range, from: filter.from, to: filter.to } : { range, from: '', to: '' })
+    if (range === latest.current.range) return
+    const { from, to } = latest.current
+    change(range === 'custom' ? { range, from, to } : { range, from: '', to: '' })
   }
 
   return (
@@ -39,7 +49,7 @@ export default function DeadlineFilter({ filter, onChange }) {
               type="date"
               value={filter.from}
               max={filter.to || undefined}
-              onChange={(e) => onChange({ ...filter, from: e.target.value })}
+              onChange={(e) => change({ ...latest.current, from: e.target.value })}
             />
           </label>
           <label>
@@ -48,7 +58,7 @@ export default function DeadlineFilter({ filter, onChange }) {
               type="date"
               value={filter.to}
               min={filter.from || undefined}
-              onChange={(e) => onChange({ ...filter, to: e.target.value })}
+              onChange={(e) => change({ ...latest.current, to: e.target.value })}
             />
           </label>
         </div>

@@ -15,6 +15,7 @@ import { formatDeadline } from '../format'
 import { clearDashboardCache, readDashboardCache, writeDashboardCache } from '../tasks/dashboardCache'
 import { NO_FILTER, describeFilter, filterTasks, isFiltering, readFilter, writeFilter } from '../tasks/filters'
 import { groupIntoSections } from '../tasks/sections'
+import { readDoneHidden, saveDoneHidden } from '../tasks/doneSection'
 import { lastSyncedAt } from '../tasks/synced'
 import { useTaskSearch } from '../tasks/useTaskSearch'
 import { displayCourseName } from '../tasks/courseName'
@@ -56,9 +57,9 @@ const coursesText = (n) => plural(n, '1 course', '{n} courses')
 function initialState(token) {
   const cached = readDashboardCache(token)
   // `calendar` (US 4.4.2) is not cached: until the fresh answer arrives the "Add to calendar" button is hidden.
-  if (!cached) return { status: 'loading', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: '' }
+  if (!cached) return { status: 'loading', tasks: [], summary: null, calendar: null, lastSyncedAt: null, savedAt: null, refreshing: false, error: '' }
   return {
-    status: 'ready', tasks: cached.tasks, summary: cached.summary, calendar: null, savedAt: cached.savedAt, refreshing: true, error: '',
+    status: 'ready', tasks: cached.tasks, summary: cached.summary, calendar: null, lastSyncedAt: cached.lastSyncedAt, savedAt: cached.savedAt, refreshing: true, error: '',
   }
 }
 
@@ -68,6 +69,13 @@ export default function DashboardPage({ token }) {
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
   const [showRemoved, setShowRemoved] = useState(false) // Bug AB#597
+  const [doneHidden, setDoneHidden] = useState(readDoneHidden) // Bug AB#636
+  const toggleDone = () => {
+    setDoneHidden((hidden) => {
+      saveDoneHidden(!hidden)
+      return !hidden
+    })
+  }
   // The deadline filter is the URL's (US 4.2.2): a reload or a shared link shows the same view.
   // replace: changing the filter doesn't fill the browser history with one entry per click.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -97,8 +105,8 @@ export default function DashboardPage({ token }) {
   const load = useCallback(async () => {
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      const { tasks, summary, calendar = null } = await fetchDashboard(token)
-      setState({ status: 'ready', tasks, summary, calendar, savedAt: Date.now(), refreshing: false, error: '' })
+      const { tasks, summary, calendar = null, last_synced_at: syncTime = null } = await fetchDashboard(token)
+      setState({ status: 'ready', tasks, summary, calendar, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -107,7 +115,7 @@ export default function DashboardPage({ token }) {
       setState((s) =>
         s.status === 'ready'
           ? { ...s, refreshing: false, error: err.message } // keep showing the saved tasks
-          : { status: 'error', tasks: [], summary: null, calendar: null, savedAt: null, refreshing: false, error: err.message },
+          : { status: 'error', tasks: [], summary: null, calendar: null, lastSyncedAt: null, savedAt: null, refreshing: false, error: err.message },
       )
     }
   }, [token, signOut])
@@ -160,13 +168,17 @@ export default function DashboardPage({ token }) {
   const calendarFor = (task) =>
     state.calendar?.connected
       ? { connected: true, addedAt: state.calendar.in_calendar?.[task.moodle_id] ?? null, onAdd: () => addToCalendar(task.moodle_id) }
-      : null
+      : state.calendar
+        ? { connected: false } // the card's menu offers to connect Google Calendar (Bug AB#631)
+        : null
 
   useEffect(() => {
     if (state.status === 'ready' && state.savedAt !== null) {
-      writeDashboardCache(token, { tasks: state.tasks, summary: state.summary, savedAt: state.savedAt })
+      writeDashboardCache(token, {
+        tasks: state.tasks, summary: state.summary, lastSyncedAt: state.lastSyncedAt, savedAt: state.savedAt,
+      })
     }
-  }, [token, state.status, state.tasks, state.summary, state.savedAt])
+  }, [token, state.status, state.tasks, state.summary, state.lastSyncedAt, state.savedAt])
 
   // US 4.1.2 (AB#20): the moment the student first sees their tasks, for measuring the load time
   // (docs/performance/dashboard_load.md). Read it with performance.getEntriesByName('dashboard-ready').
@@ -196,8 +208,9 @@ export default function DashboardPage({ token }) {
     setFilter(NO_FILTER)
     setCourse(ALL_COURSES)
   }
-  // US 3.3.2: the newest change the sync saved from Moodle, so the student sees how fresh the list is.
-  const syncedAt = lastSyncedAt(state.tasks)
+  // US 3.3.2: when the student last synced, so they see how fresh the list is. Bug AB#637: a sync that
+  // found no changes counts too.
+  const syncedAt = lastSyncedAt(state.tasks, state.lastSyncedAt)
 
   return (
     <div className="dashboard">
@@ -218,7 +231,7 @@ export default function DashboardPage({ token }) {
         <div className="header-corner">
           {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
           {state.status === 'ready' && syncedAt && (
-            <p className="last-synced" title={t('The newest change the sync brought from Moodle')}>
+            <p className="last-synced" title={t('When your tasks were last checked on Moodle')}>
               <span className="sync-dot" aria-hidden="true" />
               {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
             </p>
@@ -328,9 +341,25 @@ export default function DashboardPage({ token }) {
               {groupIntoSections(shown, now).map((section) => (
                 <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
                   <h2 id={`section-${section.key}`} className="section-title">
-                    {t(section.label)} <span className="section-count">({section.tasks.length})</span>
+                    {section.key === 'done' ? (
+                      // Bug AB#636: the Done heading folds the section away (and back); the count stays.
+                      <button type="button" className="section-toggle" aria-expanded={!doneHidden} aria-controls="done-tasks" onClick={toggleDone}>
+                        <Icon name="chevronRight" className="section-chevron" />
+                        {t(section.label)} <span className="section-count">({section.tasks.length})</span>
+                        <span className="section-toggle-hint">{doneHidden ? t('Show') : t('Hide')}</span>
+                      </button>
+                    ) : (
+                      <>
+                        {t(section.label)} <span className="section-count">({section.tasks.length})</span>
+                      </>
+                    )}
                   </h2>
-                  <ul className="task-list" aria-label={t(section.label)}>
+                  <ul
+                    className="task-list"
+                    id={section.key === 'done' ? 'done-tasks' : undefined}
+                    hidden={section.key === 'done' && doneHidden}
+                    aria-label={t(section.label)}
+                  >
                     {section.tasks.map((task) => (
                       <li key={task.moodle_id}>
                         <TaskCard
