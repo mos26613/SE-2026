@@ -1,5 +1,9 @@
 // Popup UI Controller for Smart Student Task Hub Extension (Feature 2.1)
-const DASHBOARD_URL = "http://localhost:5173";
+// Where the dashboard runs with `docker compose up` (the root README), and with `npm run dev`. The popup
+// opens the one that is running (bug AB#641): the first when both are, or when neither answers.
+const DASHBOARD_URL = "http://localhost:3000";
+const DEV_DASHBOARD_URL = "http://localhost:5173";
+const DASHBOARD_CHECK_MS = 1500; // how long to wait for an answer before giving up on an address
 // Moodle's login page (US 2.4.2). Same site as MOODLE_URL in background.js and host_permissions.
 const MOODLE_LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
 const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)
@@ -29,6 +33,22 @@ const DATE_REASON_TEXT = {
 };
 const UNREADABLE_TEXT = "לא הצלחנו לקרוא את התאריך, והמטלה לא סונכרנה";
 const MAX_REVIEW_SHOWN = 5;
+
+// True if something answers at this address. no-cors: only whether it answers matters, not what.
+async function isRunning(url) {
+  try {
+    await fetch(url, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(DASHBOARD_CHECK_MS) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Opens a page of the dashboard ("" for its home page) in a new tab.
+async function openDashboard(page = "") {
+  const [main, dev] = await Promise.all([DASHBOARD_URL, DEV_DASHBOARD_URL].map(isRunning));
+  chrome.tabs.create({ url: (!main && dev ? DEV_DASHBOARD_URL : DASHBOARD_URL) + page });
+}
 
 // "מועד הגשה אחד דורש בדיקה ב-Moodle" / "3 מועדי הגשה דורשים בדיקה ב-Moodle"
 function dateReviewHeading(count) {
@@ -121,7 +141,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Signing in to Task Hub, and out (US 2.4.5).
   const signIn = createSignIn({
-    document, chrome, MSG, describeSendError, dashboardUrl: DASHBOARD_URL,
+    document, chrome, MSG, describeSendError, dashboardUrl: DASHBOARD_URL, openDashboard,
     onChange: async (error) => {
       errorAlert.textContent = error || "";
       errorAlert.style.display = error ? "block" : "none";
@@ -222,9 +242,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     chrome.tabs.create({ url: MOODLE_LOGIN_URL });
   });
 
-  openDashboardBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: DASHBOARD_URL });
-  });
+  openDashboardBtn.addEventListener("click", () => openDashboard());
 
   await refreshUI();
 

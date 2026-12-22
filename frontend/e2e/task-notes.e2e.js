@@ -63,8 +63,7 @@ test('TC: a note on a task is saved, kept when Moodle moves the deadline, and ca
   await test.step('2. "Add note" opens the note form: a text box, a 0/2000 counter, Save and Cancel', async () => {
     await card.getByRole('button', { name: 'Add note' }).click()
     await expect(notesBox).toBeVisible()
-    // Not checked yet: that the box gets the focus. It does not today (Bug AB#606); add
-    // `await expect(notesBox).toBeFocused()` here when that bug is fixed.
+    await expect(notesBox).toBeFocused() // the student can type at once (Bug AB#606)
     await expect(card.locator('.notes-count')).toHaveText('0/2000')
     await expect(card.getByRole('button', { name: 'Save' })).toBeVisible()
     await expect(card.getByRole('button', { name: 'Cancel' })).toBeVisible()

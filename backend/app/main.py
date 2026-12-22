@@ -69,6 +69,8 @@ async def lifespan(app: FastAPI):
     _configure_logging()
     # Check the Supabase connection once on startup and log it (task 3.2.1.3, see db_health.py).
     app.state.database = log_startup_check(get_settings())
+    # Reset and verification emails need FRONTEND_URL to link back to the dashboard.
+    auth_router.warn_if_no_frontend_url(get_settings())
     yield
     # Close the shared HTTPS connections to Supabase (US 1.2.4, supabase_http.py).
     supabase_http.close_all()
@@ -227,6 +229,23 @@ def _sync_message(count: int) -> str:
     return f"Synced {count} task" + ("" if count == 1 else "s")
 
 
+def _save_last_synced(store: TaskStore, user_id: str, when: datetime) -> None:
+    """Record when the student last synced. The tasks are already saved, so a failure is only logged."""
+    try:
+        store.set_last_synced_at(user_id, when)
+    except Exception as e:
+        log.error("Saving the last sync time failed: %s", describe(e))
+
+
+def _last_synced(store: TaskStore, user_id: str) -> datetime | None:
+    """When the student last synced. None if it cannot be read: the dashboard uses the tasks' synced_at."""
+    try:
+        return store.last_synced_at(user_id)
+    except Exception as e:
+        log.error("Reading the last sync time failed: %s", describe(e))
+        return None
+
+
 @app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"], dependencies=[Depends(limit_per_student)])
 def sync_tasks(
     body: SyncRequest,
@@ -263,8 +282,11 @@ def sync_tasks(
     rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
     # No due date from the extension means "Moodle showed none", which can also be a page we could not
     # read. Like an empty description, it never erases a deadline we already have: only a new date
-    # replaces one.
+    # replaces one. The exception is no_due_date (Bug AB#638): the lecturer removed the deadline.
+    removed = {t.moodle_id for t in unique if t.no_due_date and t.due_date is None}
     for row in rows:
+        if row["moodle_id"] in removed:
+            continue
         saved = stored.get(row["moodle_id"])
         if row["due_date"] is None and saved and saved.get("due_date"):
             row["due_date"] = saved["due_date"]
@@ -293,14 +315,19 @@ def sync_tasks(
 
     # When Moodle's details were last saved (US 3.3.2): shown on the dashboard, and an exported task
     # whose event was written before this is updated in Google Calendar below.
-    synced_at = datetime.now(timezone.utc).isoformat()
-    to_save = [{**row, "synced_at": synced_at} for row in to_save]
+    now = datetime.now(timezone.utc)
+    to_save = [{**row, "synced_at": now.isoformat()} for row in to_save]
 
     try:
         store.upsert(user.id, to_save)
     except Exception as e:
         _log_db_failure("Saving tasks failed", "upsert", user, len(to_save), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save tasks to the database")
+
+    # Every sync that read tasks moves "Last update from Moodle", even when nothing changed (Bug AB#637).
+    # An empty list does not: it can also be a page the extension could not read.
+    if unique:
+        _save_last_synced(store, user.id, now)
 
     # The tasks are saved: now bring the student's Google Calendar up to date (never raises).
     calendar = google_calendar.refresh_exported(
@@ -647,7 +674,10 @@ def dashboard(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
     # US 4.4.2: the Google Calendar state comes with the tasks, so the dashboard still loads with one
     # request. If it cannot be read, the tasks still load and the "Add to calendar" button is hidden.
-    return DashboardData(tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id))
+    return DashboardData(
+        tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id),
+        last_synced_at=_last_synced(store, user.id),
+    )
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])

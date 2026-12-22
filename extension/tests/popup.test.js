@@ -20,8 +20,8 @@ const REDACT = fs.readFileSync(path.join(__dirname, "..", "redact.js"), "utf8");
 // `syncResponse` is what the background worker answers to Sync Now. `lastError`, when set,
 // plays a message that never reached the background worker (Chrome sets runtime.lastError).
 // `auth` plays the background worker's Task Hub login (US 2.4.5): { state, signIn }. Those messages are
-// in authSent, the others in sent.
-async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null, auth = {} } = {}) {
+// in authSent, the others in sent. `running` are the dashboard addresses that answer (bug AB#641).
+async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null, auth = {}, running = [] } = {}) {
   // popup.html loads messages.js, popup_signin.js and popup.js with <script> tags; we run them ourselves below instead.
   const dom = new JSDOM(HTML.replace(/<script[^>]*src="(messages|popup)\.js"[^>]*><\/script>/g, ""), {
     runScripts: "outside-only",
@@ -67,6 +67,11 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
       onMessage: { addListener: (fn) => listeners.push(fn) },
     },
     tabs: { create: ({ url }) => opened.push(url) },
+  };
+  window.AbortSignal.timeout ??= () => undefined; // not in every jsdom
+  window.fetch = async (url) => {
+    if (!running.includes(url)) throw new TypeError("Failed to fetch");
+    return {};
   };
   window.eval(REDACT);
   window.eval(MESSAGES);
@@ -267,11 +272,22 @@ test("changes to other storage keys or areas don't make the popup read the statu
   assert.equal(p.reads.count, before + 1);
 });
 
-test("Open Dashboard opens the dashboard in a new tab", async () => {
-  const p = await openPopup({});
-  p.doc.getElementById("openDashboardBtn").click();
-  assert.deepEqual(p.opened, ["http://localhost:5173"]);
-});
+// Bug AB#641: Docker serves the dashboard on 3000, `npm run dev` on 5173.
+const DOCKER = "http://localhost:3000";
+const DEV = "http://localhost:5173";
+for (const [name, running, expected] of [
+  ["Docker", [DOCKER], DOCKER],
+  ["npm run dev", [DEV], DEV],
+  ["both", [DOCKER, DEV], DOCKER],
+  ["neither", [], DOCKER],
+]) {
+  test(`Open Dashboard opens the dashboard that is running: ${name}`, async () => {
+    const p = await openPopup({}, undefined, { running });
+    p.doc.getElementById("openDashboardBtn").click();
+    await settle();
+    assert.deepEqual(p.opened, [expected]);
+  });
+}
 
 // --- Due dates to check on Moodle (US 2.3.3, AB#480) -------------------------------------------
 
@@ -453,5 +469,18 @@ test("signing out returns to the sign-in form and the student's data leaves the 
 test("forgot password opens the dashboard's page", async () => {
   const p = await openPopup({}, undefined, SIGNED_OUT);
   el(p, "forgotPasswordLink").click();
+  await settle();
+  assert.deepEqual(p.opened, ["http://localhost:3000/forgot-password"]);
+});
+
+test("forgot password opens the npm run dev dashboard when that is the one running (bug AB#641)", async () => {
+  const p = await openPopup({}, undefined, { ...SIGNED_OUT, running: ["http://localhost:5173"] });
+  el(p, "forgotPasswordLink").click();
+  await settle();
   assert.deepEqual(p.opened, ["http://localhost:5173/forgot-password"]);
+});
+
+test("the popup header shows the app's name", async () => {
+  const p = await openPopup({});
+  assert.equal(p.doc.querySelector(".header h1").textContent, "Smart Student Task Hub");
 });

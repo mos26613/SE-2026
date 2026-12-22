@@ -6,10 +6,11 @@
   const CONNECTION_ERROR = "לא הצלחנו להתחבר. נסה/י שוב.";
 
   //   MSG, describeSendError   from messages.js
-  //   dashboardUrl             for "forgot password"
+  //   dashboardUrl             the address the "forgot password" link shows
+  //   openDashboard            opens a page of the dashboard that is running (popup.js)
   //   onChange                 called after a sign-in or sign-out, to redraw the rest of the popup
   // Returns { show }: draws the form, or who is signed in.
-  function createSignIn({ document, chrome, MSG, describeSendError, dashboardUrl, onChange }) {
+  function createSignIn({ document, chrome, MSG, describeSendError, dashboardUrl, openDashboard, onChange }) {
     const form = document.getElementById("signInForm");
     const email = document.getElementById("emailInput");
     const password = document.getElementById("passwordInput");
@@ -75,7 +76,7 @@
     forgotPassword.href = `${dashboardUrl}/forgot-password`;
     forgotPassword.addEventListener("click", (event) => {
       event.preventDefault();
-      chrome.tabs.create({ url: forgotPassword.href });
+      openDashboard("/forgot-password");
     });
 
     return { show };

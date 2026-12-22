@@ -260,14 +260,42 @@ class MemoryResetter:
         self.signed_out.append(email)
         return True
 
+    def latest_token(self, email: str) -> str | None:
+        """The newest unused, unexpired reset token for `email`: what the email would carry (dev mode only)."""
+        now = self._clock()
+        found = [(expires, token) for token, (e, expires) in self._tokens.items() if e == email and expires > now]
+        return max(found)[1] if found else None
+
+
+NO_FRONTEND_URL_WARNING = (
+    "FRONTEND_URL is not set: the password reset and verification emails will link to the Supabase "
+    "'Site URL' (the home page), not to /reset-password. Set FRONTEND_URL to the dashboard's address "
+    "(http://localhost:3000 with docker compose) and list it under Redirect URLs in Supabase."
+)
+
+
+def warn_if_no_frontend_url(settings: Settings) -> bool:
+    """Log a warning on startup when emails would not link back to the dashboard. True if it warned."""
+    if settings.dev_mode or settings.frontend_url.strip():
+        return False
+    log.warning(NO_FRONTEND_URL_WARNING)
+    return True
+
 
 class SupabaseResetter:
     def __init__(self, settings: Settings, transport: httpx.BaseTransport | None = None) -> None:
-        from supabase import create_client
+        from supabase import ClientOptions, create_client
 
         self._transport = transport  # tests pass a fake network here
 
-        self._client = create_client(settings.supabase_url, settings.supabase_key)
+        # The implicit flow: the link in the email carries the token itself
+        # (/reset-password#access_token=...&type=recovery), which the reset page reads and sends back to
+        # confirm_reset. The library's default, PKCE, sends ?code=pkce_... instead, which can only be
+        # exchanged by the program that made the request, with a secret it kept: the reset page, in the
+        # student's browser, cannot do that, so the reset could never finish.
+        self._client = create_client(
+            settings.supabase_url, settings.supabase_key, options=ClientOptions(flow_type="implicit")
+        )
         self._auth_url = settings.supabase_url.rstrip("/") + "/auth/v1"
         self._key = settings.supabase_key
         # The page that asks for the new password. It must be listed under
@@ -276,6 +304,8 @@ class SupabaseResetter:
         self._redirect_to = f"{base}/reset-password" if base else ""
 
     def request_reset(self, email: str) -> None:
+        # Without FRONTEND_URL, Supabase sends the student to its "Site URL", the home page, and not to
+        # the reset page (warn_if_no_frontend_url logs this on startup).
         options = {"redirect_to": self._redirect_to} if self._redirect_to else {}
         try:
             self._client.auth.reset_password_for_email(email, options)
@@ -338,6 +368,21 @@ def reset_password_request(body: ResetRequest, resetter: PasswordResetter = Depe
         # Logged, but the caller still gets the generic answer: an error here must not reveal anything.
         log.exception("Password reset request failed")
     return ResetRequestResponse(message=RESET_REQUEST_MESSAGE)
+
+
+@router.get("/dev/reset-link", include_in_schema=False)
+def dev_reset_link(email: EmailStr, settings: Settings = Depends(get_settings)):
+    """Dev mode only: the reset token that the email would have carried, since dev mode sends no email.
+
+    The system tests (frontend/e2e/password-reset.e2e.js) open the reset page with it, like the link in
+    the email. With SUPABASE_URL set (staging, production) this does not exist: 404, like any unknown path.
+    """
+    if not settings.dev_mode:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    token = _memory_resetter.latest_token(email.lower())
+    if token is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No reset link was requested for this email")
+    return {"access_token": token}
 
 
 @router.post("/reset-password-confirm", response_model=ResetConfirmResponse)
