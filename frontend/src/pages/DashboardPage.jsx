@@ -160,7 +160,9 @@ export default function DashboardPage({ token }) {
   const calendarFor = (task) =>
     state.calendar?.connected
       ? { connected: true, addedAt: state.calendar.in_calendar?.[task.moodle_id] ?? null, onAdd: () => addToCalendar(task.moodle_id) }
-      : null
+      : state.calendar
+        ? { connected: false } // the card's menu offers to connect Google Calendar (Bug AB#631)
+        : null
 
   useEffect(() => {
     if (state.status === 'ready' && state.savedAt !== null) {

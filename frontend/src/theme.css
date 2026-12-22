@@ -373,14 +373,9 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .task-main { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; }
 .task-footer { margin-top: auto; padding-top: 0.6rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
 .task-footer:empty { display: none; }
-.task-footer .calendar-export { margin: 0; margin-inline-start: auto; }
-.note-delete { color: var(--danger); }
 .task-card.done { opacity: 0.8; }
 .task-card.done .task-title { text-decoration: line-through; text-decoration-color: var(--muted); }
 @media (max-width: 599px) { .task-main { gap: 0.25rem 0.6rem; } }
-/* "Mark as done" / "Reopen" (Bug AB#597), when it is on the card, goes at the right of the footer. */
-.task-footer .done-toggle { margin-inline-start: auto; }
-.task-footer .done-toggle ~ .calendar-export { margin-inline-start: 0; }
 
 /* ---------- Bug AB#624: the course dropdown stands on its own at the right end of the toolbar ---------- */
 .task-toolbar .course-filter { margin-inline-start: auto; }
@@ -482,3 +477,65 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 /* Removed tasks (Bug AB#597): dimmed like done ones; the toggle sits above the list. */
 .task-card.removed { opacity: 0.6; }
 .removed-toggle { margin: 0.25rem 0 0.5rem; }
+
+/* ---------- Bug AB#631: the card's actions as icons, a ⋯ menu, and the note's own pencil and trash ---------- */
+.icon-button {
+  display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0;
+  border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--muted);
+  box-shadow: none; font-size: 1.15rem;
+}
+.icon-button:hover:not(:disabled), .icon-button[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.icon-button.small { width: 1.9rem; height: 1.9rem; font-size: 0.95rem; }
+.icon-button.danger:hover:not(:disabled) { background: rgb(220 38 38 / 0.1); color: var(--danger); }
+.icon-more { stroke-width: 3.2; }
+.task-footer { justify-content: space-between; gap: 0.4rem; border-top: 1px solid var(--border); margin-top: auto; padding-top: 0.45rem; }
+.task-footer-start, .task-footer-end { display: flex; align-items: center; gap: 0.15rem; }
+.task-footer .calendar-export { margin: 0; gap: 0.15rem; }
+.task-footer .done-toggle:hover:not(:disabled) { background: var(--ok-soft, #e7f6ee); color: var(--ok); }
+.calendar-add.icon-button { background: transparent; border-color: transparent; color: var(--muted); font-size: 1.15rem; }
+.calendar-add.icon-button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.in-calendar-badge { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; color: var(--ok); font-size: 1.15rem; }
+.pill-button { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--card); color: var(--accent); border: 1px solid var(--border); box-shadow: none; font-size: 0.88rem; }
+.pill-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+
+/* The ⋯ menu: a small card that opens upward from the button, over the card itself. */
+.more-menu { position: relative; }
+.more-menu-list {
+  position: absolute; inset-inline-end: 0; bottom: calc(100% + 4px); z-index: 20; min-width: 14.5rem;
+  margin: 0; padding: 0.3rem; list-style: none; background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow-md);
+}
+.more-menu-item {
+  display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0.5rem 0.65rem; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text); box-shadow: none; font-weight: 500; font-size: 0.92rem; text-align: start; text-decoration: none;
+}
+.more-menu-item .icon { color: var(--muted); font-size: 1.05rem; }
+.more-menu-item:hover, .more-menu-item:focus-visible { background: var(--accent-soft); outline: none; text-decoration: none; }
+.more-menu-item.danger, .more-menu-item.danger .icon { color: var(--danger); }
+
+/* The note: a soft box with its own pencil and trash in the corner. */
+.task-notes { padding: 0.5rem 0.7rem; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.task-notes-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.task-notes-actions { display: inline-flex; gap: 0.1rem; margin: -0.3rem -0.4rem -0.3rem 0; }
+@media (pointer: coarse) {
+  .icon-button, .in-calendar-badge { width: 2.75rem; height: 2.75rem; }
+  .icon-button.small { width: 2.5rem; height: 2.5rem; min-height: 0; }
+}
+/* The ⋯ menu must show past the card's edge: the card no longer clips, and its colour stripe rounds its
+   own corners; the card with the open menu sits above its neighbours. */
+.task-card { overflow: visible; }
+.task-card::before { border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); }
+.task-card:has(.more-menu-list) { z-index: 5; }
+.task-footer .icon-button, .task-footer .in-calendar-badge { font-size: 1.3rem; }
+.task-footer .icon-button { color: var(--muted); }
+.task-footer .done-toggle { color: var(--ok); }
+.more-menu-item:disabled { opacity: 0.5; cursor: default; }
+.in-calendar-badge.adding { color: var(--accent); animation: sync-pulse 1.2s ease-in-out infinite; }
+.task-card > .calendar-export-error { margin: 0.25rem 0 0; }
+
+/* AB#631: "Add note" and "Finished" carry a short word beside the icon, so they read at a glance. */
+.labeled-button { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.75rem; border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--muted); box-shadow: none; font-size: 0.88rem; font-weight: 600; min-height: 2.25rem; }
+.labeled-button .icon { font-size: 1.15rem; }
+.labeled-button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.task-footer .labeled-button.done-toggle { color: var(--ok); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.task-footer .labeled-button.done-toggle:hover:not(:disabled) { background: var(--ok); color: var(--card); }
