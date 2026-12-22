@@ -339,6 +339,9 @@
         moodle_course_id: assignment.moodle_course_id ?? page.moodle_course_id ?? null,
         description: String(page.description || "").slice(0, 1500),
         due_date: null,
+        // The calendar does not list it and its page shows no due date, so a deadline saved earlier was
+        // removed on Moodle (bug AB#638). The page fallback (dom_scraper.js) never says this.
+        no_due_date: true,
       });
     }
     return { tasks, checkedIds: read };
