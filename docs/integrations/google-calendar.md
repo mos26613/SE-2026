@@ -81,7 +81,7 @@ deadlines. Lecturers usually extend a deadline rather than delete an assignment;
 worth a story of their own (e.g. a full list per course from the calendar service) will be decided
 after the release, from real use.
 
-The dashboard shows "Last update from Moodle" above the list (the newest `synced_at`), and "Updated on
+The dashboard shows "Last update from Moodle" above the list (the last sync, `users.last_synced_at`, which also moves when nothing changed), and "Updated on
 Moodle" with the time on the card of a task that changed.
 
 ## The status panel (US 4.4.4, AB#459)

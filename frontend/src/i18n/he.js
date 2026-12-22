@@ -116,7 +116,7 @@ export default {
   'Skip to tasks': 'דילוג למשימות',
   'Tasks': 'משימות',
   'Last update from Moodle:': 'עדכון אחרון מ-Moodle:',
-  'The newest change the sync brought from Moodle': 'השינוי האחרון שהסנכרון הביא מ-Moodle',
+  'When your tasks were last checked on Moodle': 'מתי המטלות שלך נבדקו לאחרונה ב-Moodle',
   'Loading your tasks…': 'טוען את המשימות שלך…',
   'Updating your tasks…': 'מעדכן את המשימות שלך…',
   'Showing your tasks from {time}.': 'מוצגות המשימות שלך מהשעה {time}.',
