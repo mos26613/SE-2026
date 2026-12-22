@@ -15,5 +15,6 @@ RUN npm run build
 # 2. Serve them with nginx as a non-root user, on port 3000 like before.
 FROM nginxinc/nginx-unprivileged:1.31-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 3000
