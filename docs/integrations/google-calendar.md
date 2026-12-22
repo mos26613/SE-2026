@@ -57,6 +57,9 @@ changes (notes, done) do not move it. After saving, `google_calendar.refresh_exp
 3. Gets one access token, then writes each event again with the same id (`PUT`), so it is updated, never
    duplicated, and saves the new `exported_at`. The oldest change goes first.
 
+A task whose deadline was removed on Moodle (bug AB#638) has no date to write, so its event keeps the old
+date until the student deletes it in Google Calendar.
+
 The sync has already succeeded at this point, so nothing here can fail it. An event that could not be
 updated stays out of date, and the next sync tries again, even if nothing new came from Moodle. The sync's
 answer says how many events were updated (`calendar_updated`) and how many are still behind

@@ -25,6 +25,11 @@ class TaskIn(BaseModel):
     )
     description: Optional[str] = Field(None, max_length=10_000)
     due_date: Optional[datetime] = Field(None, description="ISO 8601, e.g. 2026-12-01T23:59:00+02:00")
+    no_due_date: bool = Field(
+        False,
+        description="True when the extension is sure Moodle has no due date for this assignment: the calendar "
+        "does not list it and its own page shows none (Bug AB#638). Only then is a saved deadline removed.",
+    )
     moodle_url: Optional[HttpUrl] = None
 
     @field_validator("due_date")
