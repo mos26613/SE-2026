@@ -15,6 +15,7 @@ const RedactionPage = lazy(() => import('./pages/RedactionPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
 const SignupPage = lazy(() => import('./pages/SignupPage'))
+const TrashPage = lazy(() => import('./pages/TrashPage'))
 
 function Later({ children }) {
   return <Suspense fallback={null}>{children}</Suspense>
@@ -52,6 +53,8 @@ export default function App() {
         path="/appeal"
         element={session ? <Later><AppealPage token={session.access_token} /></Later> : <Navigate to="/login" replace />}
       />
+      {/* The trash (US 4.1.6, AB#639): tasks the student moved off the dashboard */}
+      <Route path="/trash" element={session ? <Later><TrashPage token={session.access_token} /></Later> : <Navigate to="/login" replace />} />
       {/* Calendar (US 4.3.5, AB#607): the semester calendar (US 4.3.3), and the Google Calendar and Export tabs (?tab=) */}
       <Route
         path="/calendar"

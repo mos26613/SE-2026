@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
-import CalendarButton from './CalendarButton'
+import { CalendarError, CalendarStatus, useCalendarAdd } from './CalendarButton'
 import CountdownTimer from './CountdownTimer'
 import Icon from './Icon'
+import MoreMenu from './MoreMenu'
 import { URGENCY, urgencyOf } from '../tasks/urgency'
 import { deadlineOf } from '../tasks/sections'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
@@ -37,7 +38,6 @@ import { useT } from '../i18n'
 export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
   const t = useT()
   const done = task.status === 'done'
-  const removed = task.status === 'dismissed'
   const urgency = urgencyOf(task, now)
   const deadline = deadlineOf(task)
   const deadlinePassed = Boolean(deadline) && deadline < (now ?? new Date())
@@ -45,6 +45,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // Google Calendar (US 4.4.2): offered for a task with a deadline that has not passed, or that is
+  // already in the calendar (then "Update in calendar"). Not connected: the menu offers to connect.
+  const canAddToCalendar = Boolean(calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed))
+  const calendarAdd = useCalendarAdd(calendar?.onAdd ?? (async () => {}))
 
   const titleText = highlight(task.title, query)
   const title = task.moodle_url ? (
@@ -88,7 +92,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   }
 
   return (
-    <article className={`task-card urgency-${urgency}${done ? ' done' : ''}${removed ? ' removed' : ''}`} aria-label={task.title}>
+    <article className={`task-card urgency-${urgency}${done ? ' done' : ''}`} aria-label={task.title}>
       {/* Bug AB#623: title, course, deadline, status and badge on top; the buttons in a footer at the
           bottom of the card, so cards side by side end the same way. */}
       <div className="task-main">
@@ -97,15 +101,15 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       <p className="task-deadline">
         <span className="visually-hidden">{t('Deadline:')} </span>
         <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>
-        {!done && !removed && task.due_date && (
+        {!done && task.due_date && (
           <>
             {' · '}
             <CountdownTimer dueDate={task.due_date} />
           </>
         )}
       </p>
-      <span className={`task-status ${done ? 'status-done' : removed ? 'status-removed' : 'status-open'}`}>
-        {done ? t('Done') : removed ? t('Not relevant') : t('Open')}
+      <span className={`task-status ${done ? 'status-done' : 'status-open'}`}>
+        {done ? t('Done') : t('Open')}
       </span>
       {urgency !== 'normal' && (
         <span className={`urgency-badge badge-${urgency}`}>
@@ -152,7 +156,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
             dir={draft ? 'auto' : undefined} // empty: the cursor starts on the page's side, right in Hebrew (Bug AB#626)
             rows={3}
             maxLength={MAX_NOTES_CHARS}
-            // The student pressed "Add a note" or "Edit notes" to type: put the cursor in the box,
+            // The student pressed "Add note" or "Edit notes" to type: put the cursor in the box,
             // after the saved text (Bug 606).
             autoFocus
             onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
@@ -169,8 +173,23 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       ) : (
         <>
           {task.notes && (
+            // The note's own pencil and trash, in its corner (Bug AB#631).
             <div className="task-notes">
-              <h4>{t('My notes')}</h4>
+              <div className="task-notes-head">
+                <h4>{t('My notes')}</h4>
+                {onSave && (
+                  <span className="task-notes-actions">
+                    <button type="button" className="icon-button small" title={t('Edit notes')} onClick={startEditing}>
+                      <Icon name="note" />
+                      <span className="visually-hidden">{t('Edit notes')}</span>
+                    </button>
+                    <button type="button" className="icon-button small danger" title={t('Delete note')} onClick={() => save({ notes: '' })} disabled={saving}>
+                      <Icon name="trash" />
+                      <span className="visually-hidden">{t('Delete note')}</span>
+                    </button>
+                  </span>
+                )}
+              </div>
               <p dir="auto">{task.notes}</p>
             </div>
           )}
@@ -179,41 +198,66 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
 
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
-      {/* The card's buttons, at its bottom (Bug AB#623). A done task gets no "Add a note": a note
-          that is already there can still be edited or deleted. */}
-      <div className="task-footer">
-        {onSave && !editing && task.notes && (
-          <>
-            <button type="button" className="link-button" onClick={startEditing}>{t('Edit notes')}</button>
-            <button type="button" className="link-button note-delete" onClick={() => save({ notes: '' })} disabled={saving}>
-              {t('Delete note')}
-            </button>
-          </>
-        )}
-        {onSave && !editing && !task.notes && !done && (
-          <button type="button" className="link-button" onClick={startEditing}>{t('Add a note')}</button>
-        )}
-        {/* Bug AB#597: Mark as done / Reopen, and Remove (not relevant to me) / Restore. The sync never
-            changes the status, so a task stays done or removed when Moodle changes it. */}
-        {onSave && !editing && removed && (
-          <button type="button" className="link-button done-toggle" onClick={() => save({ status: 'open' })} disabled={saving}>
-            {t('Restore')}
-          </button>
-        )}
-        {onSave && !editing && !removed && (
-          <button type="button" className="link-button done-toggle" onClick={() => save({ status: done ? 'open' : 'done' })} disabled={saving}>
-            {done ? t('Reopen') : t('Mark as done')}
-          </button>
-        )}
-        {onSave && !editing && !done && !removed && (
-          <button type="button" className="link-button task-remove" onClick={() => save({ status: 'dismissed' })} disabled={saving}>
-            {t('Remove')}
-          </button>
-        )}
-        {calendar?.connected && task.due_date && !removed && (calendar.addedAt || !deadlinePassed) && (
-          <CalendarButton addedAt={calendar.addedAt} onAdd={calendar.onAdd} />
-        )}
-      </div>
+      {/* The card's buttons, at its bottom (Bug AB#623), with icons (Bug AB#631): a note and the calendar
+          on the left; Finished / Not finished and the ⋯ menu (calendar, Move to trash) on the right.
+          The title already opens Moodle, so the menu doesn't repeat it. "Add note", "Finished" and
+          "Not finished" show a short word beside the icon (the icons alone were not clear enough).
+          A done task gets no "Add note"; a note that is already there keeps its pencil and trash.
+          Bug AB#597: the sync never changes the status, so a task stays done or in the trash (US 4.1.6). */}
+      {onSave && !editing && (
+        <div className="task-footer">
+          <div className="task-footer-start">
+            {!task.notes && !done && (
+              <button type="button" className="labeled-button add-note" onClick={startEditing}>
+                <Icon name="notePlus" />
+                {t('Add note')}
+              </button>
+            )}
+            {canAddToCalendar && <CalendarStatus addedAt={calendar.addedAt} busy={calendarAdd.busy} />}
+          </div>
+          <div className="task-footer-end">
+            {done && (
+              <button type="button" className="labeled-button" onClick={() => save({ status: 'open' })} disabled={saving}>
+                <Icon name="undo" />
+                {t('Not finished')}
+              </button>
+            )}
+            {!done && (
+              <>
+                <button type="button" className="labeled-button done-toggle" onClick={() => save({ status: 'done' })} disabled={saving}>
+                  <Icon name="checkCircle" />
+                  {t('Finished')}
+                </button>
+                <MoreMenu
+                  label={t('More actions')}
+                  disabled={saving}
+                  items={[
+                    ...(canAddToCalendar
+                      ? [{
+                          key: 'calendar',
+                          label: calendar.addedAt ? t('Update in calendar') : t('Add to calendar'),
+                          icon: calendar.addedAt ? 'refresh' : 'calendarPlus',
+                          onClick: calendarAdd.add,
+                          disabled: calendarAdd.busy,
+                        }]
+                      : []),
+                    ...(calendar && !calendar.connected && task.due_date && !deadlinePassed
+                      ? [{ key: 'connect', label: t('Connect Google Calendar'), icon: 'calendarPlus', to: '/calendar?tab=google' }]
+                      : []),
+                    { key: 'trash', label: t('Move to trash'), icon: 'trash', danger: true, onClick: () => save({ status: 'dismissed' }) },
+                  ]}
+                />
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {onSave && !editing && <CalendarError error={calendarAdd.error} reconnect={calendarAdd.reconnect} />}
+      {!onSave && canAddToCalendar && calendar.addedAt && (
+        <div className="task-footer">
+          <CalendarStatus addedAt={calendar.addedAt} />
+        </div>
+      )}
     </article>
   )
 }

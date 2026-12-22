@@ -43,6 +43,9 @@ class TaskStore(Protocol):
     def list_tasks(self, user_id: str, include_filtered: bool, due_from=None, due_to=None) -> list[TaskOut]: ...
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None: ...
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]: ...
+    def empty_trash(self, user_id: str, before: datetime) -> None: ...
+    def last_synced_at(self, user_id: str) -> datetime | None: ...
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None: ...
 
 
 def _sort_key(task: TaskOut):
@@ -67,6 +70,7 @@ def _best_first(tasks: list[TaskOut], rank) -> list[TaskOut]:
 class MemoryStore:
     def __init__(self) -> None:
         self._data: dict[str, dict[str, dict]] = {}  # user_id -> moodle_id -> row
+        self._last_synced: dict[str, datetime] = {}  # user_id -> the last sync, changes or not
 
     def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]:
         mine = self._data.get(user_id, {})
@@ -82,7 +86,8 @@ class MemoryStore:
         self, user_id: str, include_filtered: bool,
         due_from: datetime | None = None, due_to: datetime | None = None,
     ) -> list[TaskOut]:
-        tasks = [TaskOut(**row) for row in self._data.get(user_id, {}).values()]
+        # hidden: deleted from the trash (US 4.1.6), never shown again.
+        tasks = [TaskOut(**row) for row in self._data.get(user_id, {}).values() if not row.get("hidden")]
         if not include_filtered:
             tasks = [t for t in tasks if t.is_relevant]
         tasks = [t for t in tasks if _in_range(t, due_from, due_to)]
@@ -90,10 +95,15 @@ class MemoryStore:
 
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
         row = self._data.get(user_id, {}).get(moodle_id)
-        if row is None:
+        if row is None or (row.get("hidden") and not changes.get("hidden")):
             return None
         row.update(changes)
         return TaskOut(**row)
+
+    def empty_trash(self, user_id: str, before: datetime) -> None:
+        for row in self._data.get(user_id, {}).values():
+            if row.get("status") == "dismissed" and datetime.fromisoformat(row["trashed_at"]) < before:
+                row["hidden"] = True
 
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
         """The same rules as search_tasks() in Postgres, without its full-text rank (see search.py)."""
@@ -102,6 +112,12 @@ class MemoryStore:
             if matches(terms, t.title, t.description, t.course_name)
         ]
         return _best_first(found, lambda t: title_rank(terms, t.title))[:limit]
+
+    def last_synced_at(self, user_id: str) -> datetime | None:
+        return self._last_synced.get(user_id)
+
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None:
+        self._last_synced[user_id] = when
 
 
 class SupabaseStore:
@@ -202,7 +218,13 @@ class SupabaseStore:
         due_from: datetime | None = None, due_to: datetime | None = None,
     ) -> list[TaskOut]:
         # courses(name) pulls the course name through the tasks -> courses foreign key.
-        query = self._client.table(self._table).select(f"*, {self._courses}(name)").eq("user_id", user_id)
+        # hidden: deleted from the trash (US 4.1.6, migration 20261222090000_task_trash.sql), never shown again.
+        query = (
+            self._client.table(self._table)
+            .select(f"*, {self._courses}(name)")
+            .eq("user_id", user_id)
+            .eq("hidden", False)
+        )
         if not include_filtered:
             query = query.eq("is_relevant", True)
         # The deadline range (US 4.2.2), in the database. due_date is timestamptz, and both ends are
@@ -219,14 +241,15 @@ class SupabaseStore:
         return tasks
 
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None:
-        """Change the student's own fields of one task (US 3.3.3). None if they have no such task."""
-        updated = (
-            self._client.table(self._table)
-            .update(changes)
-            .eq("user_id", user_id)
-            .eq("moodle_id", moodle_id)
-            .execute()
-        )
+        """Change the student's own fields of one task (US 3.3.3). None if they have no such task.
+
+        A task deleted from the trash (US 4.1.6) can't be changed any more. Deleting it again is allowed,
+        so that a retry after a lost answer (RetryingStore) does not look like "no such task".
+        """
+        query = self._client.table(self._table).update(changes).eq("user_id", user_id).eq("moodle_id", moodle_id)
+        if not changes.get("hidden"):
+            query = query.eq("hidden", False)
+        updated = query.execute()
         if not updated.data:
             return None
         # Read it back with the course name, like list_tasks.
@@ -243,6 +266,18 @@ class SupabaseStore:
         course = row.pop(self._courses, None) or {}
         return TaskOut(**row, course_name=course.get("name"))
 
+    def empty_trash(self, user_id: str, before: datetime) -> None:
+        """Hide every task that was moved to the trash before `before` (US 4.1.6, see trash.py)."""
+        (
+            self._client.table(self._table)
+            .update({"hidden": True})
+            .eq("user_id", user_id)
+            .eq("status", "dismissed")
+            .eq("hidden", False)
+            .lt("trashed_at", before.isoformat())
+            .execute()
+        )
+
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
         """Free-text search (US 4.3.1), in two queries.
 
@@ -250,6 +285,7 @@ class SupabaseStore:
            tasks and ranks them, and returns only (moodle_id, rank). The words go as a parameter,
            never inside the SQL text.
         2. The tasks themselves are read like in list_tasks, with the course name, and put in rank order.
+           Tasks deleted from the trash (US 4.1.6) are left out here.
         """
         ranked = self._client.rpc(
             "search_tasks", {"p_terms": terms, "p_include_filtered": include_filtered, "p_limit": limit}
@@ -261,6 +297,7 @@ class SupabaseStore:
             self._client.table(self._table)
             .select(f"*, {self._courses}(name)")
             .eq("user_id", user_id)
+            .eq("hidden", False)
             .in_("moodle_id", list(ranks))
             .execute()
         )
@@ -269,3 +306,12 @@ class SupabaseStore:
             course = row.pop(self._courses, None) or {}
             tasks.append(TaskOut(**row, course_name=course.get("name")))
         return _best_first(tasks, lambda t: ranks.get(t.moodle_id, 0))
+
+    def last_synced_at(self, user_id: str) -> datetime | None:
+        """When the student last synced, even if nothing had changed on Moodle. None if never recorded."""
+        res = self._client.table("users").select("last_synced_at").eq("id", user_id).limit(1).execute()
+        value = res.data[0]["last_synced_at"] if res.data else None
+        return datetime.fromisoformat(value) if value else None
+
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None:
+        self._client.table("users").update({"last_synced_at": when.isoformat()}).eq("id", user_id).execute()

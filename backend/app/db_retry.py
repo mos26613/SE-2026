@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import random
 import time
+from datetime import datetime
 from typing import Callable, TypeVar
 
 import httpx
@@ -146,8 +147,17 @@ class RetryingStore:
         # Safe to retry: it sets the same values again.
         return self._policy.run("update of a task", lambda: self._store.update_task(user_id, moodle_id, changes))
 
+    def empty_trash(self, user_id: str, before) -> None:
+        return self._policy.run("emptying of the trash", lambda: self._store.empty_trash(user_id, before))
+
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
         # A read: safe to retry (US 4.3.1).
         return self._policy.run(
             "search of tasks", lambda: self._store.search_tasks(user_id, terms, include_filtered, limit)
         )
+
+    def last_synced_at(self, user_id: str) -> datetime | None:
+        return self._policy.run("read of the last sync time", lambda: self._store.last_synced_at(user_id))
+
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None:
+        return self._policy.run("save of the last sync time", lambda: self._store.set_last_synced_at(user_id, when))

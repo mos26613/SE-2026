@@ -6,7 +6,7 @@
 //   soon      less than 3 days (72 hours) left   amber badge "Due in under 3 days"
 //   normal    3 days or more, or no deadline     no badge
 // A task already marked done is never highlighted.
-import { deadlineOf } from './sections'
+import { deadlineOf, inTrash } from './sections'
 
 const HOUR_MS = 60 * 60 * 1000
 export const CRITICAL_HOURS = 24
@@ -21,7 +21,7 @@ export const URGENCY = {
 
 /** 'overdue' | 'critical' | 'soon' | 'normal' at the moment `now`. */
 export function urgencyOf(task, now = new Date()) {
-  if (task?.status === 'done' || task?.status === 'dismissed') return 'normal' // done or removed (Bug AB#597): never urgent
+  if (task?.status === 'done' || inTrash(task)) return 'normal' // done or in the trash: never urgent
   const deadline = deadlineOf(task)
   if (!deadline) return 'normal'
   const hoursLeft = (deadline - now) / HOUR_MS

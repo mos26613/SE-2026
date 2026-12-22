@@ -80,7 +80,8 @@ export const MAX_NOTES_CHARS = 2000
 
 /**
  * PATCH /api/tasks/{moodle_id} (US 3.3.3, AB#418): save the student's notes, or hide the
- * "deadline changed" notice. `changes` is { notes } and/or { acknowledge_deadline_change: true }.
+ * "deadline changed" notice, change the status, or delete the task from the trash (US 4.1.6). `changes` is
+ * { notes }, { acknowledge_deadline_change: true }, { status } or { hidden: true }.
  * Returns the task as saved.
  */
 export async function updateTask(accessToken, moodleId, changes) {
@@ -92,7 +93,7 @@ export async function updateTask(accessToken, moodleId, changes) {
       body: JSON.stringify(changes),
     })
   } catch {
-    throw new ApiError(0, 'Could not reach the server. Your note was not saved.')
+    throw new ApiError(0, 'notes' in changes ? 'Could not reach the server. Your note was not saved.' : NO_CONNECTION_MESSAGE)
   }
   if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
   if (response.status === 404) throw new ApiError(404, 'This task no longer exists. Reload the page.')

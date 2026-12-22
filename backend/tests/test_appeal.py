@@ -72,6 +72,16 @@ def test_analysis_comes_back(client, fake):
     assert "[הוסתר]" in sent  # the student's marks reach Gemini as the fixed word, nothing else
 
 
+def test_the_english_marker_reaches_gemini_as_the_one_marker_the_prompt_names(client, fake):
+    # Bug AB#626: in English the dashboard writes [hidden] where the student hid something.
+    gemini = fake("ok")
+    r = post(client, grader_comments="Missing proof. Graded by [hidden].", my_answer="Student [hidden], line 4.")
+    assert r.status_code == 200
+    sent = gemini.calls[0]["contents"]
+    assert "Graded by [הוסתר]." in sent and "Student [הוסתר], line 4." in sent
+    assert "[hidden]" not in sent
+
+
 def test_instructions_ground_the_analysis_and_respect_hidden_parts(client, fake):
     gemini = fake("ok")
     post(client)

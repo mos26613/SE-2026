@@ -4,7 +4,7 @@ FastAPI uses these classes to check every request automatically:
 anything that doesn't match (missing title, bad date, ...) is rejected with a 422 error
 before our code even runs.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
@@ -25,6 +25,11 @@ class TaskIn(BaseModel):
     )
     description: Optional[str] = Field(None, max_length=10_000)
     due_date: Optional[datetime] = Field(None, description="ISO 8601, e.g. 2026-12-01T23:59:00+02:00")
+    no_due_date: bool = Field(
+        False,
+        description="True when the extension is sure Moodle has no due date for this assignment: the calendar "
+        "does not list it and its own page shows none (Bug AB#638). Only then is a saved deadline removed.",
+    )
     moodle_url: Optional[HttpUrl] = None
 
     @field_validator("due_date")
@@ -68,6 +73,9 @@ class TaskOut(BaseModel):
     ai_priority: Optional[int] = None
     ai_summary: Optional[str] = None
     status: str = "open"
+    trashed_at: Optional[datetime] = Field(
+        None, description="When the student moved the task to the trash (status 'dismissed', US 4.1.6)"
+    )
     is_modified: bool = Field(False, description="The details changed on Moodle after we first saved the task")
     notes: Optional[str] = Field(None, description="The student's own notes. The sync never changes them (US 3.3.3)")
     # The stored ciphertext of the notes (US 3.4.3, data_crypto.py). Never sent to the dashboard.
@@ -102,9 +110,10 @@ class TaskUpdate(BaseModel):
     """PATCH /api/tasks/{moodle_id} (US 3.3.3): what the student may change on a task.
 
     Their own notes, "I saw that the deadline changed", and the task's status (Bug AB#597): "done"
-    (Mark as done), "dismissed" (Remove: not relevant to me) or "open" (Reopen / Restore). The title,
+    (Mark as done), "dismissed" (Move to trash: not relevant to me) or "open" (Reopen / Restore). The title,
     the description and the deadline come from Moodle: any other field is rejected. The sync never
-    writes the status, so a task marked done or removed stays that way when Moodle changes it.
+    writes the status, so a task marked done or in the trash stays that way when Moodle changes it.
+    `hidden` (US 4.1.6) deletes the task from the trash: the row stays, and is never shown again.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -114,13 +123,18 @@ class TaskUpdate(BaseModel):
         None, description="true hides the 'deadline changed' notice"
     )
     status: Optional[Literal["open", "done", "dismissed"]] = Field(
-        None, description="'done' marks the task as done, 'dismissed' removes it, 'open' reopens or restores it"
+        None,
+        description="'done' marks the task as done, 'dismissed' moves it to the trash, 'open' reopens or restores it",
+    )
+    hidden: Optional[Literal[True]] = Field(
+        None, description="true deletes the task from the trash for good; it cannot be undone"
     )
 
     @model_validator(mode="after")
     def _something_to_change(self) -> "TaskUpdate":
-        if "notes" not in self.model_fields_set and self.acknowledge_deadline_change is None and self.status is None:
-            raise ValueError("Send notes, acknowledge_deadline_change or status")
+        others = (self.acknowledge_deadline_change, self.status, self.hidden)
+        if "notes" not in self.model_fields_set and all(value is None for value in others):
+            raise ValueError("Send notes, acknowledge_deadline_change, status or hidden")
         return self
 
     def changes(self) -> dict:
@@ -132,6 +146,11 @@ class TaskUpdate(BaseModel):
             changes.update(deadline_change_pending=False, previous_due_date=None)
         if self.status is not None:
             changes["status"] = self.status
+            trashed = self.status == "dismissed"
+            changes["trashed_at"] = datetime.now(timezone.utc).isoformat() if trashed else None
+        if self.hidden:
+            # Only a task in the trash can be hidden (the database checks it too).
+            changes.update(status="dismissed", hidden=True)
         return changes
 
 

@@ -64,8 +64,9 @@ describe('dashboardCache', () => {
   })
 
   it('gives back what was saved, for the same student only', () => {
-    writeDashboardCache(TOKEN, { tasks: [OLD], summary: SUMMARY, savedAt: SAVED_AT })
-    expect(readDashboardCache(TOKEN, SAVED_AT + 1000)).toEqual({ tasks: [OLD], summary: SUMMARY, savedAt: SAVED_AT })
+    const SYNCED = '2026-12-03T07:55:00Z' // Bug AB#637
+    writeDashboardCache(TOKEN, { tasks: [OLD], summary: SUMMARY, lastSyncedAt: SYNCED, savedAt: SAVED_AT })
+    expect(readDashboardCache(TOKEN, SAVED_AT + 1000)).toEqual({ tasks: [OLD], summary: SUMMARY, lastSyncedAt: SYNCED, savedAt: SAVED_AT })
     expect(readDashboardCache(OTHER, SAVED_AT + 1000)).toBeNull()
   })
 
@@ -149,7 +150,7 @@ describe('Dashboard with a saved list', () => {
     answer(200, { tasks: [NEW], summary: SUMMARY })
     const card = await screen.findByRole('article', { name: 'Lab report' })
 
-    await userEvent.click(within(card).getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Add note' }))
     await userEvent.type(within(card).getByLabelText('My notes'), 'Ask Dana')
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }))
     answer(200, { ...NEW, notes: 'Ask Dana' }) // the PATCH

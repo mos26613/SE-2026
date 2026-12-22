@@ -276,18 +276,18 @@ describe('marking pasted text', () => {
     return box
   }
 
-  it('replaces the marked words with [הוסתר] in what will be sent', async () => {
+  it('replaces the marked words with [hidden] in what will be sent', async () => {
     const onSend = vi.fn()
     renderPage(onSend)
     await pasteAndSelect('Grader: Dana Cohen lost 5 points', 'Dana Cohen')
     const preview = screen.getByRole('region', { name: 'What will be sent' })
-    expect(within(preview).getByTestId('hidden-text')).toHaveTextContent('[הוסתר]')
+    expect(within(preview).getByTestId('hidden-text')).toHaveTextContent('[hidden]')
     expect(preview).not.toHaveTextContent('Dana')
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByTestId('sent-text')).toHaveTextContent('Grader: [הוסתר] lost 5 points')
+    expect(screen.getByTestId('sent-text')).toHaveTextContent('Grader: [hidden] lost 5 points')
     expect(onSend).not.toHaveBeenCalled()
     await confirm('Confirm this text')
-    expect(onSend).toHaveBeenCalledWith({ kind: 'text', text: 'Grader: [הוסתר] lost 5 points', confirmed: true })
+    expect(onSend).toHaveBeenCalledWith({ kind: 'text', text: 'Grader: [hidden] lost 5 points', confirmed: true })
   })
 
   it('lets the student show a hidden part again', async () => {

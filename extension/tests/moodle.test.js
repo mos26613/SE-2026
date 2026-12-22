@@ -306,6 +306,7 @@ test("assignments with no due date are found from the courses and sent with due_
     moodle_url: `${BASE}/mod/assign/view.php?id=990001`,
     description: "From the page",
     due_date: null,
+    no_due_date: true,
   }]);
   // The calendar's task, the zoom and the hidden assignment are never opened.
   const opened = fetchFn.calls.filter((u) => u.includes("/mod/"));

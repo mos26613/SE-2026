@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
@@ -117,6 +118,9 @@ class EncryptingStore:
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
         return [self._task(user_id, t) for t in self._store.search_tasks(user_id, terms, include_filtered, limit)]
 
+    def last_synced_at(self, user_id: str) -> Optional[datetime]:
+        return self._store.last_synced_at(user_id)
+
     # --- writes ----------------------------------------------------------------------------------
 
     def upsert(self, user_id: str, rows: list[dict]) -> None:
@@ -124,6 +128,9 @@ class EncryptingStore:
         if any("notes" in row for row in rows):
             raise ValueError("The sync must not write notes")
         self._store.upsert(user_id, rows)
+
+    def set_last_synced_at(self, user_id: str, when: datetime) -> None:
+        self._store.set_last_synced_at(user_id, when)
 
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> Optional[TaskOut]:
         changes = dict(changes)
@@ -137,3 +144,6 @@ class EncryptingStore:
                 changes["notes_encrypted"] = self._cipher.encrypt(user_id, moodle_id, notes)
             changes["notes"] = None  # clears a legacy plain value
         return self._task(user_id, self._store.update_task(user_id, moodle_id, changes))
+
+    def empty_trash(self, user_id: str, before) -> None:
+        self._store.empty_trash(user_id, before)

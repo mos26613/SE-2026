@@ -38,7 +38,9 @@ erDiagram
         text description
         text moodle_url
         timestamptz due_date
-        text status "open or done"
+        text status "open, done or dismissed (in the trash)"
+        timestamptz trashed_at "when it was moved to the trash"
+        boolean hidden "deleted from the trash, never shown again"
         boolean is_modified
         boolean is_relevant
         text ai_category
@@ -71,7 +73,7 @@ erDiagram
 |---|---|---|
 | `users` | Student profile, one row per Supabase Auth user. Filled automatically by the `on_auth_user_created` trigger. | `id` |
 | `courses` | A Moodle course of one student. | `(user_id, moodle_course_id)` |
-| `tasks` | An assignment collected from Moodle. | `(user_id, moodle_id)` |
+| `tasks` | An assignment collected from Moodle. The app never deletes a row: a task deleted from the trash gets `hidden = true` (US 4.1.6), because the next sync would add a missing row again. | `(user_id, moodle_id)` |
 | `ai_usage` | One row per AI request: token counts for tracking and the daily AI quota (US 5.1.2). No texts. A student can insert and read only their own rows, never change or delete them. | `id` |
 | `personal_reminders` | Reminders and events the student created from free text in the assistant, after confirming them (US 5.3.3). Checks: kind, title 1–200 characters, an event ends after it starts and lasts at most 24 hours. RLS. Added by `20261209090000_personal_reminders.sql`. | `id` |
 | `semester_settings` | The student's semester first and last day (US 4.3.4); the calendar shows only these days. Checks: end on or after start, at most 366 days. Row Level Security: a student reaches only their own row. Added by `20261208200000_semester_settings.sql`. | `user_id` |

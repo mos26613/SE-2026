@@ -6,7 +6,7 @@ import { plural, t, useT } from '../i18n'
  * User Story 5.2.3 (AB#562): the student reviews exactly what will be sent, and confirms it.
  *
  * Shared by every screen that sends the student's own content to the AI:
- *   - the marking screen (/redact): the flattened pages (5.2.2) or the text with [הוסתר];
+ *   - the marking screen (/redact): the flattened pages (5.2.2) or the text with [hidden] ([הוסתר] in Hebrew);
  *   - the appeal page (5.4.1, 5.4.2): its fields, passed as `children`.
  *
  * `content` is what the marking screen hands on:

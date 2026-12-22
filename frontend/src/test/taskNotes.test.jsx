@@ -33,7 +33,7 @@ describe('TaskCard notes', () => {
   it('adds a note', async () => {
     const onSave = vi.fn().mockResolvedValue()
     render(<TaskCard task={base} now={NOW} onSave={onSave} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add note' }))
     await userEvent.type(screen.getByLabelText('My notes'), 'Ask Dana about question 4')
     expect(screen.getByText(`25/${MAX_NOTES_CHARS}`)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -61,9 +61,9 @@ describe('TaskCard notes', () => {
     expect(onSave).toHaveBeenCalledWith({ notes: '' })
   })
 
-  it('offers no "Add a note" on a done task, but keeps a note it already has (Bug AB#623)', () => {
+  it('offers no "Add note" on a done task, but keeps a note it already has (Bug AB#623)', () => {
     const { rerender } = render(<TaskCard task={{ ...base, status: 'done' }} now={NOW} onSave={vi.fn()} />)
-    expect(screen.queryByRole('button', { name: 'Add a note' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add note' })).not.toBeInTheDocument()
     rerender(<TaskCard task={{ ...base, status: 'done', notes: 'Submitted late' }} now={NOW} onSave={vi.fn()} />)
     expect(screen.getByText('Submitted late')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Edit notes' })).toBeInTheDocument()
@@ -72,7 +72,7 @@ describe('TaskCard notes', () => {
 
   it('puts the cursor in the note box when it opens, after the saved text (Bug 606)', async () => {
     const { unmount } = render(<TaskCard task={base} now={NOW} onSave={vi.fn()} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add note' }))
     expect(screen.getByLabelText('My notes')).toHaveFocus()
     await userEvent.keyboard('Typed straight away')
     expect(screen.getByLabelText('My notes')).toHaveValue('Typed straight away')
@@ -91,7 +91,7 @@ describe('TaskCard notes', () => {
     let fail
     const onSave = vi.fn(() => new Promise((_, reject) => { fail = reject }))
     render(<TaskCard task={base} now={NOW} onSave={onSave} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add note' }))
     await userEvent.type(screen.getByLabelText('My notes'), 'Important')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled()
@@ -157,7 +157,7 @@ function renderDashboard() {
 
 async function addNote(text) {
   const card = await screen.findByRole('article', { name: 'Homework 3' })
-  await userEvent.click(within(card).getByRole('button', { name: 'Add a note' }))
+  await userEvent.click(within(card).getByRole('button', { name: 'Add note' }))
   await userEvent.type(within(card).getByLabelText('My notes'), text)
   await userEvent.click(within(card).getByRole('button', { name: 'Save' }))
   return card
@@ -178,7 +178,7 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     vi.stubGlobal('fetch', fetch)
     renderDashboard()
     const card = await screen.findByRole('article', { name: 'Homework 3' })
-    await userEvent.click(within(card).getByRole('button', { name: 'Mark as done' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Finished' }))
 
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({
       method: 'PATCH', body: JSON.stringify({ status: 'done' }),
@@ -189,56 +189,96 @@ describe('Mark as done / Reopen (Bug 597)', () => {
     // The widget counts come from the server again (GET /api/dashboard twice: the first load and now).
     await waitFor(() => expect(fetch.mock.calls.filter(([url]) => url.endsWith('/api/dashboard'))).toHaveLength(2))
 
-    await userEvent.click(within(doneCard).getByRole('button', { name: 'Reopen' }))
+    await userEvent.click(within(doneCard).getByRole('button', { name: 'Not finished' }))
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'open' }) }))
-    expect(await screen.findByRole('button', { name: 'Mark as done' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Finished' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('region', { name: /^Done/ })).not.toBeInTheDocument())
   })
 
-  it('removes a task: it leaves the list, "Show removed tasks" shows it with Restore, and Restore brings it back', async () => {
-    let tasks = [{ ...base }, { ...base, moodle_id: 'hw4', title: 'Homework 4' }]
+  it('the Done heading hides and shows the finished tasks, keeps the count, and remembers it (Bug AB#636)', async () => {
+    localStorage.clear()
+    const tasks = [{ ...base, status: 'done' }, { ...base, moodle_id: 'hw4', title: 'Homework 4', status: 'done' }]
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: async () => ({ tasks, summary: { overdue: 0, due_today: 0, due_this_week: 0 } }) })))
+    const { unmount } = renderDashboard()
+    const toggle = await screen.findByRole('button', { name: /^Done \(2\)/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('article', { name: 'Homework 3' })).toBeVisible()
+
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('Show')
+    expect(screen.queryByRole('article', { name: 'Homework 3' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /^Done \(2\)/ })).toBeInTheDocument()
+
+    unmount()
+    renderDashboard()
+    const again = await screen.findByRole('button', { name: /^Done \(2\)/ })
+    expect(again).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(again)
+    expect(await screen.findByRole('article', { name: 'Homework 4' })).toBeVisible()
+    localStorage.clear()
+  })
+
+  it('moves a task to the trash (US 4.1.6): it leaves the list, and the Trash button counts it', async () => {
+    let tasks = [{ ...base }]
     const fetch = vi.fn((url, options = {}) => {
       if (options.method === 'PATCH') {
-        const id = decodeURIComponent(url.split('/').pop())
-        tasks = tasks.map((t) => (t.moodle_id === id ? { ...t, ...JSON.parse(options.body) } : t))
-        return Promise.resolve({ ok: true, status: 200, json: async () => tasks.find((t) => t.moodle_id === id) })
+        tasks = [{ ...tasks[0], ...JSON.parse(options.body) }]
+        return Promise.resolve({ ok: true, status: 200, json: async () => tasks[0] })
       }
-      const open = tasks.filter((t) => t.status === 'open').length
-      return Promise.resolve({ ok: true, status: 200, json: async () => ({ tasks, summary: { overdue: 0, due_today: 0, due_this_week: open } }) })
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ tasks, summary: { overdue: 0, due_today: 0, due_this_week: 0 } }) })
     })
     vi.stubGlobal('fetch', fetch)
     renderDashboard()
 
     const card = await screen.findByRole('article', { name: 'Homework 3' })
-    expect(screen.queryByRole('button', { name: /removed tasks/ })).not.toBeInTheDocument()
-    await userEvent.click(within(card).getByRole('button', { name: 'Remove' }))
+    expect(screen.getByRole('link', { name: 'Trash' })).toHaveAttribute('href', '/trash')
+    await userEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+    await userEvent.click(within(card).getByRole('menuitem', { name: 'Move to trash' }))
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'dismissed' }) }))
     await waitFor(() => expect(screen.queryByRole('article', { name: 'Homework 3' })).not.toBeInTheDocument())
-    expect(screen.getByRole('article', { name: 'Homework 4' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Show removed tasks (1)' }))
-    const removed = screen.getByRole('region', { name: /^Removed/ })
-    const removedCard = within(removed).getByRole('article', { name: 'Homework 3' })
-    expect(within(removedCard).getByText('Not relevant')).toBeInTheDocument()
-    expect(within(removedCard).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
-    expect(within(removedCard).queryByRole('button', { name: 'Mark as done' })).not.toBeInTheDocument()
-
-    await userEvent.click(within(removedCard).getByRole('button', { name: 'Restore' }))
-    expect(fetch).toHaveBeenCalledWith('http://api.test/api/tasks/hw3', expect.objectContaining({ body: JSON.stringify({ status: 'open' }) }))
-    await waitFor(() => expect(screen.queryByRole('region', { name: /^Removed/ })).not.toBeInTheDocument())
-    expect(screen.getByRole('article', { name: 'Homework 3' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /removed tasks/ })).not.toBeInTheDocument() // nothing removed any more
+    expect(screen.getByRole('link', { name: 'Trash (1)' })).toBeInTheDocument()
+    // It was the only task: the dashboard says where it went instead of staying blank.
+    expect(screen.getByRole('heading', { name: 'No tasks on your dashboard' })).toBeInTheDocument()
   })
 
-  it('a done task has Reopen and no Remove', () => {
+  it('a done task has Reopen and no Move to trash', () => {
     render(<TaskCard task={{ ...base, status: 'done' }} now={NOW} onSave={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Not finished' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument() // the menu holds Move to trash
+  })
+
+  // Bug AB#631: the card's actions are icons with tooltips, and Move to trash is in a ⋯ menu.
+  it('the ⋯ menu opens with Add to calendar and Move to trash (no Open in Moodle: the title opens it), and closes with Escape', async () => {
+    const onSave = vi.fn().mockResolvedValue()
+    render(<TaskCard task={{ ...base, moodle_url: 'https://moodle.jct.ac.il/mod/assign/view.php?id=3' }} now={NOW} onSave={onSave} calendar={{ connected: true, onAdd: vi.fn() }} />)
+    const more = screen.getByRole('button', { name: 'More actions' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(more)
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    const items = within(screen.getByRole('menu', { name: 'More actions' })).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual(['Add to calendar', 'Move to trash'])
+    expect(screen.getByRole('link', { name: /Homework 3/ })).toHaveAttribute('href', 'https://moodle.jct.ac.il/mod/assign/view.php?id=3')
+    expect(items[0]).toHaveFocus() // the keyboard starts on the first item
+    await userEvent.keyboard('{ArrowDown}')
+    expect(items[1]).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(more).toHaveFocus()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it('Add note and Finished show their word beside the icon; the ⋯ button keeps its tooltip', () => {
+    render(<TaskCard task={base} now={NOW} onSave={vi.fn()} />)
+    for (const name of ['Add note', 'Finished']) {
+      expect(screen.getByRole('button', { name })).toHaveTextContent(name)
+    }
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveAttribute('title', 'More actions')
   })
 
   it('a card that cannot save has no Mark as done button', () => {
     render(<TaskCard task={base} now={NOW} />)
-    expect(screen.queryByRole('button', { name: 'Mark as done' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Finished' })).not.toBeInTheDocument()
   })
 })
 

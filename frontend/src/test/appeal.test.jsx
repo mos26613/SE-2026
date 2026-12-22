@@ -102,7 +102,7 @@ describe('AppealPage (tasks 163, 165)', () => {
     expect(api.appealCalls()).toHaveLength(0)
   })
 
-  it('review shows exactly what will be sent, with marked parts as [הוסתר]', async () => {
+  it('review shows exactly what will be sent, with marked parts as [hidden]', async () => {
     const api = mockApi()
     const user = userEvent.setup()
     renderPage()
@@ -112,8 +112,8 @@ describe('AppealPage (tasks 163, 165)', () => {
     await user.click(screen.getByRole('button', { name: 'Review before sending' }))
 
     const review = screen.getByRole('region', { name: 'Review before sending' })
-    expect(within(review).getByText('Missing proof. Graded by [הוסתר].')).toBeInTheDocument()
-    expect(within(review).getByText('The proof is in line 4. Student [הוסתר].')).toBeInTheDocument()
+    expect(within(review).getByText('Missing proof. Graded by [hidden].')).toBeInTheDocument()
+    expect(within(review).getByText('The proof is in line 4. Student [hidden].')).toBeInTheDocument()
     expect(review.textContent).not.toContain('Dana Levi')
     expect(review.textContent).not.toContain('123456782')
     expect(api.appealCalls()).toHaveLength(0)
@@ -142,7 +142,7 @@ describe('AppealPage (tasks 163, 165)', () => {
     expect(JSON.parse(init.body)).toEqual({
       course: 'מבני נתונים',
       assignment: 'תרגיל בית 3',
-      grader_comments: 'Missing proof. Graded by [הוסתר].',
+      grader_comments: 'Missing proof. Graded by [hidden].',
       my_answer: 'The proof is in line 4. Student 123456782.',
       confirmed: true,
     })
