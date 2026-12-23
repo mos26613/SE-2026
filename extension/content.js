@@ -75,14 +75,17 @@
   }
 
   // Assignments without a due date, which the calendar service never lists (moodle.js, bug AB#598).
-  // The pages read in the last 24 hours are skipped; the background remembers them. A failure here
-  // only means they are left out of this sync: the calendar's tasks still go.
+  // The pages read in the last 24 hours are skipped; the background remembers them. Nobody signed in to
+  // Task Hub: no search, as nothing it finds could be saved (bug AB#658). A failure here only means they
+  // are left out of this sync: the calendar's tasks still go.
   async function findUndatedAssignments(service, calendarTasks) {
     try {
+      const { signedIn, ids } = await recentlyChecked();
+      if (!signedIn) return [];
       const { tasks, checkedIds } = await Moodle.fetchUndatedAssignments({
         ...service,
         knownIds: new Set(calendarTasks.map((t) => t.moodle_id)),
-        checkedIds: new Set(await recentlyChecked()),
+        checkedIds: new Set(ids),
         readActivityPage,
       });
       if (checkedIds.length > 0) {
@@ -96,13 +99,15 @@
     }
   }
 
-  // The assignment pages read in the last 24 hours, or none if the background can't say.
+  // Is someone signed in to Task Hub, and which assignment pages were read in the last 24 hours.
+  // If the background can't say: search, and skip no page.
   async function recentlyChecked() {
     try {
       const answer = await chrome.runtime.sendMessage({ type: MSG.CHECKED_ASSIGNMENTS_GET });
-      return answer && answer.success && Array.isArray(answer.data?.ids) ? answer.data.ids : [];
+      const data = (answer && answer.success && answer.data) || {};
+      return { signedIn: data.signedIn !== false, ids: Array.isArray(data.ids) ? data.ids : [] };
     } catch {
-      return [];
+      return { signedIn: true, ids: [] };
     }
   }
 

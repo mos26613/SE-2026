@@ -5,7 +5,7 @@
 //   - the address is HTTPS. Plain http:// is allowed only for localhost, while developing (Task 498);
 //   - the student's Task Hub login token goes in the Authorization header. Without a token nothing is
 //     sent at all, instead of a request the server can only refuse (Task 499);
-//   - a request that hangs is stopped after 15 seconds, and a timeout, a dropped connection or a
+//   - a request that hangs is stopped after 15 seconds (28 for a sync), and a timeout, a dropped connection or a
 //     server error becomes a clear message in Hebrew instead of a stack trace (Task 501).
 // It throws an ApiError whose `status` is the sync status to save (NO_TOKEN, AUTH_EXPIRED or ERROR).
 //
@@ -15,6 +15,9 @@
   // Update for production, to the backend's https:// address (and add it to host_permissions).
   const API_BASE_URL = "http://localhost:8000/api";
   const REQUEST_TIMEOUT_MS = 15000;
+  // A sync takes longer: the backend waits up to 20 seconds for the AI (SYNC_AI_SECONDS), then saves the
+  // tasks (Bug AB#657). Not more than this: Chrome stops a worker whose request has no answer after 30 s.
+  const SYNC_TIMEOUT_MS = 28000;
   const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
   // What the backend answers with 403 when it gets plain HTTP in production (backend/app/transport.py).
   const HTTPS_REQUIRED = "HTTPS is required";
@@ -40,7 +43,7 @@
     NO_TOKEN: "לא מחובר/ת ל-Task Hub. התחבר/י למטה ואז סנכרן/י שוב.",
     BAD_TOKEN: "ההתחברות ל-Task Hub אינה תקינה. התחבר/י שוב למטה.",
     AUTH_EXPIRED: "ההתחברות ל-Task Hub פגה. התחבר/י שוב למטה.",
-    TIMEOUT: "שרת Task Hub לא ענה בזמן (15 שניות). נסה/י שוב בעוד רגע.",
+    TIMEOUT: "שרת Task Hub לא ענה בזמן. נסה/י שוב בעוד רגע.",
     NETWORK: "אין חיבור לשרת Task Hub. בדוק/בדקי את החיבור לאינטרנט ונסה/י שוב.",
     SERVER: "שרת Task Hub נתקל בשגיאה. נסה/י שוב מאוחר יותר.",
     HTTP: "שרת Task Hub דחה את הבקשה",
@@ -181,7 +184,7 @@
   }
 
   const api = {
-    API_BASE_URL, REQUEST_TIMEOUT_MS, HTTPS_REQUIRED, STATUS, CODES, MESSAGES,
+    API_BASE_URL, REQUEST_TIMEOUT_MS, SYNC_TIMEOUT_MS, HTTPS_REQUIRED, STATUS, CODES, MESSAGES,
     ApiError, isSecureApiUrl, looksLikeJwt, isUsableToken, authorizedFetch, publicFetch,
   };
   root.TaskHubApi = api;

@@ -139,6 +139,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .tabs [role="tab"] { background: var(--card); color: var(--accent); }
 .tabs [role="tab"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
 .file-pick { display: grid; gap: 0.35rem; font-weight: 500; margin-bottom: 1rem; }
+/* The browser's own file button is wider than a 320 px screen (Bug AB#647). */
+.file-pick input { min-width: 0; max-width: 100%; }
 .page-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 .hint { color: var(--muted); margin: 0.5rem 0; }
 .page-surface { position: relative; touch-action: none; user-select: none; cursor: crosshair; border: 1px solid var(--border); background: #fff; line-height: 0; }
@@ -184,7 +186,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 /* Semester calendar (US 4.3.3) */
 .calendar-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
-.calendar-nav { display: flex; align-items: center; gap: 0.5rem; }
+.calendar-nav { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .calendar-title { margin: 0; margin-inline-start: 0.5rem; font-size: 1.15rem; }
 .view-toggle button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
 .calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
