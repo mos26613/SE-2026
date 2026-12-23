@@ -66,6 +66,15 @@ def test_notes_are_saved_and_returned(client):
     assert saved(client)["notes"] == "Ask Dana about question 4"
 
 
+def test_a_task_whose_id_has_a_slash_can_be_changed(client):
+    # Bug AB#646: the dashboard sends the id as %2F, and the route did not match it.
+    sync(client, {**task(), "moodle_id": "X3/slash#?&"})
+    r = patch(client, {"status": "done"}, moodle_id="X3%2Fslash%23%3F%26")
+    assert r.status_code == 200, r.text
+    assert saved(client, "X3/slash#?&")["status"] == "done"
+    assert patch(client, {"status": "done"}, moodle_id="a" * 101).status_code == 422
+
+
 def test_notes_survive_a_sync_that_changes_the_moodle_fields(client):
     sync(client, task())
     patch(client, {"notes": "Started, see my notebook"})
