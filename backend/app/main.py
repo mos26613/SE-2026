@@ -14,12 +14,15 @@ Flow for every sync:
 Run locally:   python -m uvicorn app.main:app --reload
 Then open:     http://localhost:8000/docs
 """
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
@@ -29,7 +32,7 @@ from . import google_calendar
 from . import courses
 from .auth import CurrentUser, get_current_user
 from .body_limit import BodySizeLimitMiddleware
-from .change_detection import compare_with_stored, deadline_change_fields
+from .change_detection import compare_with_stored, deadline_change_fields, needs_ai
 from .config import Settings, get_settings
 from .db_health import DatabaseStatus, check_database, log_startup_check
 from .data_crypto import NOT_CONFIGURED_MESSAGE as NOTES_NOT_CONFIGURED_MESSAGE
@@ -50,7 +53,7 @@ from .routers import semester as semester_router
 from .routers import reminders as reminders_router
 from .semester import SemesterStore
 from .summary import CalendarStatus, DashboardData, TaskSummary, summarize
-from .transport import HttpsOnlyMiddleware, cors_options
+from .transport import CORS_METHODS, HttpsOnlyMiddleware, cors_options
 from .trash import empty_before
 
 
@@ -86,6 +89,15 @@ app = FastAPI(
     version="0.1.0",
 )
 
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError) -> Response:
+    """FastAPI's own 422 answer, but written as plain ASCII (Bug AB#648). It repeats the invalid value, and
+    half an emoji ("\\ud800") can't be written as UTF-8: the answer itself failed with a 500."""
+    content = json.dumps({"detail": jsonable_encoder(exc.errors())})
+    return Response(content, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, media_type="application/json")
+
+
 # The per-IP limits (see rate_limit.py): 100 requests per minute to the whole API (US 1.3.3), and lower
 # ones for the sync endpoint (US 3.1.4) and sign-in. The per-student quota is the dependency
 # limit_per_student on the endpoint. Added before CORS, so CORS wraps it: a 429 answer still
@@ -104,7 +116,7 @@ app.add_middleware(
     CORSMiddleware,
     # The dashboard's origins and only our own extension's ID (US 2.4.4, see transport.cors_options).
     **cors_options(get_settings()),
-    allow_methods=["GET", "POST", "PATCH"],  # PATCH: the student's notes on a task (US 3.3.3)
+    allow_methods=CORS_METHODS,
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=[
         "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
@@ -155,7 +167,7 @@ def get_store(
 OPTIONAL_FIELDS = ("course_name", "moodle_course_id", "description", "moodle_url")
 
 
-def _to_row(task: TaskIn, ai: AIResult | None) -> dict:
+def _to_row(task: TaskIn) -> dict:
     row = {
         "moodle_id": task.moodle_id,
         "title": task.title,
@@ -170,14 +182,19 @@ def _to_row(task: TaskIn, ai: AIResult | None) -> dict:
     for name in OPTIONAL_FIELDS:
         if row[name] is None or row[name] == "":
             del row[name]
-    if ai is not None:
-        row.update(
-            is_relevant=ai.is_relevant,
-            ai_category=ai.category,
-            ai_priority=ai.priority,
-            ai_summary=ai.summary,
-        )
     return row
+
+
+def _ai_fields(ai: AIResult | None) -> dict:
+    """The columns of Gemini's verdict. Empty when there is none, so an earlier verdict is kept."""
+    if ai is None:
+        return {}
+    return {
+        "is_relevant": ai.is_relevant,
+        "ai_category": ai.category,
+        "ai_priority": ai.priority,
+        "ai_summary": ai.summary,
+    }
 
 
 @app.get("/", tags=["system"])
@@ -263,11 +280,15 @@ def sync_tasks(
     After saving, the Google Calendar events of exported tasks that changed are updated (US 3.3.2);
     a failure there never fails the sync, see google_calendar.refresh_exported().
     """
-    if len(body.tasks) > settings.max_tasks_per_sync:
+    if len(body.tasks) + len(body.skipped) > settings.max_tasks_per_sync:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"Too many tasks in one sync (max {settings.max_tasks_per_sync})",
         )
+
+    if body.skipped:
+        # Which fields and why, never their values.
+        log.warning("Sync: %d invalid tasks left out: %s", len(body.skipped), body.skipped[:10])
 
     started = time.perf_counter()
     # The same assignment twice in one batch: keep the last copy.
@@ -280,9 +301,7 @@ def sync_tasks(
         _log_db_failure("Reading saved tasks failed", "existing_tasks", user, len(unique), e, started)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read saved tasks from the database")
 
-    # Gemini runs in concurrent batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
-    ai_results = sync_worker.classify_in_batches(unique, settings)
-    rows = [_to_row(t, ai_results.get(t.moodle_id)) for t in unique]
+    rows = [_to_row(t) for t in unique]
     # No due date from the extension means "Moodle showed none", which can also be a page we could not
     # read. Like an empty description, it never erases a deadline we already have: only a new date
     # replaces one. The exception is no_due_date (Bug AB#638): the lecturer removed the deadline.
@@ -296,6 +315,13 @@ def sync_tasks(
 
     # Which tasks are new, which changed on Moodle, and which came back identical (US 3.3.1).
     diff = compare_with_stored(stored, rows)
+
+    # Only the tasks the AI has something new to say about are sent to Gemini (Bug AB#644), in concurrent
+    # batches on a shared worker pool; a failed batch only loses its own AI fields (US 3.3.4).
+    for_ai = set(needs_ai(diff, stored, rows))
+    ai_results = sync_worker.classify_in_batches([t for t in unique if t.moodle_id in for_ai], settings)
+    for row in rows:
+        row.update(_ai_fields(ai_results.get(row["moodle_id"])))
     new_ids, modified_ids, refresh_ids = set(diff.new), set(diff.modified), set(diff.refresh)
 
     to_save = []
@@ -341,12 +367,17 @@ def sync_tasks(
 
     response = SyncResponse(
         message=_sync_message(len(body.tasks)),
-        received=len(body.tasks),
+        received=len(body.tasks) + len(body.skipped),
         created=len(diff.new),
         updated=len(diff.modified),
+        skipped=len(body.skipped),
         unchanged=len(diff.unchanged),
-        filtered_out=sum(1 for r in ai_results.values() if not r.is_relevant),
-        ai_applied=bool(ai_results),
+        # Counts the tasks that were not sent to Gemini this time too, by their saved verdict (Bug AB#644).
+        filtered_out=sum(
+            1 for row in rows
+            if row.get("is_relevant", stored.get(row["moodle_id"], {}).get("is_relevant")) is False
+        ),
+        ai_applied=bool(ai_results) or (bool(unique) and not for_ai),
         calendar_updated=calendar.updated,
         calendar_failed=calendar.failed,
     )
@@ -376,6 +407,7 @@ def _log_sync_finished(user: CurrentUser, response: SyncResponse, unique: int, w
     counts = {
         "user_id": user.id,
         "received": response.received,
+        "skipped": response.skipped,
         "unique": unique,
         "new": response.created,  # not "created": that name is taken on a LogRecord (its timestamp)
         "updated": response.updated,
@@ -478,7 +510,9 @@ def search_tasks(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not search tasks in the database")
 
 
-@app.patch("/api/tasks/{moodle_id}", response_model=TaskOut, tags=["tasks"])
+# :path, because an id may contain "/" (Bug AB#646). The dashboard sends it as %2F, which the server decodes
+# before it looks for the route.
+@app.patch("/api/tasks/{moodle_id:path}", response_model=TaskOut, tags=["tasks"])
 def update_task(
     body: TaskUpdate,
     moodle_id: str = Path(..., min_length=1, max_length=100),

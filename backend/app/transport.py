@@ -65,6 +65,11 @@ def trusted_origin(value: str) -> str:
     return origin
 
 
+# Every method the dashboard and the extension use. The browser asks first (preflight), and blocks the
+# request when its method is missing here: PUT and DELETE are the semester dates and the reminders (Bug AB#643).
+CORS_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"]
+
+
 def cors_options(settings: Settings) -> dict:
     """The origins part of the CORS setup: the dashboard's origins and the allowed extensions."""
     extensions = settings.extension_origin_list
