@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app import main
 from app.config import Settings
-from app.transport import ANY_EXTENSION_REGEX, HttpsOnlyMiddleware, cors_options, extension_origin
+from app.transport import ANY_EXTENSION_REGEX, CORS_METHODS, HttpsOnlyMiddleware, cors_options, extension_origin
 
 OUR_ID = "abcdefghijklmnopabcdefghijklmnop"
 OTHER_ID = "ponmlkjihgfedcbaponmlkjihgfedcba"
@@ -41,7 +41,7 @@ def make_client(s: Settings, host: str = "api.example.com") -> TestClient:
     app.add_middleware(
         CORSMiddleware,
         **cors_options(s),
-        allow_methods=["GET", "POST", "PATCH"],
+        allow_methods=CORS_METHODS,
         allow_headers=["Authorization", "Content-Type"],
     )
     return TestClient(app, base_url=f"http://{host}")
@@ -68,6 +68,18 @@ def test_preflight_from_our_extension_is_allowed():
     assert r.headers["access-control-allow-origin"] == OUR_EXTENSION
     assert "authorization" in r.headers["access-control-allow-headers"].lower()
     assert "POST" in r.headers["access-control-allow-methods"]
+
+
+def test_the_dashboard_may_use_every_method_of_the_api():
+    # Bug AB#643: PUT and DELETE were missing, so the browser blocked saving the semester dates and
+    # deleting a reminder. Asked on the real app, for every method that one of its routes has.
+    used = {method.upper() for path in main.app.openapi()["paths"].values() for method in path}
+    assert {"PUT", "DELETE"} <= used
+    client = TestClient(main.app)
+    origin = main.get_settings().cors_origin_list[0]
+    for method in used:
+        r = client.options("/api/semester", headers={"Origin": origin, "Access-Control-Request-Method": method})
+        assert r.status_code == 200, f"{method}: {r.text}"
 
 
 def test_preflight_from_another_extension_is_refused():
