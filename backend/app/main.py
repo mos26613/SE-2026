@@ -14,12 +14,15 @@ Flow for every sync:
 Run locally:   python -m uvicorn app.main:app --reload
 Then open:     http://localhost:8000/docs
 """
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import StreamingResponse
@@ -85,6 +88,15 @@ app = FastAPI(
     "stores them in Supabase and serves them to the dashboard.",
     version="0.1.0",
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, exc: RequestValidationError) -> Response:
+    """FastAPI's own 422 answer, but written as plain ASCII (Bug AB#648). It repeats the invalid value, and
+    half an emoji ("\\ud800") can't be written as UTF-8: the answer itself failed with a 500."""
+    content = json.dumps({"detail": jsonable_encoder(exc.errors())})
+    return Response(content, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, media_type="application/json")
+
 
 # The per-IP limits (see rate_limit.py): 100 requests per minute to the whole API (US 1.3.3), and lower
 # ones for the sync endpoint (US 3.1.4) and sign-in. The per-student quota is the dependency
@@ -268,11 +280,15 @@ def sync_tasks(
     After saving, the Google Calendar events of exported tasks that changed are updated (US 3.3.2);
     a failure there never fails the sync, see google_calendar.refresh_exported().
     """
-    if len(body.tasks) > settings.max_tasks_per_sync:
+    if len(body.tasks) + len(body.skipped) > settings.max_tasks_per_sync:
         raise HTTPException(
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"Too many tasks in one sync (max {settings.max_tasks_per_sync})",
         )
+
+    if body.skipped:
+        # Which fields and why, never their values.
+        log.warning("Sync: %d invalid tasks left out: %s", len(body.skipped), body.skipped[:10])
 
     started = time.perf_counter()
     # The same assignment twice in one batch: keep the last copy.
@@ -351,9 +367,10 @@ def sync_tasks(
 
     response = SyncResponse(
         message=_sync_message(len(body.tasks)),
-        received=len(body.tasks),
+        received=len(body.tasks) + len(body.skipped),
         created=len(diff.new),
         updated=len(diff.modified),
+        skipped=len(body.skipped),
         unchanged=len(diff.unchanged),
         # Counts the tasks that were not sent to Gemini this time too, by their saved verdict (Bug AB#644).
         filtered_out=sum(
@@ -390,6 +407,7 @@ def _log_sync_finished(user: CurrentUser, response: SyncResponse, unique: int, w
     counts = {
         "user_id": user.id,
         "received": response.received,
+        "skipped": response.skipped,
         "unique": unique,
         "new": response.created,  # not "created": that name is taken on a LogRecord (its timestamp)
         "updated": response.updated,
