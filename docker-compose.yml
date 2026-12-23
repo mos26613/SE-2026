@@ -16,7 +16,8 @@ services:
       - path: .env
         required: false
     ports:
-      - "8000:8000"
+      # Only this computer can reach the backend, not others on the same network (Bug AB#642).
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./backend:/app
     restart: unless-stopped
@@ -32,7 +33,7 @@ services:
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
     container_name: task_hub_frontend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       backend:
         condition: service_healthy
