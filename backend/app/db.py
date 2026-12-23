@@ -13,6 +13,7 @@ and the course name lives in courses.name, not in tasks.
 """
 from datetime import datetime
 from typing import Protocol
+from urllib.parse import quote
 
 from .config import Settings
 from .models import TaskOut
@@ -33,8 +34,26 @@ COLUMNS = [
 # data_crypto.EncryptingStore decrypts it. The plain notes column is only read for old rows.
 COMPARE_COLUMNS = (
     "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
-    "notes,notes_encrypted,previous_due_date,deadline_change_pending"
+    "is_relevant,notes,notes_encrypted,previous_due_date,deadline_change_pending"
 )
+
+
+# The ids of a query travel in its address, and a server refuses one that is too long (Bug AB#648).
+MAX_IDS_LENGTH = 8000
+
+
+def _fit_in_url(ids: list[str]) -> list[list[str]]:
+    """The ids in groups that fit in one address. 200 ordinary Moodle ids are always one group."""
+    groups: list[list[str]] = []
+    room = 0
+    for value in ids:
+        length = len(quote(value, safe="")) + 7  # the quotes and the comma, encoded: %22...%22, and ","
+        if length > room or not groups:
+            groups.append([])
+            room = MAX_IDS_LENGTH
+        groups[-1].append(value)
+        room -= length
+    return groups
 
 
 class TaskStore(Protocol):
@@ -97,6 +116,8 @@ class MemoryStore:
         row = self._data.get(user_id, {}).get(moodle_id)
         if row is None or (row.get("hidden") and not changes.get("hidden")):
             return None
+        if changes.get("hidden") and row.get("status") != "dismissed":
+            return None  # only a task in the trash can be deleted from it
         row.update(changes)
         return TaskOut(**row)
 
@@ -109,7 +130,7 @@ class MemoryStore:
         """The same rules as search_tasks() in Postgres, without its full-text rank (see search.py)."""
         found = [
             t for t in self.list_tasks(user_id, include_filtered)
-            if matches(terms, t.title, t.description, t.course_name)
+            if t.status != "dismissed" and matches(terms, t.title, t.description, t.course_name)
         ]
         return _best_first(found, lambda t: title_rank(terms, t.title))[:limit]
 
@@ -152,20 +173,19 @@ class SupabaseStore:
         self._courses = settings.courses_table
 
     def existing_tasks(self, user_id: str, moodle_ids: list[str]) -> dict[str, dict]:
-        """The stored version of the given tasks, in ONE query, keyed by moodle_id."""
-        if not moodle_ids:
-            return {}
-        res = (
-            self._client.table(self._table)
-            .select(f"{COMPARE_COLUMNS},{self._courses}(name)")
-            .eq("user_id", user_id)
-            .in_("moodle_id", moodle_ids)
-            .execute()
-        )
+        """The stored version of the given tasks, keyed by moodle_id. ONE query, unless the ids are very long."""
         found = {}
-        for row in res.data:
-            course = row.pop(self._courses, None) or {}
-            found[row["moodle_id"]] = {**row, "course_name": course.get("name")}
+        for ids in _fit_in_url(moodle_ids):
+            res = (
+                self._client.table(self._table)
+                .select(f"{COMPARE_COLUMNS},{self._courses}(name)")
+                .eq("user_id", user_id)
+                .in_("moodle_id", ids)
+                .execute()
+            )
+            for row in res.data:
+                course = row.pop(self._courses, None) or {}
+                found[row["moodle_id"]] = {**row, "course_name": course.get("name")}
         return found
 
     def _save_courses(self, user_id: str, rows: list[dict]) -> None:
@@ -247,7 +267,9 @@ class SupabaseStore:
         so that a retry after a lost answer (RetryingStore) does not look like "no such task".
         """
         query = self._client.table(self._table).update(changes).eq("user_id", user_id).eq("moodle_id", moodle_id)
-        if not changes.get("hidden"):
+        if changes.get("hidden"):
+            query = query.eq("status", "dismissed")  # only a task in the trash can be deleted from it
+        else:
             query = query.eq("hidden", False)
         updated = query.execute()
         if not updated.data:
@@ -285,7 +307,8 @@ class SupabaseStore:
            tasks and ranks them, and returns only (moodle_id, rank). The words go as a parameter,
            never inside the SQL text.
         2. The tasks themselves are read like in list_tasks, with the course name, and put in rank order.
-           Tasks deleted from the trash (US 4.1.6) are left out here.
+           The function leaves out the trash and what was deleted from it (US 4.1.6, Bug AB#656); `hidden`
+           is checked here too, for a database that does not have that migration yet.
         """
         ranked = self._client.rpc(
             "search_tasks", {"p_terms": terms, "p_include_filtered": include_filtered, "p_limit": limit}

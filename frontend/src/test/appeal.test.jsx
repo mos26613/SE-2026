@@ -12,6 +12,7 @@ import { LIMITS, validateAppeal } from '../appeal/validate'
 const TASKS = [
   { moodle_id: '1', title: 'תרגיל בית 3', course_name: 'מבני נתונים' },
   { moodle_id: '2', title: 'Midterm', course_name: 'Calculus 1' },
+  { moodle_id: '3', title: 'Old forum task', course_name: 'Trashed course', status: 'dismissed' },
 ]
 
 // GET /api/tasks answers the task list; POST /api/appeals/analyze answers `analysis` (or a status).
@@ -58,6 +59,14 @@ async function fillValid(user) {
 
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => vi.unstubAllGlobals())
+
+it('suggests the synced tasks, but not the ones in the trash (Bug AB#656)', async () => {
+  mockApi()
+  const { container } = renderPage()
+  await waitFor(() => expect(container.querySelector('option[value="Midterm"]')).toBeInTheDocument())
+  expect(container.querySelector('option[value="Old forum task"]')).not.toBeInTheDocument()
+  expect(container.querySelector('option[value="Trashed course"]')).not.toBeInTheDocument()
+})
 
 describe('validateAppeal (task 164)', () => {
   it('requires every field and accepts a complete appeal', () => {

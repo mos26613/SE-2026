@@ -345,3 +345,36 @@ describe('updateTask', () => {
     expect(fetch.mock.calls[0][0]).toBe('http://api.test/api/tasks/a%2Fb%3Fc')
   })
 })
+
+describe('a note that is being typed (Bug AB#656)', () => {
+  it('is still there after a search, and the cursor stays in the search box', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => (url.includes('/search') ? [] : { tasks: [base], summary: null }),
+    })))
+    render(
+      <MemoryRouter>
+        <DashboardPage token="student-token" />
+      </MemoryRouter>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Add note' }))
+    await userEvent.type(screen.getByLabelText('My notes'), 'My plan')
+
+    const search = screen.getByRole('searchbox')
+    await userEvent.type(search, 'zzz')
+    await screen.findByText('No tasks found')
+    expect(screen.queryByLabelText('My notes')).not.toBeInTheDocument()
+    await userEvent.clear(search)
+    expect(await screen.findByLabelText('My notes')).toHaveValue('My plan')
+    expect(search).toHaveFocus()
+
+    // Cancel forgets it.
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.type(search, 'zzz')
+    await screen.findByText('No tasks found')
+    await userEvent.clear(search)
+    await screen.findByRole('button', { name: 'Add note' })
+    expect(screen.queryByLabelText('My notes')).not.toBeInTheDocument()
+  })
+})

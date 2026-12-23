@@ -66,7 +66,7 @@ def test_sync_then_list_full_flow(client, monkeypatch):
     assert r.status_code == 200
     assert r.json() == {
         "message": "Synced 3 tasks",
-        "received": 3, "created": 3, "updated": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True,
+        "received": 3, "created": 3, "updated": 0, "skipped": 0, "unchanged": 0, "filtered_out": 1, "ai_applied": True,
         "calendar_updated": 0, "calendar_failed": 0,
     }
 
@@ -417,7 +417,7 @@ def test_sync_empty_batch_and_store_failure(client, monkeypatch):
         "received": 0,
         "created": 0,
         "updated": 0,
-        "unchanged": 0,
+        "skipped": 0, "unchanged": 0,
         "filtered_out": 0,
         "ai_applied": False,
         "calendar_updated": 0,
@@ -555,3 +555,55 @@ def test_a_missing_due_date_never_erases_a_saved_one(client, monkeypatch):
     client.post("/api/tasks/sync", json={"tasks": [{**dated, "due_date": "2026-12-07T23:59:00+02:00"}]})
     [task] = client.get("/api/tasks").json()
     assert task["due_date"].startswith("2026-12-07")
+
+
+@pytest.mark.parametrize("field", ["moodle_id", "title"])
+def test_blank_ids_and_titles_are_refused(client, field):
+    # Bug AB#648
+    r = client.post("/api/tasks/sync", json={"tasks": [{**TASKS[0], field: "   "}]})
+    assert r.status_code == 422
+    assert client.get("/api/tasks").json() == []
+
+
+def test_half_an_emoji_is_refused_with_422(client):
+    # Bug AB#648: the 422 answer repeats the value, which can't be written as UTF-8, so it became a 500.
+    body = b'{"tasks": [{"moodle_id": "1", "title": "HW \\ud83d"}]}'
+    r = client.post("/api/tasks/sync", content=body, headers={"Content-Type": "application/json"})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["loc"] == ["body", "tasks", 0, "title"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"moodle_id": "bad"},  # no title
+        {"moodle_id": "bad", "title": "  "},
+        {"moodle_id": "bad", "title": "HW", "due_date": "9999-12-31T23:59:59"},
+        {"moodle_id": "bad", "title": "HW", "due_date": "0001-01-01T00:00:00+02:00"},
+        {"moodle_id": "bad", "title": "HW", "moodle_course_id": 2**31},
+        "not a task",
+    ],
+)
+def test_an_invalid_task_is_left_out_and_the_others_are_saved(client, bad):
+    # Bug AB#648: one of these failed the whole sync.
+    for _ in range(2):  # the second sync compares with the saved tasks
+        r = client.post("/api/tasks/sync", json={"tasks": [TASKS[0], bad, TASKS[1]]})
+        assert r.status_code == 200, r.text
+        assert (r.json()["received"], r.json()["skipped"]) == (3, 1)
+    assert sorted(t["moodle_id"] for t in client.get("/api/tasks").json()) == ["101", "102"]
+    # Alone, it is refused, so the extension knows that this task was not saved.
+    assert client.post("/api/tasks/sync", json={"tasks": [bad]}).status_code == 422
+
+
+def test_a_nul_character_is_removed_from_the_texts(client):
+    # Bug AB#648: Postgres can't store it, so it failed the whole sync.
+    sent = {"moodle_id": "1", "title": "HW\x00 1", "description": "Read\x00", "course_name": "Al\x00go"}
+    assert client.post("/api/tasks/sync", json={"tasks": [sent]}).status_code == 200
+    (task,) = client.get("/api/tasks").json()
+    assert (task["title"], task["description"], task["course_name"]) == ("HW 1", "Read", "Algo")
+
+
+def test_the_left_out_tasks_count_towards_the_limit(client):
+    limit = dev_settings().max_tasks_per_sync
+    r = client.post("/api/tasks/sync", json={"tasks": [TASKS[0]] + [{"moodle_id": "x"}] * limit})
+    assert r.status_code == 413

@@ -122,6 +122,63 @@ def test_memory_stays_small_for_a_full_sync(monkeypatch):
     assert peak < 5 * 1024 * 1024  # well under 5 MB for the largest allowed sync
 
 
+@pytest.fixture
+def sent(monkeypatch):
+    """A client, and the moodle_ids sent to Gemini, one list per sync. IDs starting with "x" are not relevant."""
+    calls = []
+
+    def classify(batch, s):
+        calls.append([t.moodle_id for t in batch])
+        return {
+            t.moodle_id: AIResult(moodle_id=t.moodle_id, is_relevant=not t.moodle_id.startswith("x")) for t in batch
+        }
+
+    monkeypatch.setattr(ai_filter, "classify_tasks", classify)
+    monkeypatch.setattr(main, "_memory_store", MemoryStore())
+    main.app.dependency_overrides[get_settings] = lambda: settings()
+    client = TestClient(main.app)
+
+    def sync(*tasks):
+        calls.clear()
+        r = client.post("/api/tasks/sync", json={"tasks": list(tasks)})
+        assert r.status_code == 200, r.text
+        return r.json(), sorted(i for call in calls for i in call)
+
+    yield sync
+    main.app.dependency_overrides.clear()
+
+
+def test_unchanged_tasks_are_not_sent_to_gemini_again(sent):
+    # Bug AB#644: every sync used to send all the tasks again.
+    tasks = [{"moodle_id": "1", "title": "HW 1"}, {"moodle_id": "x2", "title": "Forum"}]
+    first, ids = sent(*tasks)
+    assert ids == ["1", "x2"]
+    again, ids = sent(*tasks)
+    assert ids == []
+    assert again["unchanged"] == 2
+    assert (again["ai_applied"], again["filtered_out"]) == (first["ai_applied"], first["filtered_out"]) == (True, 1)
+
+
+def test_new_changed_and_first_described_tasks_are_sent_to_gemini(sent):
+    sent({"moodle_id": "1", "title": "HW 1"}, {"moodle_id": "2", "title": "HW 2"}, {"moodle_id": "3", "title": "HW 3"})
+    _, ids = sent(
+        {"moodle_id": "1", "title": "HW 1"},
+        {"moodle_id": "2", "title": "HW 2 (updated)"},
+        {"moodle_id": "3", "title": "HW 3", "description": "Read chapter 4"},
+        {"moodle_id": "4", "title": "HW 4"},
+    )
+    assert ids == ["2", "3", "4"]
+
+
+def test_a_task_without_a_verdict_is_sent_again(sent, monkeypatch):
+    classify = ai_filter.classify_tasks
+    monkeypatch.setattr(ai_filter, "classify_tasks", lambda batch, s: {})  # Gemini is down
+    first, _ = sent({"moodle_id": "1", "title": "HW 1"})
+    assert first["ai_applied"] is False
+    monkeypatch.setattr(ai_filter, "classify_tasks", classify)
+    assert sent({"moodle_id": "1", "title": "HW 1"})[1] == ["1"]
+
+
 def test_a_slow_sync_does_not_block_other_requests(monkeypatch):
     """The event loop keeps serving while a sync waits for Gemini."""
     main.app.dependency_overrides[get_settings] = lambda: settings()

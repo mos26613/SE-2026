@@ -83,6 +83,20 @@ def test_a_deleted_task_cannot_be_changed_but_deleting_it_twice_is_fine(client):
     assert patch(client, hidden=True).status_code == 200  # a retry after a lost answer
 
 
+def test_only_a_task_in_the_trash_can_be_deleted(client):
+    # Bug AB#648: hidden on an open task deleted it for good without passing through the trash.
+    sync(client)
+    assert patch(client, hidden=True).status_code == 404
+    assert patch(client, hidden=True, status="open").status_code == 422
+    assert len(tasks(client)) == 1
+
+
+def test_the_database_only_hides_a_task_in_the_trash():
+    log = []
+    _store(log).update_task("u1", "hw3", {"status": "dismissed", "hidden": True})
+    assert ("eq", ("status", "dismissed"), {}) in log
+
+
 def test_hidden_can_only_be_set(client):
     sync(client)
     assert patch(client, hidden=False).status_code == 422
