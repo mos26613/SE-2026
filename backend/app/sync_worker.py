@@ -13,7 +13,9 @@ shared pool of worker threads:
   memory used is a few small prompts at a time, not one giant one.
 - **Isolated failures.** Each batch is a separate job. If one batch fails or Gemini answers garbage for
   it, only those tasks are saved without AI fields; the other batches keep their results and the
-  worker pool keeps running. A batch that takes longer than the Gemini timeout is given up on.
+  worker pool keeps running.
+- **In time for the extension.** The whole AI step gets SYNC_AI_SECONDS (Bug AB#657). Batches that are not
+  ready by then are given up on: their tasks are saved without AI fields, and the next sync asks again.
 
 Batches are independent Gemini requests, so each one anonymizes its own text (ai_filter.py).
 """
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
 from . import ai_filter
@@ -63,18 +66,15 @@ def classify_in_batches(tasks: list[TaskIn], settings: Settings) -> dict[str, AI
         return ai_filter.classify_tasks(tasks, settings) if tasks else {}
 
     groups = batches(tasks, settings.ai_batch_size)
-    if len(groups) == 1:  # nothing to parallelize: no thread hop
-        return _classify_batch(groups[0], settings)
-
     pool = _executor(settings.ai_batch_workers)
     futures = [pool.submit(_classify_batch, group, settings) for group in groups]
-    # Gemini's own timeout plus the gateway's one retry, plus room for the queue.
-    deadline = settings.gemini_timeout_seconds * 2 + 1
+    # One deadline for all of them: the extension is waiting for the answer (Bug AB#657).
+    deadline = time.monotonic() + settings.sync_ai_seconds
     results: dict[str, AIResult] = {}
     failed = 0
     for number, future in enumerate(futures, start=1):
         try:
-            results.update(future.result(timeout=deadline))
+            results.update(future.result(timeout=max(0.0, deadline - time.monotonic())))
         except FutureTimeout:
             failed += 1
             future.cancel()

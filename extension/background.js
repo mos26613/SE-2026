@@ -646,8 +646,8 @@ async function recoverStaleSyncing() {
 async function sendTasks(tasks) {
   // The token is decrypted just before the request, and never kept or logged (US 2.4.3). One that
   // expired is refreshed, and the request sent again once (US 2.4.5, auth.js).
-  // HTTPS, the Authorization header, a 15-second timeout and the error messages (US 2.4.4, api.js).
-  return Auth.authorizedFetch("/tasks/sync", { body: { tasks } });
+  // HTTPS, the Authorization header, a timeout and the error messages (US 2.4.4, api.js).
+  return Auth.authorizedFetch("/tasks/sync", { body: { tasks }, timeoutMs: Api.SYNC_TIMEOUT_MS });
 }
 
 // The queue belongs to one student. Signing out empties it; and as a login can also end by itself
