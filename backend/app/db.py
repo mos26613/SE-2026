@@ -34,7 +34,7 @@ COLUMNS = [
 # data_crypto.EncryptingStore decrypts it. The plain notes column is only read for old rows.
 COMPARE_COLUMNS = (
     "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
-    "notes,notes_encrypted,previous_due_date,deadline_change_pending"
+    "is_relevant,notes,notes_encrypted,previous_due_date,deadline_change_pending"
 )
 
 

@@ -1,5 +1,5 @@
 // User Story 4.1.1 (AB#19): dashboard overview of all upcoming tasks.
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -159,5 +159,63 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument()
     await screen.findByRole('alert')
     expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument()
+  })
+
+  // Bug AB#645: on a slow connection the first refresh can be answered after the second one.
+  describe('answers that arrive in the wrong order', () => {
+    const OPEN = [{ ...TASKS[0], status: 'open' }, { ...TASKS[1], status: 'open' }]
+    const with_ = (one, two) => [{ ...OPEN[0], ...one }, { ...OPEN[1], ...two }]
+    const DONE = { status: 'done' }
+    const statusOf = (title) =>
+      within(screen.getByRole('article', { name: title })).getByText(/^(Open|Done)$/).textContent
+
+    // PATCH answers at once; every GET /api/dashboard after the first waits until the test answers it.
+    function mockSlowDashboard() {
+      const waiting = []
+      const fn = vi.fn((url, options) => {
+        if (options?.method === 'PATCH') {
+          const task = OPEN.find((t) => url.endsWith(`/${t.moodle_id}`))
+          return respond({ status: 200, body: { ...task, ...JSON.parse(options.body) } })
+            .then((r) => ({ ...r, json: async () => ({ ...task, ...JSON.parse(options.body) }) }))
+        }
+        if (fn.mock.calls.length === 1) return respond({ status: 200, body: OPEN }, SUMMARY)
+        return new Promise((resolve) => waiting.push((body) => resolve(respond({ status: 200, body }, SUMMARY))))
+      })
+      vi.stubGlobal('fetch', fn)
+      return waiting
+    }
+    const finish = async (title) =>
+      userEvent.click(within(await screen.findByRole('article', { name: title })).getByRole('button', { name: 'Finished' }))
+
+    it('keeps both tasks done when the older answer comes last', async () => {
+      const waiting = mockSlowDashboard()
+      renderDashboard()
+      await finish('Midterm exam')
+      await waitFor(() => expect(waiting).toHaveLength(1))
+      await finish('Homework 3')
+      await waitFor(() => expect(waiting).toHaveLength(2))
+
+      await act(async () => waiting[1](with_(DONE, DONE)))
+      await act(async () => waiting[0](with_(DONE, {}))) // from before the second click
+      expect(statusOf('Midterm exam')).toBe('Done')
+      expect(statusOf('Homework 3')).toBe('Done')
+    })
+
+    it('asks again when a note is saved during a refresh, which may not have it yet', async () => {
+      const waiting = mockSlowDashboard()
+      renderDashboard()
+      await finish('Midterm exam')
+      await waitFor(() => expect(waiting).toHaveLength(1))
+      const card = within(screen.getByRole('article', { name: 'Homework 3' }))
+      await userEvent.click(card.getByRole('button', { name: 'Add note' }))
+      await userEvent.type(card.getByRole('textbox'), 'My plan')
+      await userEvent.click(card.getByRole('button', { name: /save/i }))
+      await waitFor(() => expect(waiting).toHaveLength(2))
+
+      await act(async () => waiting[0](with_(DONE, {})))
+      expect(screen.getByText('My plan')).toBeInTheDocument()
+      await act(async () => waiting[1](with_(DONE, { notes: 'My plan' })))
+      expect(screen.getByText('My plan')).toBeInTheDocument()
+    })
   })
 })

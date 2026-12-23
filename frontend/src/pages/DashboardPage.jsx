@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { exportTaskToGoogle, fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
@@ -101,21 +101,32 @@ export default function DashboardPage({ token }) {
 
   // One request for the list and the widget counts (US 4.1.2). While tasks are on screen (saved from
   // last time, or Retry after a failed refresh) they stay there and the fresh list replaces them.
+  // Only the newest request may change the page (Bug AB#645): on a slow connection an older answer can
+  // arrive last, and would show a task that was just marked as done as open again.
+  const newestLoad = useRef(0)
+  const loading = useRef(false)
   const load = useCallback(async () => {
+    const number = ++newestLoad.current
+    const isOld = () => number !== newestLoad.current
+    loading.current = true
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
       const { tasks, summary, calendar = null, last_synced_at: syncTime = null } = await fetchDashboard(token)
+      if (isOld()) return
       setState({ status: 'ready', tasks, summary, calendar, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
         return
       }
+      if (isOld()) return
       setState((s) =>
         s.status === 'ready'
           ? { ...s, refreshing: false, error: err.message } // keep showing the saved tasks
           : { status: 'error', tasks: [], summary: null, calendar: null, lastSyncedAt: null, savedAt: null, refreshing: false, error: err.message },
       )
+    } finally {
+      if (!isOld()) loading.current = false
     }
   }, [token, signOut])
 
@@ -136,7 +147,9 @@ export default function DashboardPage({ token }) {
       const updated = await updateTask(token, moodleId, changes)
       setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.moodle_id === moodleId ? updated : t)) }))
       replaceTask(updated) // the same task in the search results, if it is there
-      if ('status' in changes) load() // the widgets count open tasks only (summary.py)
+      // The widgets count open tasks only (summary.py). A refresh that started before this save may not
+      // have it yet, so it is asked again.
+      if ('status' in changes || loading.current) load()
     } catch (err) {
       if (err.status === 401) {
         await signOut()
