@@ -50,7 +50,7 @@ from .routers import semester as semester_router
 from .routers import reminders as reminders_router
 from .semester import SemesterStore
 from .summary import CalendarStatus, DashboardData, TaskSummary, summarize
-from .transport import HttpsOnlyMiddleware, cors_options
+from .transport import CORS_METHODS, HttpsOnlyMiddleware, cors_options
 from .trash import empty_before
 
 
@@ -104,7 +104,7 @@ app.add_middleware(
     CORSMiddleware,
     # The dashboard's origins and only our own extension's ID (US 2.4.4, see transport.cors_options).
     **cors_options(get_settings()),
-    allow_methods=["GET", "POST", "PATCH"],  # PATCH: the student's notes on a task (US 3.3.3)
+    allow_methods=CORS_METHODS,
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=[
         "Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset",
