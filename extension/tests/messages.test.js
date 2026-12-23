@@ -414,6 +414,33 @@ test("content.js: assignments without a due date are added, skipping the pages r
   for (const message of sent) assert.equal(M.validate(message), null);
 });
 
+test("content.js: nobody signed in to Task Hub: no search for assignments without a due date (AB#658)", async (t) => {
+  const sent = [];
+  let searched = false;
+  const page = loadContentScript({
+    moodle: {
+      findSesskey: () => "key",
+      fetchEventsFromMoodle: async () => [{ moodle_id: "1" }],
+      fetchUndatedAssignments: async () => {
+        searched = true;
+        return { tasks: [], checkedIds: ["990001"] };
+      },
+    },
+    domScraper: { scrapeDom: () => [] },
+    sendMessage: async (message) => {
+      sent.push(JSON.parse(JSON.stringify(message)));
+      if (message.type === M.MSG.SYNC_SLOT_REQUEST) return { granted: true, token: "slot-4" };
+      if (message.type === M.MSG.CHECKED_ASSIGNMENTS_GET) return { success: true, data: { signedIn: false, ids: [] } };
+      return { success: true };
+    },
+  });
+  t.after(page.close);
+  await page.runPageLoadSync();
+  assert.equal(searched, false);
+  assert.equal(sent.find((m) => m.type === M.MSG.CHECKED_ASSIGNMENTS_SAVE), undefined);
+  assert.deepEqual(sent.find((m) => m.type === M.MSG.SCRAPED_DATA).payload, [{ moodle_id: "1" }]);
+});
+
 test("CHECKED_ASSIGNMENTS messages (bug AB#598)", () => {
   assert.equal(M.validate({ type: M.MSG.CHECKED_ASSIGNMENTS_GET }), null);
   assert.equal(M.validate({ type: M.MSG.CHECKED_ASSIGNMENTS_SAVE, ids: ["990001", "984039"] }), null);
