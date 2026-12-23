@@ -44,6 +44,12 @@ const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThi
 const DASHBOARD_ORIGINS = ["http://localhost:3000", "http://localhost:5173"];
 const DASHBOARD_PORTS = DASHBOARD_ORIGINS.map((origin) => Number(new URL(origin).port));
 const DASHBOARD_SCRIPTS = ["messages.js", "dashboard_bridge.js"];
+// A Moodle tab that has just loaded may still be getting its content scripts from the navigation listener
+// (claimPage answers PRESENT): ask it again every PAGE_READY_WAIT_MS, up to PAGE_READY_TRIES times. 5 s in
+// all, the time claimPage keeps a claim. Before this, the dashboard's sync failed when Moodle was not open
+// yet (AB#634, found in the review of PR 147).
+const PAGE_READY_WAIT_MS = 250;
+const PAGE_READY_TRIES = 20;
 // How long a Moodle tab the extension opened for the dashboard may take to load.
 const MOODLE_TAB_TIMEOUT_MS = 30 * 1000;
 const LAST_FETCH_KEY = globalThis.TaskHubScheduler.KEYS.LAST_FETCH;
@@ -814,7 +820,8 @@ async function syncTab(activeTab) {
   }
 
   return new Promise((resolve, reject) => {
-    const askPage = (canInject) => chrome.tabs.sendMessage(
+    const askLater = (triesLeft) => setTimeout(() => askPage(false, triesLeft), PAGE_READY_WAIT_MS);
+    const askPage = (canInject, triesLeft = 0) => chrome.tabs.sendMessage(
       activeTab.id,
       { type: MSG.FORCE_SCRAPE },
       async (response) => {
@@ -823,6 +830,10 @@ async function syncTab(activeTab) {
           if (canInject) {
             const result = await injectContentScripts({ tabId: activeTab.id, url: activeTab.url });
             if (result === Sites.RESULT.INJECTED) return askPage(false);
+            // Another call is adding it right now (the page has just loaded): wait for it to be ready.
+            if (result === Sites.RESULT.PRESENT) return askLater(PAGE_READY_TRIES);
+          } else if (triesLeft > 1) {
+            return askLater(triesLeft - 1);
           }
           await Scheduler.finish(slot.token);
           return reject(new Error("Could not connect to Moodle page. Refresh the page and try again."));
