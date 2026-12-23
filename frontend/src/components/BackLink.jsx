@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useT } from '../i18n'
 import Icon from './Icon'
 import LanguageToggle from './LanguageToggle'
+import '../lazyPages.css'
 
 /**
  * "← Back to …" at the top start of a page (Bug AB#618), where people look for the way back. In

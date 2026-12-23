@@ -3,6 +3,7 @@ import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import 'katex/dist/katex.min.css'
+import '../lazyPages.css'
 
 /**
  * An assistant reply, shown formatted (User Story 5.3.2, AB#44): Gemini answers in Markdown

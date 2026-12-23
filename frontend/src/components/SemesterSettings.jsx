@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { clearSemester, saveSemester } from '../api'
 import { semesterError } from '../calendar/semester'
 import { dateFormatter, useT } from '../i18n'
+import '../lazyPages.css'
 
 const DAY = { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }
 export const formatDay = (key) => dateFormatter(DAY).format(new Date(`${key}T00:00:00Z`))

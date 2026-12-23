@@ -23,6 +23,7 @@ import {
   weekTitle,
   weekdayNames,
 } from '../calendar/grid'
+import '../lazyPages.css'
 
 const BUSY_DAY = 3 // a day with this many deadlines or more is marked busy
 

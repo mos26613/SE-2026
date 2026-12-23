@@ -9,6 +9,7 @@ import './BulkExportPage.css'
 import BackLink from '../components/BackLink'
 import { displayCourseName } from '../tasks/courseName'
 import { plural, t, useT } from '../i18n'
+import '../lazyPages.css'
 
 const deadlines = (n) => plural(n, '1 deadline', '{n} deadlines')
 

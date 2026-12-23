@@ -1,5 +1,6 @@
 import Icon from './Icon'
 import { useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * A page's title with an icon tile, like the dashboard's logo next to "My tasks" (Bug AB#625).
