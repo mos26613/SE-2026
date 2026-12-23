@@ -151,3 +151,16 @@ def compare_with_stored(stored: dict[str, dict], incoming: list[dict]) -> SyncDi
             if refreshed_fields(old, row):
                 diff.refresh.append(moodle_id)
     return diff
+
+
+def needs_ai(diff: SyncDiff, stored: dict[str, dict], incoming: list[dict]) -> list[str]:
+    """The tasks to send to Gemini (Bug AB#644): new, changed on Moodle, with a first description, or
+    without a verdict yet (Gemini was unavailable last time). The others keep the verdict they have."""
+    changed = {*diff.new, *diff.modified}
+    return [
+        row["moodle_id"]
+        for row in incoming
+        if row["moodle_id"] in changed
+        or stored[row["moodle_id"]].get("ai_category") is None
+        or "description" in refreshed_fields(stored[row["moodle_id"]], row)
+    ]
