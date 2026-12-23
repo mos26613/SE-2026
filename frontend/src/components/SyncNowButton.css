@@ -1,0 +1,27 @@
+/* US 2.2.5 (AB#634): "Sync from Moodle" as a refresh icon inside the "Last update from Moodle" badge, with a short
+   answer after the time. In its own file, loaded with the button after the dashboard (DashboardPage lazy-loads
+   SyncNowButton), so the first page stays within the CSS budget (scripts/check-bundle-size.mjs,
+   docs/performance/dashboard_load.md). */
+/* The icon sits in the badge after the time (display: contents). The answer never makes the badge wider, which
+   would squeeze the title: on a wide screen it is a short line just under the badge, in the space before the page
+   buttons; on a phone, a line of its own inside the badge. */
+.last-synced .sync-now { display: contents; }
+@media (min-width: 600px) {
+  .last-synced { position: relative; }
+  .sync-now-message { position: absolute; top: calc(100% + 0.3rem); inset-inline: 0.8rem; white-space: normal; }
+}
+@media (max-width: 599px) {
+  .last-synced:has(.sync-now-message) { flex-wrap: wrap; row-gap: 0.15rem; border-radius: 1rem; }
+  .sync-now-message { flex-basis: 100%; white-space: normal; }
+}
+.sync-now-button { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; margin-block: -0.3rem; margin-inline: -0.25rem -0.5rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--accent); cursor: pointer; }
+.sync-now-button .icon { width: 1rem; height: 1rem; }
+.sync-now-button:hover:not(:disabled), .sync-now-button:focus-visible { background: var(--accent-soft); }
+.sync-now-button:disabled { cursor: progress; }
+.sync-now-button.syncing .icon { animation: sync-spin 1s linear infinite; }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync-now-button.syncing .icon { animation: none; } }
+.sync-now-message { color: var(--muted); font-weight: 600; }
+.sync-now-message.ok { color: var(--ok); }
+.sync-now-message.error { color: var(--danger); }
+.sync-now-message a { white-space: nowrap; }

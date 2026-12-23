@@ -12,6 +12,7 @@
 //   popup_signin.js -> background   SIGN_IN, SIGN_OUT, GET_SIGN_IN_STATE
 //   background -> content.js   FORCE_SCRAPE
 //   background -> popup.js     AUTH_STATE_CHANGED
+//   dashboard_bridge.js -> background   DASHBOARD_SYNC (only from the dashboard's own pages, US 2.2.5)
 //
 // Loaded by background.js (import), by the content script (moodle_sites.js, before content.js)
 // and by popup.html (before popup.js). No chrome.* calls here, so tests run it directly.
@@ -28,6 +29,7 @@
     AUTH_STATE_CHANGED: "AUTH_STATE_CHANGED",
     CHECKED_ASSIGNMENTS_GET: "CHECKED_ASSIGNMENTS_GET",
     CHECKED_ASSIGNMENTS_SAVE: "CHECKED_ASSIGNMENTS_SAVE",
+    DASHBOARD_SYNC: "DASHBOARD_SYNC",
   });
 
   /**
@@ -77,6 +79,13 @@
    *   Answer: {@link Result} with data { ids: string[] }.
    * @typedef {{ type: "CHECKED_ASSIGNMENTS_SAVE", ids: string[] }} CheckedAssignmentsSave
    *   Remember these moodle_ids as read now. At most MAX_CHECKED_IDS. Answer: {@link Result}.
+   *
+   * @typedef {{ type: "DASHBOARD_SYNC" }} DashboardSync
+   *   "Sync from Moodle" on the dashboard (US 2.2.5, AB#634), through dashboard_bridge.js. Accepted
+   *   only from the dashboard's own pages. Answer: {@link Result} with data {@link DashboardSyncResult}.
+   * @typedef {{ status: "SYNCED"|"NOT_SIGNED_IN"|"MOODLE_LOGIN"|"BUSY", syncedCount?: number, created?: number,
+   *   updated?: number }} DashboardSyncResult
+   *   SYNCED: syncedCount tasks were read from Moodle; created of them are new, updated changed on Moodle.
    *
    * @typedef {{ success: boolean, data?: any, error?: string }} Result
    */
@@ -156,6 +165,7 @@
       return null;
     },
     [MSG.CHECKED_ASSIGNMENTS_GET]: () => null,
+    [MSG.DASHBOARD_SYNC]: () => null,
     [MSG.CHECKED_ASSIGNMENTS_SAVE]: (m) => {
       if (!Array.isArray(m.ids) || !m.ids.every((id) => isString(id) && /^\d{1,12}$/.test(id))) {
         return "ids must be a list of Moodle ids";

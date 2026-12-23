@@ -3,6 +3,7 @@ import { fetchCalendarUpdates, markCalendarUpdatesSeen } from '../api'
 import { formatDeadline } from '../format'
 import { displayCourseName } from '../tasks/courseName'
 import { plural, useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * The Google Calendar status panel (User Story 4.4.4, AB#459), on the Google Calendar page for a

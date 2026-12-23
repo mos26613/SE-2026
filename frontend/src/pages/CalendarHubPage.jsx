@@ -9,6 +9,7 @@ import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
 import { useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * One Calendar page with tabs (User Story 4.3.5, AB#607), linked once from the dashboard header.

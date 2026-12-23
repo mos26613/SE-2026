@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { isUsableRect, rectFromPoints } from '../redaction/marks'
 import { useT } from '../i18n'
+import '../lazyPages.css'
 
 const pct = (n) => `${n * 100}%`
 

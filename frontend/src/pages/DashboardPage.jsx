@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { exportTaskToGoogle, fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
@@ -22,6 +22,8 @@ import { displayCourseName } from '../tasks/courseName'
 import LanguageToggle from '../components/LanguageToggle'
 import ThemeSwitch from '../components/ThemeSwitch'
 import { dateFormatter, plural, t, useT } from '../i18n'
+// US 2.2.5 (AB#634): loaded after the dashboard, with its own CSS, so the first page stays within its budget.
+const SyncNowButton = lazy(() => import('../components/SyncNowButton'))
 
 const TIME = { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }
 
@@ -243,11 +245,22 @@ export default function DashboardPage({ token }) {
         {/* Bug AB#621: the sync badge and Sign out in the top corner; the pages as buttons
             of their own under the title. Bug AB#626: the language button next to Sign out. */}
         <div className="header-corner">
-          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
-          {state.status === 'ready' && syncedAt && (
-            <p className="last-synced" title={t('When your tasks were last checked on Moodle')}>
-              <span className="sync-dot" aria-hidden="true" />
-              {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). US 2.2.5 (AB#634):
+              the refresh icon in the same badge asks the extension to sync now, and its answer comes after
+              the time; the list, and the time, load again when it is done. */}
+          {state.status === 'ready' && (
+            <p className="last-synced" title={syncedAt ? t('When your tasks were last checked on Moodle') : undefined}>
+              {syncedAt && <span className="sync-dot" aria-hidden="true" />}
+              {syncedAt ? (
+                <>
+                  {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+                </>
+              ) : (
+                t('No sync from Moodle yet')
+              )}
+              <Suspense fallback={null}>
+                <SyncNowButton onSynced={load} />
+              </Suspense>
             </p>
           )}
           <LanguageToggle />

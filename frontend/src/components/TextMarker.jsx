@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { addRange, hiddenText, removeRange, splitText } from '../redaction/marks'
 import Icon from './Icon'
 import { useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * Pasted text with the parts the student hides (User Story 5.2.1, task AB#555). Marked parts
