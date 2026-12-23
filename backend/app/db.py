@@ -130,7 +130,7 @@ class MemoryStore:
         """The same rules as search_tasks() in Postgres, without its full-text rank (see search.py)."""
         found = [
             t for t in self.list_tasks(user_id, include_filtered)
-            if matches(terms, t.title, t.description, t.course_name)
+            if t.status != "dismissed" and matches(terms, t.title, t.description, t.course_name)
         ]
         return _best_first(found, lambda t: title_rank(terms, t.title))[:limit]
 
@@ -307,7 +307,8 @@ class SupabaseStore:
            tasks and ranks them, and returns only (moodle_id, rank). The words go as a parameter,
            never inside the SQL text.
         2. The tasks themselves are read like in list_tasks, with the course name, and put in rank order.
-           Tasks deleted from the trash (US 4.1.6) are left out here.
+           The function leaves out the trash and what was deleted from it (US 4.1.6, Bug AB#656); `hidden`
+           is checked here too, for a database that does not have that migration yet.
         """
         ranked = self._client.rpc(
             "search_tasks", {"p_terms": terms, "p_include_filtered": include_filtered, "p_limit": limit}

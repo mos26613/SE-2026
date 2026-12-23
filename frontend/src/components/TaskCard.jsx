@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
 import { CalendarError, CalendarStatus, useCalendarAdd } from './CalendarButton'
@@ -35,14 +35,25 @@ import { useT } from '../i18n'
  * and an "In calendar" badge once `addedAt` is set. A deadline that has passed is not offered for adding,
  * as on the bulk export screen (Bug 604); a task already in the calendar keeps its badge and "Update".
  */
-export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null }) {
+export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null, drafts = null }) {
   const t = useT()
   const done = task.status === 'done'
   const urgency = urgencyOf(task, now)
   const deadline = deadlineOf(task)
   const deadlinePassed = Boolean(deadline) && deadline < (now ?? new Date())
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
+  // The card is made again when a search starts or ends, or the task moves to another section. The page
+  // keeps the note that is being typed in `drafts` (moodle_id -> text), so it is not lost (Bug AB#656).
+  const [editing, setEditing] = useState(() => Boolean(drafts?.has(task.moodle_id)))
+  const [draft, setDraftText] = useState(() => drafts?.get(task.moodle_id) ?? '')
+  const pressedEdit = useRef(false) // only then does the cursor jump to the note, never out of the search box
+  function setDraft(text) {
+    setDraftText(text)
+    drafts?.set(task.moodle_id, text)
+  }
+  function stopEditing() {
+    drafts?.delete(task.moodle_id)
+    setEditing(false)
+  }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   // Google Calendar (US 4.4.2): offered for a task with a deadline that has not passed, or that is
@@ -83,12 +94,13 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   function startEditing() {
     setDraft(task.notes ?? '')
     setError('')
+    pressedEdit.current = true
     setEditing(true)
   }
 
   async function saveNotes(event) {
     event.preventDefault()
-    if (await save({ notes: draft })) setEditing(false)
+    if (await save({ notes: draft })) stopEditing()
   }
 
   return (
@@ -158,7 +170,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
             maxLength={MAX_NOTES_CHARS}
             // The student pressed "Add note" or "Edit notes" to type: put the cursor in the box,
             // after the saved text (Bug 606).
-            autoFocus
+            autoFocus={pressedEdit.current}
             onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -166,7 +178,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
           />
           <span className="notes-count">{draft.length}/{MAX_NOTES_CHARS}</span>
           <button type="submit" disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
-          <button type="button" className="link-button" onClick={() => { setEditing(false); setError('') }} disabled={saving}>
+          <button type="button" className="link-button" onClick={() => { stopEditing(); setError('') }} disabled={saving}>
             {t('Cancel')}
           </button>
         </form>

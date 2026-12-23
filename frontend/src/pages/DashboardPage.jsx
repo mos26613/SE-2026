@@ -134,6 +134,8 @@ export default function DashboardPage({ token }) {
     load()
   }, [load])
 
+  const drafts = useRef(new Map()).current // the notes being typed, see TaskCard (Bug AB#656)
+
   // Free-text search (US 4.3.1): the box sends its text 250 ms after the last key press.
   const search = useTaskSearch(token, query, signOut)
   const searching = query.trim() !== ''
@@ -323,6 +325,7 @@ export default function DashboardPage({ token }) {
             now={now}
             saveTask={saveTask}
             calendarFor={calendarFor}
+            drafts={drafts}
             onClearFilter={clearFilters}
           />
         )}
@@ -379,6 +382,7 @@ export default function DashboardPage({ token }) {
                           now={now}
                           onSave={(changes) => saveTask(task.moodle_id, changes)}
                           calendar={calendarFor(task)}
+                          drafts={drafts}
                         />
                       </li>
                     ))}
@@ -399,7 +403,7 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, onClearFilter }) {
+function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, drafts, onClearFilter }) {
   const { status, query, error } = search
   // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
   const filtering = isFiltering(filter, now) || course !== ALL_COURSES
@@ -451,6 +455,7 @@ function SearchResults({ search, filter, course, filterText, now, saveTask, cale
                   highlight={query}
                   onSave={(changes) => saveTask(task.moodle_id, changes)}
                   calendar={calendarFor(task)}
+                  drafts={drafts}
                 />
               </li>
             ))}
