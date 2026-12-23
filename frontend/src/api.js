@@ -1,8 +1,11 @@
 import { API_URL } from './config'
 import { t } from './i18n'
 
+// The letter stream's error code when no argument was found: no letter is offered (Bug AB#640).
+export const NO_ARGUMENTS_CODE = 'no_arguments'
+
 export class ApiError extends Error {
-  constructor(status, message, { retryable = false, retryAfter = 0 } = {}) {
+  constructor(status, message, { retryable = false, retryAfter = 0, code = '' } = {}) {
     // The app's own messages are shown in the app's language (Bug AB#626); a message from the
     // server that the app does not know is shown as the server wrote it.
     super(t(message))
@@ -12,6 +15,8 @@ export class ApiError extends Error {
     this.retryable = retryable
     // Seconds to wait before trying again, when the server said so (429); 0 when it didn't.
     this.retryAfter = retryAfter
+    // What happened, when the server named it (for example NO_ARGUMENTS_CODE); '' when it didn't.
+    this.code = code
   }
 }
 
@@ -469,7 +474,10 @@ export async function writeAppealLetter(accessToken, appeal, { onPartial = () =>
         if (event?.name === 'partial') onPartial(event.data.letter)
         else if (event?.name === 'done') return { letter: event.data.letter, blanks: event.data.blanks }
         else if (event?.name === 'error') {
-          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, { retryable: event.data.retryable !== false })
+          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, {
+            retryable: event.data.retryable !== false,
+            code: event.data.code || '',
+          })
         }
       }
       if (chunk.done) throw new ApiError(503, LETTER_FAILED_MESSAGE, { retryable: true }) // ended without the letter

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { analyzeAppeal, analyzeAppealWithPages, fetchTasks, writeAppealLetter } from '../api'
+import { NO_ARGUMENTS_CODE, analyzeAppeal, analyzeAppealWithPages, fetchTasks, writeAppealLetter } from '../api'
 import AppealLetter, { ToneChoice, copyText } from '../components/AppealLetter'
 import ConfirmSend from '../components/ConfirmSend'
 import PagePreview from '../components/PagePreview'
@@ -240,8 +240,9 @@ export default function AppealPage({ token }) {
       if (await signOutIfExpired(err)) return
       setLetterError(err.message)
       if (letter) setTone(letterTone) // the letter on the page is still in its own style (Bug AB#640)
-      // No argument was found: trying again would only make one up (Bug AB#640).
-      if (err.status === 422) setHasGrounds(false)
+      // No argument was found: trying again would only make one up (Bug AB#640). Known by the stream's
+      // error code, not by a status: a 422 is a check of the form, and the letter stays on offer.
+      if (err.code === NO_ARGUMENTS_CODE) setHasGrounds(false)
     } finally {
       setDraft('')
       setWriting(false)

@@ -60,6 +60,9 @@ SIGN_OFF = "בכבוד רב,"
 
 UNAVAILABLE = "The letter could not be written right now. Please try again."
 NO_ARGUMENTS = "No point worth arguing was found, so there is no appeal letter to write."
+# The code the letter stream puts on its error event for this case, so the dashboard knows it by the code and
+# not by a status or by the text (Bug AB#640).
+NO_ARGUMENTS_CODE = "no_arguments"
 
 
 class NoArguments(AnalysisUnavailable):
@@ -283,8 +286,6 @@ def stream_letter(req: AppealLetterRequest, settings: Settings) -> Iterator[str 
             if piece:
                 text += piece
                 yield partial_letter(req, text)
-    except NoArguments:
-        raise
     except Exception as e:
         log.warning("Gemini letter stream failed: %s", e)
         raise AnalysisUnavailable(ai_gateway.student_message(e, UNAVAILABLE)) from e

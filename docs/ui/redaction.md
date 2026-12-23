@@ -35,6 +35,7 @@ The student marks what must not be sent to the AI. Only what they mark is hidden
 | Rule | How |
 |---|---|
 | Files | PDF (typed, scanned or handwritten), PNG and JPG, up to 20 MB. Other types get a clear message |
+| More files, fewer pages (Bug AB#640) | Choosing another file adds its pages after the ones already open, instead of replacing them; the chosen files are listed by name, in the browser only. "Remove this page" (and × on the confirm screen) takes a page out at once, with its marks. Fewer pages sent means fewer AI tokens |
 | Pages are drawn in the browser | PDFs with pdf.js (`pdfjs-dist`), loaded only when a PDF is picked. Each page is drawn as an image, so the screen never uses the PDF's text layer |
 | A mark is opaque black | `background: #000`, never a blur. A drag smaller than 1% of the page is treated as a click and ignored |
 | Marks stay on the right spot | Stored as fractions of the page (0 to 1), so they do not move when the page is shown at another size |

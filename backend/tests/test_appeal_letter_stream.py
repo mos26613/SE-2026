@@ -293,4 +293,6 @@ def test_a_letter_with_no_argument_ends_with_an_error_that_is_not_retryable(clie
     """Bug AB#640: Gemini found nothing to argue; "try again" would only make an argument up."""
     fake(chunked("OPENING:\nאבקש לבדוק מחדש את התרגיל.\nREQUEST:\nאודה על בדיקה חוזרת."))
     got = events(client.post(URL, json=LETTER_BODY))
-    assert got[-1] == ("error", {"detail": appeal_letter.NO_ARGUMENTS, "retryable": False})
+    assert got[-1] == ("error", {
+        "detail": appeal_letter.NO_ARGUMENTS, "retryable": False, "code": appeal_letter.NO_ARGUMENTS_CODE,
+    })

@@ -105,7 +105,8 @@ def letter_stream(
     - `partial` {"letter"}: the letter so far, in its fixed frame (the first one comes at once).
     - `done` {"letter", "blanks"}: the finished letter, checked exactly like POST /letter.
     - `error` {"detail", "retryable"}: the letter could not be written; nothing usable was produced.
-      retryable is false when Gemini found no argument (Bug AB#640): trying again would not help.
+      retryable is false when Gemini found no argument (Bug AB#640): trying again would not help. That
+      error also has "code": "no_arguments", which the dashboard reads to offer no letter.
 
     The quota is checked before the stream starts, so a student over it gets a plain 429.
     """
@@ -130,7 +131,9 @@ def letter_stream(
                         # Each partial holds the whole letter so far, so a skipped one loses nothing.
                         events.put(_event("partial", {"letter": item}))
         except appeal_letter.NoArguments as e:  # what POST /letter answers with a 422
-            events.put(_event("error", {"detail": str(e), "retryable": False}))
+            events.put(_event("error", {
+                "detail": str(e), "retryable": False, "code": appeal_letter.NO_ARGUMENTS_CODE,
+            }))
         except appeal.AnalysisUnavailable as e:  # what POST /letter answers with a 503
             events.put(_event("error", {"detail": str(e), "retryable": True}))
         except Exception:
