@@ -103,16 +103,19 @@ export default function SyncNowButton({ onSynced }) {
       >
         <Icon name="refresh" />
       </button>
-      {/* Always in the page, so a screen reader hears each new answer. */}
-      <span className={`sync-now-message${message ? ` ${message.kind}` : ''}`} role="status">
-        {message?.text}
-        {message?.login && (
-          <>
-            {' · '}
-            <a href={MOODLE_LOGIN_URL} target="_blank" rel="noreferrer">{t('Log in')}</a>
-          </>
-        )}
-      </span>
+      {/* Only while there is an answer, like the app's other status lines: an empty one would be a status on
+          the page with nothing in it (and the dashboard's tests check that none is left after loading). */}
+      {message && (
+        <span className={`sync-now-message ${message.kind}`} role="status">
+          {message.text}
+          {message.login && (
+            <>
+              {' · '}
+              <a href={MOODLE_LOGIN_URL} target="_blank" rel="noreferrer">{t('Log in')}</a>
+            </>
+          )}
+        </span>
+      )}
     </span>
   )
 }

@@ -11,7 +11,7 @@
   .sync-now-message { position: absolute; top: calc(100% + 0.3rem); inset-inline: 0.8rem; white-space: normal; }
 }
 @media (max-width: 599px) {
-  .last-synced:has(.sync-now-message:not(:empty)) { flex-wrap: wrap; row-gap: 0.15rem; border-radius: 1rem; }
+  .last-synced:has(.sync-now-message) { flex-wrap: wrap; row-gap: 0.15rem; border-radius: 1rem; }
   .sync-now-message { flex-basis: 100%; white-space: normal; }
 }
 .sync-now-button { display: inline-grid; place-items: center; width: 1.7rem; height: 1.7rem; margin-block: -0.3rem; margin-inline: -0.25rem -0.5rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--accent); cursor: pointer; }
@@ -21,7 +21,6 @@
 .sync-now-button.syncing .icon { animation: sync-spin 1s linear infinite; }
 @keyframes sync-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sync-now-button.syncing .icon { animation: none; } }
-.sync-now-message:empty { display: none; }
 .sync-now-message { color: var(--muted); font-weight: 600; }
 .sync-now-message.ok { color: var(--ok); }
 .sync-now-message.error { color: var(--danger); }

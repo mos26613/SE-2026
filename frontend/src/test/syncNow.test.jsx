@@ -45,8 +45,7 @@ afterEach(() => {
 })
 
 const button = () => screen.getByRole('button', { name: /Sync from Moodle|Syncing…/ })
-// The answer next to the time. Its place is always in the page (empty until there is an answer), so a
-// screen reader hears each answer: wait for the text, not for the element.
+// The answer next to the time, only while there is one.
 const status = () => screen.getByRole('status')
 const says = (text) => waitFor(() => expect(status()).toHaveTextContent(text))
 
@@ -137,7 +136,7 @@ describe('Sync from Moodle', () => {
     expect(button()).toHaveAccessibleName('Sync from Moodle')
     expect(button()).toHaveAttribute('title', 'Sync from Moodle')
     expect(button()).toHaveTextContent('')
-    expect(status()).toBeEmptyDOMElement()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('a success goes away by itself after a few seconds (review of PR 147)', async () => {
@@ -150,7 +149,7 @@ describe('Sync from Moodle', () => {
       act(() => vi.advanceTimersByTime(SUCCESS_MESSAGE_MS - 100))
       expect(status()).toHaveTextContent('One new task')
       act(() => vi.advanceTimersByTime(200))
-      expect(status()).toBeEmptyDOMElement()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
