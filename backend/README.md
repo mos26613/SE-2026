@@ -230,7 +230,7 @@ The worst case for one database call is about 30 seconds (three tries of 10 seco
 The backend logs to stdout only (`docker compose logs backend`). Every line starts with a UTC timestamp, to the millisecond:
 
 ```
-2026-12-03T18:04:11.532Z INFO task-api: Sync finished: user_id=6f1c...e2 received=12 unique=12 new=2 updated=1 unchanged=9 filtered_out=1 ai_applied=True rows_written=3 duration_ms=840
+2026-12-03T18:04:11.532Z INFO task-api: Sync finished: user_id=6f1c...e2 received=12 skipped=0 unique=12 new=2 updated=1 unchanged=9 filtered_out=1 ai_applied=True rows_written=3 duration_ms=840
 2026-12-03T18:05:02.107Z ERROR task-api: Saving tasks failed: operation=upsert user=6f1c...e2 rows=3 error=APIError [PGRST000]: ... duration_ms=31250
 Traceback (most recent call last): ...
 ```
