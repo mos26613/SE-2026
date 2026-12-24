@@ -1,8 +1,11 @@
 import { API_URL } from './config'
 import { t } from './i18n'
 
+// The letter stream's error code when no argument was found: no letter is offered (Bug AB#640).
+export const NO_ARGUMENTS_CODE = 'no_arguments'
+
 export class ApiError extends Error {
-  constructor(status, message, { retryable = false, retryAfter = 0 } = {}) {
+  constructor(status, message, { retryable = false, retryAfter = 0, code = '' } = {}) {
     // The app's own messages are shown in the app's language (Bug AB#626); a message from the
     // server that the app does not know is shown as the server wrote it.
     super(t(message))
@@ -12,6 +15,8 @@ export class ApiError extends Error {
     this.retryable = retryable
     // Seconds to wait before trying again, when the server said so (429); 0 when it didn't.
     this.retryAfter = retryAfter
+    // What happened, when the server named it (for example NO_ARGUMENTS_CODE); '' when it didn't.
+    this.code = code
   }
 }
 
@@ -369,13 +374,18 @@ async function appealError(response, fallback) {
   })
 }
 
+/** The analysis and whether it found anything worth arguing (Bug AB#640: no letter without grounds). */
+function analysisResult(body) {
+  return { analysis: body.analysis, hasGrounds: body.has_grounds !== false }
+}
+
 /**
  * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. `appeal` holds the
  * already-redacted fields and `confirmed: true` from the confirm screen (US 5.2.3); without it
- * nothing is sent. Returns the analysis text.
+ * nothing is sent. Returns { analysis, hasGrounds }.
  */
 export async function analyzeAppeal(accessToken, appeal) {
-  return (await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.')).analysis
+  return analysisResult(await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.'))
 }
 
 /** All the attached exam pages together (US 5.4.5); keep in step with backend/app/appeal.py. */
@@ -385,7 +395,7 @@ export const TOO_MANY_PAGE_BYTES_MESSAGE = 'All the pages together may be up to 
 /**
  * POST /api/appeals/analyze-with-pages (US 5.4.5, AB#585): the analysis with the exam pages
  * attached. `pages` are the flattened PNG blobs the student confirmed on the marking screen
- * (Feature 5.2); they are sent as base64, in order. Returns the analysis text.
+ * (Feature 5.2); they are sent as base64, in order. Returns { analysis, hasGrounds }.
  */
 export async function analyzeAppealWithPages(accessToken, appeal, pages) {
   if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
@@ -395,9 +405,9 @@ export async function analyzeAppealWithPages(accessToken, appeal, pages) {
     throw new ApiError(0, TOO_MANY_PAGE_BYTES_MESSAGE)
   }
   const encoded = await Promise.all(pages.map((page) => blobToBase64(page.blob)))
-  return (
-    await postAppeal('analyze-with-pages', accessToken, { ...appeal, pages: encoded }, 'The analysis could not be done. Please try again.')
-  ).analysis
+  return analysisResult(
+    await postAppeal('analyze-with-pages', accessToken, { ...appeal, pages: encoded }, 'The analysis could not be done. Please try again.'),
+  )
 }
 
 /** A Blob as plain base64 (no data: prefix). Built in slices, so a large page doesn't overflow the call stack. */
@@ -464,7 +474,10 @@ export async function writeAppealLetter(accessToken, appeal, { onPartial = () =>
         if (event?.name === 'partial') onPartial(event.data.letter)
         else if (event?.name === 'done') return { letter: event.data.letter, blanks: event.data.blanks }
         else if (event?.name === 'error') {
-          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, { retryable: event.data.retryable !== false })
+          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, {
+            retryable: event.data.retryable !== false,
+            code: event.data.code || '',
+          })
         }
       }
       if (chunk.done) throw new ApiError(503, LETTER_FAILED_MESSAGE, { retryable: true }) // ended without the letter

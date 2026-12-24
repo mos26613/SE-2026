@@ -9,6 +9,7 @@ import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
 import { plural, t, useT } from '../i18n'
+import './AppealPages.css'
 
 /**
  * User Story 5.2.1 (AB#552): the student marks what must not be sent to the AI.
@@ -27,12 +28,23 @@ import { plural, t, useT } from '../i18n'
  *
  * `embedded` (the appeal page, US 5.4.5, AB#585): shown inside another page, files only, without
  * the page header; `onCancel` adds a Cancel button that goes back without handing anything on.
+ *
+ * Bug AB#640:
+ * - Another file adds its pages after the ones already here; the marks on them are kept. Each page
+ *   can be removed, so only the pages that are needed are sent (fewer images, fewer AI tokens).
+ *   The files' names are shown here only, and are never passed on.
+ * - `confirmHere={false}` (the appeal page): Continue hands the flattened pages on at once, with
+ *   confirmed: false, instead of showing this screen's own confirm step. The receiver shows them on its
+ *   own confirm screen, so the student ticks the responsibility statement once, not twice.
+ *   Each flattened page carries `pageId`, the page it came from here (never sent). A page the receiver
+ *   removed is passed back in `removedIds` and taken off here too, so it doesn't come back on the next
+ *   Continue.
  */
-export default function RedactionPage({ onSend, embedded = false, onCancel }) {
+export default function RedactionPage({ onSend, embedded = false, onCancel, confirmHere = true, removedIds = [] }) {
   useT()
   const [mode, setMode] = useState('file')
   const [pages, setPages] = useState([])
-  const [marks, setMarks] = useState({}) // page index -> [{ id, x, y, w, h }]
+  const [marks, setMarks] = useState({}) // page id -> [{ id, x, y, w, h }]
   const [current, setCurrent] = useState(0)
   const [fileState, setFileState] = useState({ status: 'empty', error: '' })
   const [text, setText] = useState('')
@@ -41,6 +53,7 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
   const [confirmedResult, setConfirmedResult] = useState(null) // only when there is no onSend
   const [flattenState, setFlattenState] = useState({ status: 'idle', error: '' })
   const nextId = useRef(1)
+  const nextPageId = useRef(1)
   const pagesRef = useRef(pages)
   pagesRef.current = pages
   // Flattened pages this screen still owns (until onSend takes them).
@@ -63,23 +76,32 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
     []
   )
 
+  // Pages the receiver removed from the ones it got (Bug AB#640).
+  useEffect(() => {
+    const gone = pagesRef.current.filter((p) => removedIds.includes(p.id))
+    if (gone.length === 0) return
+    releasePages(gone)
+    const left = pagesRef.current.filter((p) => !removedIds.includes(p.id))
+    setPages(left)
+    setMarks((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !removedIds.includes(Number(id)))))
+    setCurrent((n) => Math.max(0, Math.min(n, left.length - 1)))
+  }, [removedIds])
+
   async function pickFile(event) {
     if (preparing) return
     const file = event.target.files?.[0]
     event.target.value = '' // picking the same file again still works
     if (!file) return
-    releasePages(pages)
-    setPages([])
-    setMarks({})
-    setCurrent(0)
+    // Another file adds its pages after the ones already here, marks kept (Bug AB#640).
     setReview(null)
     setConfirmedResult(null)
     releaseOwned()
     setFlattenState({ status: 'idle', error: '' })
     setFileState({ status: 'loading', error: '' })
     try {
-      const loaded = await loadPages(file)
-      setPages(loaded)
+      const loaded = (await loadPages(file)).map((page) => ({ ...page, id: nextPageId.current++, source: file.name }))
+      setCurrent(pagesRef.current.length) // the first new page
+      setPages((before) => [...before, ...loaded])
       setFileState({ status: 'ready', error: '' })
     } catch (err) {
       const message = err instanceof FileNotSupportedError ? err.message : t('This file could not be opened.')
@@ -87,17 +109,34 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
     }
   }
 
-  const pageMarks = marks[current] ?? []
-  const markCount = Object.values(marks).reduce((n, list) => n + list.length, 0)
+  const page = pages[current]
+  const pageMarks = (page && marks[page.id]) ?? []
+  const markCount = pages.reduce((n, p) => n + (marks[p.id]?.length ?? 0), 0)
+  // The files the pages came from, in order, with how many of their pages are still here.
+  const files = pages.reduce((list, p) => {
+    const last = list[list.length - 1]
+    if (last && last.name === p.source) last.count += 1
+    else list.push({ name: p.source, count: 1 })
+    return list
+  }, [])
 
   function addMark(rect) {
-    if (preparing) return
-    setMarks((all) => ({ ...all, [current]: [...(all[current] ?? []), { id: nextId.current++, ...rect }] }))
+    if (preparing || !page) return
+    setMarks((all) => ({ ...all, [page.id]: [...(all[page.id] ?? []), { id: nextId.current++, ...rect }] }))
   }
 
   function removeMark(id) {
-    if (preparing) return
-    setMarks((all) => ({ ...all, [current]: (all[current] ?? []).filter((m) => m.id !== id) }))
+    if (preparing || !page) return
+    setMarks((all) => ({ ...all, [page.id]: (all[page.id] ?? []).filter((m) => m.id !== id) }))
+  }
+
+  // Bug AB#640: a page that is not needed is not sent.
+  function removePage() {
+    if (preparing || !page) return
+    releasePages([page])
+    setPages((all) => all.filter((p) => p.id !== page.id))
+    setMarks(({ [page.id]: _gone, ...rest }) => rest)
+    setCurrent((n) => Math.max(0, Math.min(n, pages.length - 2)))
   }
 
   function changeText(value) {
@@ -140,9 +179,15 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
     setFlattenState({ status: 'working', error: '' })
     try {
       const flattened = await flattenPages(
-        pages.map((p, i) => ({ ...p, marks: (marks[i] ?? []).map(({ x, y, w, h }) => ({ x, y, w, h })) }))
+        // Only the picture and the marks: the file's name stays here.
+        pages.map((p) => ({ url: p.url, width: p.width, height: p.height, marks: (marks[p.id] ?? []).map(({ x, y, w, h }) => ({ x, y, w, h })) }))
       )
       setFlattenState({ status: 'idle', error: '' })
+      if (!confirmHere && onSend) {
+        // The receiver shows these pages on its own confirm screen (Bug AB#640).
+        onSend({ kind: 'file', pages: flattened.map((f, i) => ({ ...f, pageId: pages[i].id })), confirmed: false })
+        return
+      }
       showReview({ kind: 'file', pages: flattened })
     } catch (err) {
       const message = err instanceof FlattenError ? err.message : t('The pages could not be prepared. Try again.')
@@ -186,11 +231,28 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
 
       {!review && mode === 'file' && (
         <section className="file-marker">
+          {/* The browser's own file box says "No file chosen" in English: it is hidden, and the
+              files are listed here instead (Bug AB#640). */}
           <label className="file-pick">
             <Icon name="upload" className="file-pick-icon" />
-            {t('Choose a PDF, scan or image')}
-            <input type="file" accept={ACCEPTED_TYPES.join(',')} onChange={pickFile} disabled={preparing} />
+            {pages.length > 0 ? t('Add pages from another file') : t('Choose a PDF, scan or image')}
+            <input
+              type="file"
+              className="visually-hidden"
+              accept={ACCEPTED_TYPES.join(',')}
+              onChange={pickFile}
+              disabled={preparing || fileState.status === 'loading'}
+            />
           </label>
+          {files.length > 0 && (
+            <ul className="picked-files" aria-label={t('Chosen files')}>
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`}>
+                  <Icon name="paperclip" /> <span dir="auto">{f.name}</span> · {plural(f.count, '1 page', '{n} pages')}
+                </li>
+              ))}
+            </ul>
+          )}
 
           {fileState.status === 'loading' && <p className="status" role="status">{t('Opening the file…')}</p>}
           {fileState.status === 'error' && <p className="status error" role="alert">{fileState.error}</p>}
@@ -202,9 +264,14 @@ export default function RedactionPage({ onSend, embedded = false, onCancel }) {
                 <span aria-live="polite">{t('Page {n} of {total}', { n: current + 1, total: pages.length })}</span>
                 <button type="button" onClick={() => setCurrent((n) => n + 1)} disabled={current === pages.length - 1}>{t('Next page')}</button>
               </div>
-              <p className="hint">{t('Drag over an area to black it out. Use × to remove a mark.')}</p>
+              <div className="page-tools">
+                <p className="hint">{t('Drag over an area to black it out. Use × to remove a mark.')}</p>
+                <button type="button" className="link-button" onClick={removePage} disabled={preparing}>
+                  {t('Remove this page (it will not be sent)')}
+                </button>
+              </div>
               <PageMarker
-                page={pages[current]}
+                page={page}
                 pageNumber={current + 1}
                 marks={pageMarks}
                 onAdd={addMark}

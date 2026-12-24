@@ -287,3 +287,12 @@ def test_a_brief_letter_streams_with_the_brief_instructions_and_at_most_three_ar
     for _, data in got:
         assert "טענה מספר 4" not in data["letter"]
     assert "3. טענה מספר 3" in got[-1][1]["letter"]
+
+
+def test_a_letter_with_no_argument_ends_with_an_error_that_is_not_retryable(client, fake):
+    """Bug AB#640: Gemini found nothing to argue; "try again" would only make an argument up."""
+    fake(chunked("OPENING:\nאבקש לבדוק מחדש את התרגיל.\nREQUEST:\nאודה על בדיקה חוזרת."))
+    got = events(client.post(URL, json=LETTER_BODY))
+    assert got[-1] == ("error", {
+        "detail": appeal_letter.NO_ARGUMENTS, "retryable": False, "code": appeal_letter.NO_ARGUMENTS_CODE,
+    })

@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from google import genai
 
-from app import appeal, main
+from app import appeal, appeal_letter, main
 from app.config import Settings, get_settings
 
 
@@ -65,7 +65,7 @@ def test_analysis_comes_back(client, fake):
     gemini = fake("עילות אפשריות לערעור: ...")
     r = post(client)
     assert r.status_code == 200
-    assert r.json() == {"analysis": "עילות אפשריות לערעור: ..."}
+    assert r.json() == {"analysis": "עילות אפשריות לערעור: ...", "has_grounds": True}
     sent = gemini.calls[0]["contents"]
     for field in ("course", "assignment", "grader_comments", "my_answer"):
         assert VALID[field] in sent
@@ -166,3 +166,35 @@ def test_a_timeout_gets_a_clear_message_after_the_retries(client, fake):
     assert r.status_code == 503
     assert "taking too long" in r.json()["detail"]
     assert len(gemini.calls) == 3
+
+
+@pytest.mark.parametrize(
+    "answer,has_grounds",
+    [
+        ("עילות אפשריות לערעור:\nבסעיף 2 ...\nהמלצה: כדאי לערער.\nVERDICT: APPEAL", True),
+        ("עילות אפשריות לערעור:\nאין.\nהמלצה: לא כדאי.\n\nVERDICT: NO_APPEAL", False),
+        ("עילות אפשריות לערעור:\nאין.\n**VERDICT: NO_APPEAL**", False),
+        ("עילות אפשריות לערעור:\nבסעיף 2 ...", True),  # no verdict: the letter is still offered
+    ],
+)
+def test_the_verdict_says_if_there_are_grounds_and_is_not_shown(client, fake, answer, has_grounds):
+    """Bug AB#640: the dashboard offers the letter only when there is something to argue."""
+    fake(answer)
+    body = post(client).json()
+    assert body["has_grounds"] is has_grounds
+    assert "VERDICT" not in body["analysis"]
+    assert body["analysis"].startswith("עילות אפשריות לערעור:")
+
+
+def test_latex_in_the_analysis_becomes_plain_text(client, fake):
+    fake(r"בעמוד 1 חושבו $\lim_{x\to 1}$ ו-$\lim_{x\to \pm\infty}$.")
+    assert post(client).json()["analysis"] == "בעמוד 1 חושבו lim x→1 ו-lim x→±∞."
+
+
+def test_the_analysis_is_capped_so_the_letter_can_take_it_back(client, fake):
+    # Bug AB#640: an uncapped analysis of many pages could be longer than the letter accepts.
+    gemini = fake("עילות אפשריות לערעור ...")
+    assert post(client).status_code == 200
+    assert gemini.calls[0]["config"].max_output_tokens == appeal.ANALYSIS_MAX_OUTPUT_TOKENS
+    # Even in English (about 4 characters a token), the longest analysis fits the letter's limit.
+    assert appeal.ANALYSIS_MAX_OUTPUT_TOKENS * 4 < appeal_letter.MAX_ANALYSIS_CHARS

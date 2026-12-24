@@ -19,6 +19,17 @@ const NO_BLANKS = 'שלום רב,\nטענה.\nבכבוד רב,\nישראל'
 const ANALYSIS = 'Ground 1: the proof is there.'
 
 // The letter endpoint answers with `letters` in order (an { status, detail } is an error); the last one repeats.
+// A Server-Sent Events body with one error event, as /letter/stream ends when it cannot write the letter.
+function streamOf(error) {
+  const bytes = new TextEncoder().encode(`event: error\ndata: ${JSON.stringify(error)}\n\n`)
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes)
+      controller.close()
+    },
+  })
+}
+
 function mockApi(...letters) {
   const queue = letters.length ? letters : [FORMAL]
   let release = null
@@ -30,6 +41,7 @@ function mockApi(...letters) {
       await new Promise((resolve) => (release = resolve))
       return { ok: true, status: 200, json: async () => ({ letter: BRIEF, blanks: BLANKS }) }
     }
+    if (next?.streamError) return { ok: true, status: 200, body: streamOf(next.streamError) }
     if (typeof next === 'object') return { ok: false, status: next.status, json: async () => ({ detail: next.detail }) }
     return { ok: true, status: 200, json: async () => ({ letter: next, blanks: BLANKS }) }
   })
@@ -57,7 +69,7 @@ async function reachResult(user) {
   await user.type(screen.getByLabelText('Course'), 'מבני נתונים')
   await user.type(screen.getByLabelText('Assignment or exam'), 'תרגיל בית 3')
   await user.type(screen.getByLabelText("The grader's comments"), 'Missing proof.')
-  await user.type(screen.getByLabelText('My answer'), 'The proof is in line 4.')
+  await user.type(screen.getByLabelText('Why I think I deserve the points'), 'The proof is in line 4.')
   await user.click(screen.getByRole('button', { name: 'Review before sending' }))
   await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('button', { name: 'Send for analysis' }))
@@ -272,6 +284,63 @@ describe('write again in another tone (AB#177)', () => {
     expect(screen.getByRole('button', { name: 'Write again' })).toBeEnabled()
   })
 
+  it('when writing again fails, the style goes back to the letter on the page and the error is next to the button (Bug AB#640)', async () => {
+    mockApi(FORMAL, { status: 503, detail: 'The letter could not be written right now. Please try again.' })
+    const user = setup()
+    await writeFirst(user)
+    await user.click(screen.getByRole('radio', { name: /Brief/ }))
+    await user.click(screen.getByRole('button', { name: 'Write again' }))
+    const error = await screen.findByText('The letter could not be written right now. Please try again.')
+    expect(screen.getByRole('radio', { name: /Formal/ })).toBeChecked() // the letter shown is the formal one
+    // The error is inside the letter's section, after the "Write again" button.
+    const letter = screen.getByRole('region', { name: 'Appeal letter' })
+    expect(letter).toContainElement(error)
+    const button = within(letter).getByRole('button', { name: 'Write again' })
+    expect(button.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a letter with no argument is not offered again: the analysis can be copied instead (Bug AB#640)', async () => {
+    // As the real server answers: the stream ends with an error event that has the no_arguments code.
+    mockApi({
+      streamError: {
+        detail: 'No point worth arguing was found, so there is no appeal letter to write.',
+        retryable: false,
+        code: 'no_arguments',
+      },
+    })
+    const user = setup()
+    renderPage()
+    await reachResult(user)
+    await user.click(screen.getByRole('button', { name: 'Write the appeal letter' }))
+    expect(await screen.findByText('No point worth arguing was found, so there is no appeal letter to write.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Write the appeal letter' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy the analysis' })).toBeInTheDocument()
+  })
+
+  it('a 422 is a check of the form, not "no argument": the letter stays on offer (Bug AB#640)', async () => {
+    mockApi({ status: 422, detail: 'The analysis is too long.' })
+    const user = setup()
+    renderPage()
+    await reachResult(user)
+    await user.click(screen.getByRole('button', { name: 'Write the appeal letter' }))
+    expect(await screen.findByText('The analysis is too long.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy the analysis' })).not.toBeInTheDocument()
+  })
+
+  it('"New appeal" asks first, and "Keep this appeal" keeps the letter (Bug AB#640)', async () => {
+    mockApi()
+    const user = setup()
+    await writeFirst(user)
+    await user.type(letterText(), '\nתוספת שלי')
+    await user.click(screen.getByRole('button', { name: 'New appeal' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Start a new appeal?')
+    await user.click(screen.getByRole('button', { name: 'Keep this appeal' }))
+    expect(letterText()).toHaveValue(`${FORMAL}\nתוספת שלי`)
+    expect(screen.queryByText(/Start a new appeal\?/)).not.toBeInTheDocument()
+  })
+
   it('while the new letter is written, nothing can be sent twice', async () => {
     const api = mockApi(FORMAL, 'hold')
     const user = setup()
@@ -299,6 +368,7 @@ describe('write again in another tone (AB#177)', () => {
     await writeFirst(user, { tone: 'Brief' })
     await fillIn(user, ALL)
     await user.click(screen.getByRole('button', { name: 'New appeal' }))
+    await user.click(screen.getByRole('button', { name: 'Start a new appeal' })) // it asks first (Bug AB#640)
     await reachResult(user)
     expect(screen.getByRole('radio', { name: /Formal/ })).toBeChecked()
     await user.click(screen.getByRole('button', { name: 'Write the appeal letter' }))

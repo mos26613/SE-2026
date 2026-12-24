@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { analyzeAppeal, analyzeAppealWithPages, fetchTasks, writeAppealLetter } from '../api'
-import AppealLetter, { ToneChoice } from '../components/AppealLetter'
+import { NO_ARGUMENTS_CODE, analyzeAppeal, analyzeAppealWithPages, fetchTasks, writeAppealLetter } from '../api'
+import AppealLetter, { ToneChoice, copyText } from '../components/AppealLetter'
 import ConfirmSend from '../components/ConfirmSend'
+import PagePreview from '../components/PagePreview'
 import TextMarker from '../components/TextMarker'
 import { LIMITS, validateAppeal } from '../appeal/validate'
 import { releaseFlattened } from '../redaction/flatten'
@@ -13,6 +14,7 @@ import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
 import { plural, t, useT } from '../i18n'
+import './AppealPages.css'
 
 /**
  * User Story 5.4.1 (AB#47): submit the grader's comments and my answer, so the assistant can
@@ -38,6 +40,17 @@ import { plural, t, useT } from '../i18n'
  * student confirms them (5.2.3). Only those confirmed images come back here, are shown again on the
  * review step, and are sent with the texts to POST /api/appeals/analyze-with-pages. The letter uses
  * the texts and the analysis only, so the pages are sent once.
+ *
+ * Bug AB#640, from a test with real exam pages:
+ * - The marking screen stays open in the background, so "Edit or add pages" comes back to the same
+ *   pages and marks, and another file adds pages instead of replacing them. A page that is not
+ *   needed can be removed where all the pages are seen: on the form's thumbnails and on the review
+ *   step (and on the marking screen). The pages are confirmed once, on this page's review step.
+ * - With pages attached, the grader's comments and the answer are optional (they are on the pages).
+ * - The analysis says whether it found anything worth arguing. Without grounds no letter is offered;
+ *   the analysis can be copied instead. Each line of it takes its own direction (dir="auto").
+ * - A failed "Write again" puts the style back to the letter's, and its error is shown next to the
+ *   button. "New appeal" asks first when there is an analysis or a letter to lose.
  */
 // Loaded only when the student attaches pages: it brings pdf.js.
 const RedactionPage = lazy(() => import('./RedactionPage'))
@@ -55,12 +68,20 @@ export default function AppealPage({ token }) {
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [analysis, setAnalysis] = useState('')
+  const [hasGrounds, setHasGrounds] = useState(true) // false: nothing worth arguing, no letter (Bug AB#640)
+  const [analysisCopied, setAnalysisCopied] = useState('')
+  const [askStartOver, setAskStartOver] = useState(false)
+  const [attachKey, setAttachKey] = useState(0) // a new key: a fresh marking screen
+  const [attachOpened, setAttachOpened] = useState(false)
+  const [removedIds, setRemovedIds] = useState([]) // pages removed here, taken off the marking screen too
+  const [preview, setPreview] = useState(null) // the attached page shown large, by index
   const [tasks, setTasks] = useState([])
   const [letter, setLetter] = useState(null) // { letter, blanks }
   const [writing, setWriting] = useState(false)
   const [letterError, setLetterError] = useState('')
   const [draft, setDraft] = useState('') // the letter while it is written (US 5.4.3)
   const [tone, setTone] = useState('formal') // US 5.4.4: 'formal' or 'brief'
+  const [letterTone, setLetterTone] = useState('formal') // the style of the letter on the page
   const [filled, setFilled] = useState({}) // the blanks the student filled in; never sent
   const [seconds, setSeconds] = useState(0)
   const [pages, setPages] = useState([]) // confirmed, flattened pages: [{ name, blob, url, width, height }]
@@ -108,7 +129,7 @@ export default function AppealPage({ token }) {
 
   function review(event) {
     event.preventDefault()
-    const found = validateAppeal(outgoing)
+    const found = validateAppeal(outgoing, { hasPages: pages.length > 0 })
     setErrors(found)
     if (Object.keys(found).length > 0) {
       document.getElementById(`appeal-${Object.keys(found)[0]}`)?.focus()
@@ -119,11 +140,18 @@ export default function AppealPage({ token }) {
     setStep('review')
   }
 
-  // The marking screen hands over the pages only after the student confirmed them.
+  function openAttach() {
+    setAttachOpened(true)
+    setStep('attach')
+  }
+
+  // The marking screen hands over the flattened pages; the student confirms them on the review
+  // step, with the texts (Bug AB#640: one confirmation, not two).
   function attachPages(result) {
-    if (result?.kind === 'file' && result.confirmed === true && result.pages.length > 0) {
+    if (result?.kind === 'file' && result.pages.length > 0) {
       releaseFlattened(pagesRef.current)
       setPages(result.pages)
+      setErrors({}) // the texts may be empty now, and old messages would be wrong (Bug AB#640)
     }
     setStep('form')
   }
@@ -131,6 +159,20 @@ export default function AppealPage({ token }) {
   function removePages() {
     releaseFlattened(pagesRef.current)
     setPages([])
+    setRemovedIds([])
+    setAttachKey((k) => k + 1) // the next "Attach" starts from no pages
+    setAttachOpened(false)
+  }
+
+  // Bug AB#640: one page off, from the form or the review step, where all the pages are seen.
+  function removePage(page) {
+    if (pages.length <= 1) {
+      removePages()
+      return
+    }
+    releaseFlattened([page])
+    setPages((all) => all.filter((p) => p !== page))
+    if (page.pageId !== undefined) setRemovedIds((ids) => [...ids, page.pageId])
   }
 
   // Called by the confirm screen only after the responsibility statement was accepted.
@@ -146,8 +188,10 @@ export default function AppealPage({ token }) {
         my_answer: outgoing.myAnswer,
         confirmed,
       }
-      const text = pages.length > 0 ? await analyzeAppealWithPages(token, appeal, pages) : await analyzeAppeal(token, appeal)
-      setAnalysis(text)
+      const result = pages.length > 0 ? await analyzeAppealWithPages(token, appeal, pages) : await analyzeAppeal(token, appeal)
+      setAnalysis(result.analysis)
+      setHasGrounds(result.hasGrounds)
+      setAnalysisCopied('')
       setLetter(null)
       setLetterError('')
       setStep('result')
@@ -172,6 +216,7 @@ export default function AppealPage({ token }) {
   // The letter is shown while it is written; only the finished one, checked by the server, can be edited.
   async function writeLetter() {
     if (writing) return
+    const asked = tone
     setWriting(true)
     setLetterError('')
     setDraft('')
@@ -191,9 +236,14 @@ export default function AppealPage({ token }) {
           { onPartial: setDraft },
         ),
       )
+      setLetterTone(asked)
     } catch (err) {
       if (await signOutIfExpired(err)) return
       setLetterError(err.message)
+      if (letter) setTone(letterTone) // the letter on the page is still in its own style (Bug AB#640)
+      // No argument was found: trying again would only make one up (Bug AB#640). Known by the stream's
+      // error code, not by a status: a 422 is a check of the form, and the letter stays on offer.
+      if (err.code === NO_ARGUMENTS_CODE) setHasGrounds(false)
     } finally {
       setDraft('')
       setWriting(false)
@@ -207,7 +257,21 @@ export default function AppealPage({ token }) {
     return true
   }
 
+  async function copyAnalysis() {
+    setAnalysisCopied((await copyText(analysis)) ? t('Copied.') : t('Your browser blocked copying. Select the text and copy it.'))
+  }
+
+  // Bug AB#640: "New appeal" asks first when there is something to lose.
+  function askToStartOver() {
+    if (analysis || letter) setAskStartOver(true)
+    else startOver()
+  }
+
   function startOver() {
+    setAskStartOver(false)
+    setHasGrounds(true)
+    setAnalysisCopied('')
+    setLetterTone('formal')
     setFields(EMPTY)
     setRanges({ graderComments: [], myAnswer: [] })
     setErrors({})
@@ -230,7 +294,7 @@ export default function AppealPage({ token }) {
       {step === 'form' && (
         <form onSubmit={review} noValidate aria-label={t('Appeal details')} className="page-card">
           <p className="summary">
-            {t("Paste the grader's comments and your answer. Mark anything that must not be sent to the AI (names, ID numbers, emails): it becomes [הוסתר]. Nothing is sent until you review and confirm.")}
+            {t("Paste the grader's comments and explain why you think you deserve the points. Mark anything that must not be sent to the AI (names, ID numbers, emails): it becomes [hidden]. Nothing is sent until you review and confirm.")}
           </p>
 
           <div className="appeal-row">
@@ -279,7 +343,8 @@ export default function AppealPage({ token }) {
           />
           <MarkedText
             id="appeal-myAnswer"
-            label="My answer"
+            label="Why I think I deserve the points"
+            hint="In your own words, or quote what you wrote in the exam."
             limit={LIMITS.myAnswer}
             text={fields.myAnswer}
             ranges={ranges.myAnswer}
@@ -296,25 +361,49 @@ export default function AppealPage({ token }) {
                 <p className="hint">
                   {t("Attach the pages of your exam so the assistant can read your answer and the grader's marks. You black out your personal details first, and you confirm the pages before anything is sent.")}
                 </p>
-                <button type="button" className="secondary-button" onClick={() => setStep('attach')}>
+                <button type="button" className="secondary-button" onClick={openAttach}>
                   <Icon name="paperclip" /> {t('Attach exam pages')}
                 </button>
               </>
             ) : (
               <>
                 <p className="hint">
-                  {plural(pages.length, 'One page is attached, as plain images with your marks blacked out.', '{n} pages are attached, as plain images with your marks blacked out.')}
+                  {plural(pages.length, 'One page is attached, as plain images with your marks blacked out.', '{n} pages are attached, as plain images with your marks blacked out.')}{' '}
+                  {t("With the pages attached, the grader's comments and your explanation are optional.")}
                 </p>
                 <ol className="sent-pages appeal-page-thumbs">
                   {pages.map((page, i) => (
                     <li key={page.url}>
-                      <img src={page.url} alt={t('Attached page {n} of {total}', { n: i + 1, total: pages.length })} />
+                      <button type="button" className="page-zoom" onClick={() => setPreview(i)} title={t('Enlarge page {n}', { n: i + 1 })}>
+                        <img src={page.url} alt={t('Attached page {n} of {total}', { n: i + 1, total: pages.length })} />
+                      </button>
+                      {/* × removes the page at once; a click on the page opens it large. */}
+                      <button
+                        type="button"
+                        className="remove-page"
+                        aria-label={t('Remove page {n}', { n: i + 1 })}
+                        title={t('Remove page {n}', { n: i + 1 })}
+                        onClick={() => removePage(page)}
+                      >
+                        ×
+                      </button>
                     </li>
                   ))}
                 </ol>
+                {preview !== null && pages[preview] && (
+                  <PagePreview
+                    page={pages[preview]}
+                    number={preview + 1}
+                    onRemove={() => {
+                      removePage(pages[preview])
+                      setPreview(null)
+                    }}
+                    onClose={() => setPreview(null)}
+                  />
+                )}
                 <div className="marker-footer">
                   <button type="button" className="link-button" onClick={removePages}>{t('Remove the pages')}</button>
-                  <button type="button" onClick={() => setStep('attach')}>{t('Attach other pages')}</button>
+                  <button type="button" onClick={openAttach}>{t('Edit or add pages')}</button>
                 </div>
               </>
             )}
@@ -327,10 +416,20 @@ export default function AppealPage({ token }) {
         </form>
       )}
 
-      {step === 'attach' && (
-        <Suspense fallback={<p className="status" role="status">{t('Loading…')}</p>}>
-          <RedactionPage embedded onSend={attachPages} onCancel={() => setStep('form')} />
-        </Suspense>
+      {/* Kept open in the background once used, so the pages and marks are there to edit (Bug AB#640). */}
+      {attachOpened && (
+        <div hidden={step !== 'attach'}>
+          <Suspense fallback={<p className="status" role="status">{t('Loading…')}</p>}>
+            <RedactionPage
+              key={attachKey}
+              embedded
+              confirmHere={false}
+              removedIds={removedIds}
+              onSend={attachPages}
+              onCancel={() => setStep('form')}
+            />
+          </Suspense>
+        </div>
       )}
 
       {step === 'review' && (
@@ -344,16 +443,26 @@ export default function AppealPage({ token }) {
           error={sendError}
           onCancel={() => setStep('form')}
           onConfirm={send}
+          onRemovePage={removePage}
         >
           <dl className="appeal-sent">
             <dt>{t('Course')}</dt>
             <dd dir="auto">{outgoing.course}</dd>
             <dt>{t('Assignment')}</dt>
             <dd dir="auto">{outgoing.assignment}</dd>
-            <dt>{t("The grader's comments")}</dt>
-            <dd dir="auto" className="sent-text">{outgoing.graderComments}</dd>
-            <dt>{t('My answer')}</dt>
-            <dd dir="auto" className="sent-text">{outgoing.myAnswer}</dd>
+            {/* With the pages attached these two may be empty: an empty one is not shown (review of PR 154). */}
+            {outgoing.graderComments.trim() && (
+              <>
+                <dt>{t("The grader's comments")}</dt>
+                <dd dir="auto" className="sent-text">{outgoing.graderComments}</dd>
+              </>
+            )}
+            {outgoing.myAnswer.trim() && (
+              <>
+                <dt>{t('Why I think I deserve the points')}</dt>
+                <dd dir="auto" className="sent-text">{outgoing.myAnswer}</dd>
+              </>
+            )}
           </dl>
         </ConfirmSend>
       )}
@@ -365,25 +474,47 @@ export default function AppealPage({ token }) {
           <p className="hint">
             {outgoing.course} · {outgoing.assignment}. {t('This is a starting point, not a promise: check it against the course rules.')}
           </p>
-          <div dir="auto" className="sent-text analysis">{analysis}</div>
+          <Analysis text={analysis} />
           {letterError && !letter && <p className="error-text" role="alert">{letterError}</p>}
-          {!letter && <ToneChoice value={tone} onChange={setTone} disabled={writing} />}
+          {!hasGrounds && !letter && (
+            <div className="no-grounds">
+              <p className="hint">
+                {t('No point worth arguing was found, so no appeal letter is offered. If you still want to appeal, you can copy the analysis and continue with an AI assistant of your own.')}
+              </p>
+            </div>
+          )}
+          {hasGrounds && !letter && <ToneChoice value={tone} onChange={setTone} disabled={writing} />}
           <div className="marker-footer">
             <button type="button" className="link-button" onClick={() => setStep('review')} disabled={writing}>{t('Back')}</button>
-            <button type="button" onClick={startOver} disabled={writing}>{t('New appeal')}</button>
-            {!letter && (
+            {!hasGrounds && !letter ? (
+              // No grounds: copying the analysis and a new appeal, in one row with Back (review of PR 154).
+              <div className="footer-actions">
+                <span role="status">{analysisCopied}</span>
+                <button type="button" className="secondary-button" onClick={askToStartOver} disabled={writing}>{t('New appeal')}</button>
+                <button type="button" onClick={copyAnalysis}>{t('Copy the analysis')}</button>
+              </div>
+            ) : (
+              <button type="button" onClick={askToStartOver} disabled={writing}>{t('New appeal')}</button>
+            )}
+            {hasGrounds && !letter && (
               <button type="button" onClick={writeLetter} disabled={writing}>
                 {writing ? t('Writing…') : letterError ? t('Try again') : t('Write the appeal letter')}
               </button>
             )}
           </div>
+          {askStartOver && (
+            <div className="letter-confirm" role="alert">
+              <p>{t('Start a new appeal? This analysis and the letter, with your changes, will be cleared.')}</p>
+              <button type="button" onClick={startOver}>{t('Start a new appeal')}</button>
+              <button type="button" className="link-button" onClick={() => setAskStartOver(false)}>{t('Keep this appeal')}</button>
+            </div>
+          )}
           {writing && !letter && <Writing seconds={seconds} />}
         </section>
       )}
 
-      {/* Writing it again (US 5.4.4): the progress and any error, above the letter. */}
+      {/* Writing it again (US 5.4.4): the progress above the letter; an error next to the button (Bug AB#640). */}
       {step === 'result' && letter && writing && <Writing seconds={seconds} />}
-      {step === 'result' && letter && letterError && <p className="error-text" role="alert">{letterError}</p>}
 
       {step === 'result' && writing && draft && (
         <section aria-label={t('Letter being written')} className="appeal-letter">
@@ -407,8 +538,30 @@ export default function AppealPage({ token }) {
             onToneChange={setTone}
             onRewrite={writeLetter}
             writing={writing}
+            rewriteError={letterError}
           />
         </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The analysis, a paragraph per line, each in its own direction: a Hebrew line right to left, an
+ * English one left to right, whatever the app's language (Bug AB#640). Headings ("המלצה:") are bold.
+ */
+function Analysis({ text }) {
+  const lines = text.split('\n')
+  return (
+    <div className="sent-text analysis">
+      {lines.map((line, i) =>
+        line.trim() ? (
+          <p key={i} dir="auto" className={/^[^.!?]{2,60}:\s*$/.test(line.trim()) ? 'analysis-heading' : undefined}>
+            {line}
+          </p>
+        ) : (
+          <br key={i} />
+        ),
       )}
     </div>
   )
@@ -432,7 +585,7 @@ function Field({ id, label, error, children }) {
   )
 }
 
-function MarkedText({ id, label, limit, text, ranges, sentLength, error, onTextChange, onRangesChange }) {
+function MarkedText({ id, label, hint, limit, text, ranges, sentLength, error, onTextChange, onRangesChange }) {
   return (
     <div className="appeal-field">
       <TextMarker
@@ -440,10 +593,12 @@ function MarkedText({ id, label, limit, text, ranges, sentLength, error, onTextC
         label={label}
         text={text}
         ranges={ranges}
-        maxLength={limit}
+        // No maxLength (Bug AB#640): the browser would cut a long paste without a word. The whole text
+        // stays, the counter turns red, and Review says how long it is and what the limit is.
         onTextChange={onTextChange}
         onRangesChange={onRangesChange}
       />
+      {hint && <p className="hint">{t(hint)}</p>}
       <p className={`hint ${sentLength > limit ? 'error-text' : ''}`}>
         {t('{n} / {max} characters', { n: sentLength.toLocaleString('en'), max: limit.toLocaleString('en') })}
       </p>

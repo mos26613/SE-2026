@@ -28,7 +28,7 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, the letter, User Story 5.4.2 (
 |---|---|
 | Nothing leaves the browser before Send | The form and review steps make no request except loading the course and assignment suggestions (`GET /api/tasks`). The review step is the shared confirm screen (US 5.2.3, `components/ConfirmSend.jsx`): Send is disabled until the student accepts the responsibility statement, `api.js` refuses to send without `confirmed: true`, and the backend refuses any request without it |
 | Marking | Both texts use the marking box from US 5.2.1 (`TextMarker`): selected parts become `[הוסתר]`. Nothing is detected automatically |
-| Validation (task 164) | All four fields are required. Limits: course 200, assignment 300, comments 4,000, answer 8,000 characters, counted on the text that will be sent. Checked in the browser (`src/appeal/validate.js`) and again on the server (`backend/app/appeal.py`) |
+| Validation (task 164) | All four fields are required. Limits: course 200, assignment 300, comments 4,000, answer 8,000 characters, counted on the text that will be sent. A longer paste in the comments or the explanation is kept whole, not cut by the browser: the counter turns red and Review says how long it is (Bug AB#640). Checked in the browser (`src/appeal/validate.js`) and again on the server (`backend/app/appeal.py`) |
 | Suggestions | Course and assignment suggest names from the student's synced tasks. If loading them fails, the fields are plain text boxes |
 | Going back | "Back to edit" keeps everything typed and marked, and clears the confirmation |
 
@@ -37,10 +37,28 @@ User Story 5.4.1 (AB#47), tasks AB#163 to AB#166, the letter, User Story 5.4.2 (
 | Rule | How |
 |---|---|
 | Optional | Under the two texts, "Attach exam pages" opens the marking screen of Feature 5.2 inside the appeal page (`RedactionPage` with `embedded`: files only, no page header, a Cancel button). The texts typed so far are kept |
-| Only confirmed, flattened pages | The student blacks out personal details (5.2.1), the pages are flattened to plain PNGs without metadata (5.2.2) and the student confirms them (5.2.3). Only then do they come back to the form, shown as thumbnails with "Remove the pages" and "Attach other pages" |
+| Only confirmed, flattened pages | The student blacks out personal details (5.2.1), the pages are flattened to plain PNGs without metadata (5.2.2) and the student confirms them (5.2.3). They come back to the form as thumbnails with "Remove the pages" and "Edit or add pages", and the student confirms them once, on the review step, with the texts (Bug AB#640: the marking screen no longer has its own confirm step here) |
 | Shown again before sending | The review step shows the same page images above the texts, and needs the responsibility statement again |
 | Sent once | "Send for analysis" calls `POST /api/appeals/analyze-with-pages` with the texts and the pages as base64. The server checks them with `content_guard` (5.2.4) before any AI call, and shows its reason (422) if a page is refused. Without pages, `POST /api/appeals/analyze` is used as before. The letter uses the texts and the analysis only |
 | Nothing kept | The page URLs are freed on "Remove", "New appeal" and when the page closes. The original file name and the marks never leave the browser; the server never stores or logs the pages |
+
+## Fixes from a test with real exam pages (Bug AB#640)
+
+| What | How |
+|---|---|
+| More than one file | Another file adds its pages after the ones already there, marks kept. The chosen files are listed by name on the marking screen only (the browser's "No file chosen" box is hidden); the names are never sent |
+| Fewer pages, fewer tokens | "Remove this page (it will not be sent)" on the marking screen. Only the pages that are left are flattened and sent |
+| Edit the pages later | The marking screen stays open in the background, so "Edit or add pages" comes back to the same pages and marks. "Remove the pages" starts over |
+| The texts with pages | With pages attached, the grader's comments and the student's text are optional (the backend agrees); old error messages are cleared when the pages come back. An empty one is left out of the review step, so it shows no heading over a blank line |
+| The student's text | "My answer" is now "Why I think I deserve the points" (למה לדעתי מגיעות לי נקודות), with the hint "In your own words, or quote what you wrote in the exam." The API field is still `my_answer`; the prompts call it "the student's answer or explanation" |
+| Removing a page where all are seen | On the form's thumbnails and on the review step, × on a page removes it at once. A click on the page opens it large, with "Remove the page" / "Keep the page". The removed page is taken off the marking screen as well. The last page can't be removed on the review step |
+| One confirmation | The pages are confirmed once, on the review step, which shows them as "Page 1", "Page 2" (not `page-01.png · 1201 × 1697`) |
+| The analysis | Prompt `appeal-analysis` v2: Hebrew headings, plain-text math, and a verdict the page reads (`has_grounds`). Each line has its own direction (`dir="auto"`), so Hebrew with formulas reads right in both languages; headings are bold |
+| No grounds, no letter | Without grounds the letter is not offered: "No point worth arguing was found…", with "Copy the analysis" for an AI of the student's own, in one row with "Back" and "New appeal". If the letter finds no argument anyway, the server says so (422) and the page shows the same instead of "Try again" |
+| The letter | Prompt `appeal-letter` v4: addressed to the lecturer, never about them in the third person; formal and brief clearly differ; math as plain text (`plain_math.py` also cleans LaTeX the model writes anyway) |
+| Errors in Hebrew | The server's messages for the appeal (Gemini unavailable, busy, slow, refused pages, no argument) are in `he.js` |
+| Not losing work | A failed "Write again" puts the style back to the letter's, with the error next to the button. "New appeal" asks first ("Start a new appeal" / "Keep this appeal") when there is an analysis or a letter |
+| Tests | `frontend/src/test/appealPages.test.jsx`, `appeal.test.jsx`, `appealLetterEdit.test.jsx`, `confirmSend.test.jsx`; backend `tests/test_appeal*.py`, `tests/test_plain_math.py` |
 
 ## The letter (US 5.4.2)
 

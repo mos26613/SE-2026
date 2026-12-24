@@ -16,6 +16,11 @@ grounds.
   or `brief` (at most BRIEF_ARGUMENTS arguments, each short). The tone goes into the instructions
   (appeal-letter v3), never into the student's texts.
 
+- Bug AB#640: a letter needs at least one argument. When Gemini finds none (the analysis found no
+  grounds), NoArguments says so instead of the general "try again", because trying again can only
+  make up an argument. Math written as LaTeX is turned into plain text (plain_math.py). With exam
+  pages, the comments and the answer may be empty: the analysis, which read the pages, carries them.
+
 Nothing is stored on the server.
 """
 import itertools
@@ -30,10 +35,14 @@ from pydantic import BaseModel, Field, ValidationError
 from . import ai_gateway, appeal, log_privacy, prompts
 from .appeal import HIDDEN_TEXT, AnalysisUnavailable, AppealRequest, _generate, _prompt, appeal_config
 from .config import Settings
+from .plain_math import plain_math
 
 log = logging.getLogger(__name__)
 
-MAX_ANALYSIS_CHARS = 8000
+# The analysis comes back from POST /api/appeals/analyze. Its length is capped there
+# (appeal.ANALYSIS_MAX_OUTPUT_TOKENS), so this limit is above anything it returns (Bug AB#640: at 8,000 a
+# long analysis of many exam pages was refused). It still bounds what a request can send.
+MAX_ANALYSIS_CHARS = 20000
 MAX_ARGUMENTS = 6
 BRIEF_ARGUMENTS = 3
 
@@ -50,6 +59,18 @@ GREETING = "שלום רב,"
 SIGN_OFF = "בכבוד רב,"
 
 UNAVAILABLE = "The letter could not be written right now. Please try again."
+NO_ARGUMENTS = "No point worth arguing was found, so there is no appeal letter to write."
+# The code the letter stream puts on its error event for this case, so the dashboard knows it by the code and
+# not by a status or by the text (Bug AB#640).
+NO_ARGUMENTS_CODE = "no_arguments"
+
+
+class NoArguments(AnalysisUnavailable):
+    """Gemini wrote no argument: there is nothing to appeal. Trying again would not help (Bug AB#640)."""
+
+    def __init__(self) -> None:
+        super().__init__(NO_ARGUMENTS)
+
 
 # --- Task 167: the prompt ---
 
@@ -89,6 +110,10 @@ class AppealLetterRequest(AppealRequest):
     )
     tone: Tone = Field("formal", description="formal: the full letter; brief: a short one, at most 3 arguments")
 
+    def texts_may_be_empty(self) -> bool:
+        # After an analysis of the exam pages, the analysis holds what the pages say (Bug AB#640).
+        return bool(self.analysis.strip())
+
 
 class AppealLetter(BaseModel):
     letter: str
@@ -96,14 +121,26 @@ class AppealLetter(BaseModel):
 
 
 def _letter_prompt(req: AppealLetterRequest) -> str:
-    text = _prompt(req)
+    text = _prompt(req, "(not given: it was on the exam pages; see the analysis)")
     if req.analysis.strip():
         text += f"\n\nEarlier analysis of the grounds:\n<<<\n{req.analysis.strip()}\n>>>"
     return text
 
 
 def _clean(text: str) -> str:
-    return " ".join(str(text).split())
+    return " ".join(plain_math(str(text)).split())
+
+
+def _check_parts(opening: str, arguments: list[str], request: str) -> None:
+    if opening and arguments and request:
+        return
+    log.warning(
+        "Gemini letter is missing a part (opening=%s, arguments=%d, request=%s)",
+        bool(opening), len(arguments), bool(request),
+    )
+    if opening and request:  # a whole letter, with nothing to argue
+        raise NoArguments()
+    raise AnalysisUnavailable(UNAVAILABLE)
 
 
 def parse_draft(raw: str, limit: int = MAX_ARGUMENTS) -> LetterDraft:
@@ -116,12 +153,7 @@ def parse_draft(raw: str, limit: int = MAX_ARGUMENTS) -> LetterDraft:
         raise AnalysisUnavailable(UNAVAILABLE) from e
     arguments = [_clean(a) for a in draft.arguments if _clean(a)][:limit]
     opening, request = _clean(draft.opening), _clean(draft.request)
-    if not (opening and arguments and request):
-        log.warning(
-            "Gemini letter is missing a part (opening=%s, arguments=%d, request=%s)",
-            bool(opening), len(arguments), bool(request),
-        )
-        raise AnalysisUnavailable(UNAVAILABLE)
+    _check_parts(opening, arguments, request)
     return LetterDraft(opening=opening, arguments=arguments, request=request)
 
 
@@ -182,12 +214,7 @@ def _sections(text: str, limit: int = MAX_ARGUMENTS) -> tuple[str, list[str], st
 def parse_sections(text: str, limit: int = MAX_ARGUMENTS) -> LetterDraft:
     """The finished v2/v3 answer, checked like parse_draft(): an opening, 1 to `limit` arguments and a request."""
     opening, arguments, request = _sections(text, limit)
-    if not (opening and arguments and request):
-        log.warning(
-            "Gemini letter is missing a part (opening=%s, arguments=%d, request=%s)",
-            bool(opening), len(arguments), bool(request),
-        )
-        raise AnalysisUnavailable(UNAVAILABLE)
+    _check_parts(opening, arguments, request)
     return LetterDraft(opening=opening, arguments=arguments, request=request)
 
 

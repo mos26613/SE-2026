@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../supabase', () => ({ supabase: { auth: { signOut: vi.fn().mockResolvedValue({}) } } }))
 
 import AppealPage from '../pages/AppealPage'
-import { AI_TIMEOUT_MESSAGE, parseServerEvent, writeAppealLetter } from '../api'
+import { AI_TIMEOUT_MESSAGE, NO_ARGUMENTS_CODE, parseServerEvent, writeAppealLetter } from '../api'
 import { fillBlanks, remainingBlanks, todayForLetter } from '../appeal/letter'
 
 const BLANKS = ['[שם המרצה]', '[תאריך]', '[שם הסטודנט]', '[מספר זהות]']
@@ -60,7 +60,7 @@ async function reachResult(user) {
   await user.type(screen.getByLabelText('Course'), 'מבני נתונים')
   await user.type(screen.getByLabelText('Assignment or exam'), 'תרגיל בית 3')
   await user.type(screen.getByLabelText("The grader's comments"), 'Missing proof.')
-  await user.type(screen.getByLabelText('My answer'), 'The proof is in line 4.')
+  await user.type(screen.getByLabelText('Why I think I deserve the points'), 'The proof is in line 4.')
   await user.click(screen.getByRole('button', { name: 'Review before sending' }))
   await user.click(screen.getByRole('checkbox'))
   await user.click(screen.getByRole('button', { name: 'Send for analysis' }))
@@ -206,6 +206,15 @@ describe('writeAppealLetter streaming (US 5.4.3)', () => {
     const { stream } = sseBody([event('partial', { letter: 'L' }), event('error', { detail: 'Busy.', retryable: true })])
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream }))
     await expect(writeAppealLetter('tok', BODY)).rejects.toMatchObject({ message: 'Busy.', retryable: true })
+  })
+
+  it('an error event with no argument keeps its code and is not retryable (Bug AB#640)', async () => {
+    const { stream } = sseBody([
+      event('partial', { letter: 'L' }),
+      event('error', { detail: 'No point worth arguing was found, so there is no appeal letter to write.', retryable: false, code: 'no_arguments' }),
+    ])
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, body: stream }))
+    await expect(writeAppealLetter('tok', BODY)).rejects.toMatchObject({ code: NO_ARGUMENTS_CODE, retryable: false })
   })
 
   it('a stream that ends without the letter is a retryable error', async () => {

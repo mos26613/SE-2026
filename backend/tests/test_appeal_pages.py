@@ -35,7 +35,7 @@ def test_confirmed_pages_reach_gemini_as_images_with_the_text(client, fake):
     gemini = fake("עילות אפשריות לערעור: בעמוד 2 ...")
     r = post(client)
     assert r.status_code == 200
-    assert r.json() == {"analysis": "עילות אפשריות לערעור: בעמוד 2 ..."}
+    assert r.json() == {"analysis": "עילות אפשריות לערעור: בעמוד 2 ...", "has_grounds": True}
 
     contents = gemini.calls[0]["contents"]
     text, *parts = contents
@@ -103,10 +103,19 @@ def test_too_many_pages_are_refused(client, fake):
     assert gemini.calls == []
 
 
-def test_the_texts_are_still_checked(client, fake):
+def test_the_course_and_assignment_are_still_checked(client, fake):
     gemini = fake("unused")
-    assert post(client, my_answer="  ").status_code == 422
+    assert post(client, course="  ").status_code == 422
+    assert post(client, assignment="").status_code == 422
     assert gemini.calls == []
+
+
+def test_the_comments_and_answer_may_be_on_the_pages(client, fake):
+    """Bug AB#640: with pages attached, the grader's comments and the answer are not required."""
+    gemini = fake("ok")
+    assert post(client, grader_comments="", my_answer="  ").status_code == 200
+    text = gemini.calls[0]["contents"][0]
+    assert text.count(appeal.NOT_GIVEN) == 2
 
 
 def test_the_pages_are_not_logged_or_stored(client, fake, caplog):
@@ -149,3 +158,9 @@ def test_all_pages_together_have_a_size_limit(client, fake, monkeypatch):
 
 def test_the_total_limit_is_well_under_geminis_inline_limit():
     assert appeal.MAX_TOTAL_PAGE_BASE64_CHARS < 100 * 1024 * 1024
+
+
+def test_the_analysis_with_pages_is_capped_too(client, fake):
+    gemini = fake("עילות אפשריות לערעור: בעמוד 2 ...")
+    assert post(client).status_code == 200
+    assert gemini.calls[0]["config"].max_output_tokens == appeal.ANALYSIS_MAX_OUTPUT_TOKENS
