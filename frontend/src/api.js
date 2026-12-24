@@ -38,11 +38,14 @@ async function fetchAi(url, init, timeoutMs = AI_TIMEOUT_MS) {
   }
 }
 
-/** GET /api/tasks: the student's relevant tasks from all courses, soonest deadline first. */
-export async function fetchTasks(accessToken) {
+/**
+ * GET /api/tasks: the student's relevant tasks from all courses, soonest deadline first.
+ * `includeFiltered` adds the tasks the AI marked as not relevant (is_relevant: false), for the Trash page.
+ */
+export async function fetchTasks(accessToken, { includeFiltered = false } = {}) {
   let response
   try {
-    response = await fetch(`${API_URL}/api/tasks`, {
+    response = await fetch(`${API_URL}/api/tasks${includeFiltered ? '?include_filtered=true' : ''}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {

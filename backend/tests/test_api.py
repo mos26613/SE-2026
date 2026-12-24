@@ -6,6 +6,7 @@ fast, free and don't need internet or keys.
 
 Run:  python -m pytest -v
 """
+import json
 import pytest
 from fastapi.testclient import TestClient
 
@@ -198,6 +199,17 @@ def test_ai_parser_ignores_unknown_ids_and_bad_output(monkeypatch):
     out = ai_filter.classify_tasks([TaskIn(moodle_id="101", title="Exam")], dev_settings(gemini_api_key="k"))
     assert set(out) == {"101"}  # the made-up id 999 is dropped
     assert out["101"].category == "exam"
+
+    # An invalid result only loses its own task's AI fields, not the whole batch's (Bug AB#655).
+    tasks = [TaskIn(moodle_id=m, title="Exam") for m in ("101", "102", "103", "104")]
+    FakeResponse.text = json.dumps([
+        {"moodle_id": "101", "is_relevant": True, "summary": "x" * 301},
+        {"moodle_id": "102", "is_relevant": True, "priority": 9},
+        "not an object",
+        {"moodle_id": "104", "is_relevant": False},
+    ])
+    out = ai_filter.classify_tasks(tasks, dev_settings(gemini_api_key="k"))
+    assert set(out) == {"104"} and out["104"].is_relevant is False
 
     FakeResponse.text = "sorry, I can't do that"
     assert ai_filter.classify_tasks([TaskIn(moodle_id="101", title="Exam")], dev_settings(gemini_api_key="k")) == {}

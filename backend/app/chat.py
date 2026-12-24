@@ -37,7 +37,10 @@ log = logging.getLogger(__name__)
 MAX_HISTORY = 20  # most messages a request may carry, the newest last
 MAX_HISTORY_SENT = 10  # of those, how many go to Gemini: the whole history is paid for with every question
 MAX_OUTPUT_TOKENS = 2048  # longest answer; enough for a worked solution, not for an endless essay
-MAX_MESSAGE_CHARS = 2000
+MAX_MESSAGE_CHARS = 2000  # longest question a student may send
+# Longest earlier answer sent back to Gemini: about MAX_OUTPUT_TOKENS of English. A longer one is cut, never
+# refused: the assistant wrote it, so the student could not shorten it (Bug AB#655).
+MAX_ANSWER_CHARS = 8000
 
 # The instructions live in app/prompts/chat/ (US 5.1.4); this is the active version.
 # system_prompt() adds today's date and time after them.
@@ -59,7 +62,7 @@ RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
 
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(..., max_length=MAX_MESSAGE_CHARS)
+    content: str
 
     @field_validator("content")
     @classmethod
@@ -67,6 +70,14 @@ class ChatMessage(BaseModel):
         if not value.strip():
             raise ValueError("Message must not be empty")
         return value
+
+    @model_validator(mode="after")
+    def fit_length(self) -> "ChatMessage":
+        if self.role == "assistant":
+            self.content = self.content[:MAX_ANSWER_CHARS]
+        elif len(self.content) > MAX_MESSAGE_CHARS:
+            raise ValueError(f"A question can be up to {MAX_MESSAGE_CHARS} characters")
+        return self
 
 
 class ChatRequest(BaseModel):

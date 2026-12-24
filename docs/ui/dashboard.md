@@ -212,6 +212,7 @@ For a task that is not relevant to the student. **Move to trash** is in the ⋯ 
 | Where the task is | In the database | Shown |
 |---|---|---|
 | Dashboard | `status` is `open` or `done` | Everywhere |
+| Hidden by the AI (Bug AB#655) | `is_relevant = false` | Only on the Trash page, under **Hidden by the AI**, with **Restore** (`is_relevant` becomes `true`). Counted in **Trash (n)** |
 | Trash | `status = 'dismissed'`, `trashed_at` = when it was moved | Only on the Trash page, with **Restore** (back to `open`) and **Delete** |
 | Deleted | also `hidden = true` | Nowhere, and it can't be restored |
 
@@ -226,5 +227,5 @@ Code: `frontend/src/pages/TrashPage.jsx`, `TaskCard.jsx`, `inTrash()` in `tasks/
 - **The backend is the only data source.** The dashboard sends the Supabase session token to `GET /api/tasks`; it never queries tables directly. The same rules (validation, AI filter, RLS) apply to every client.
 - **Order comes from the backend** (`due_date` ascending, no date last), which the `idx_tasks_user_due` index returns without sorting (docs/performance/indexing.md).
 - **Deadlines are shown in Israel time** (`Asia/Jerusalem`), matching Moodle, whatever the browser's time zone.
-- **Hidden tasks:** items Gemini marked "not relevant" are not shown (`include_filtered` is off).
+- **Hidden tasks:** items Gemini marked "not relevant" are not on the dashboard, only on the Trash page. Gemini hides a task only the first time it sees it: a task that is on the dashboard, or was restored, stays there when it changes on Moodle.
 - **Hebrew:** titles, course names and summaries use `dir="auto"`, so Hebrew text is right-aligned.

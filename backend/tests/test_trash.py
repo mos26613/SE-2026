@@ -5,12 +5,13 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import ai_filter, main
 from app.config import Settings, get_settings
 from app.data_crypto import EncryptingStore
 from app.db import MemoryStore
 from app.db_retry import RetryingStore, RetryPolicy
 from app.routers import semester as semester_router
+from app.models import AIResult
 from app.semester import MemorySemesterStore, SemesterDates
 from app.trash import MAX_DAYS, empty_before
 from tests.test_query_shape import _store
@@ -165,3 +166,50 @@ def test_emptying_reaches_the_database_for_this_student_only_and_changes_only_ol
     assert ("eq", ("user_id", USER), {}) in log
     assert ("eq", ("status", "dismissed"), {}) in log
     assert ("lt", ("trashed_at", NOW.isoformat()), {}) in log
+
+
+# --- Bug AB#655: a task the AI marked as not relevant can be seen and restored ---
+
+@pytest.fixture
+def ai_says(monkeypatch):
+    """Set what the AI answers about every task it gets."""
+    verdict = {"is_relevant": False}
+    monkeypatch.setattr(ai_filter, "classify_tasks", lambda batch, settings: {
+        t.moodle_id: AIResult(moodle_id=t.moodle_id, **verdict) for t in batch
+    })
+    return verdict
+
+
+def test_a_task_the_ai_hid_is_counted_and_can_be_restored_for_good(client, ai_says):
+    sync(client)
+    assert tasks(client) == []
+    board = client.get("/api/dashboard").json()
+    assert (board["tasks"], board["hidden_by_ai"]) == ([], 1)
+    (hidden,) = client.get("/api/tasks", params={"include_filtered": True}).json()
+    assert (hidden["is_relevant"], hidden["status"]) == (False, "open")
+
+    assert patch(client, status="open").json()["is_relevant"] is True
+    sync(client, title="Homework 3, corrected")  # the AI looks again and still says "not relevant"
+    assert [t["title"] for t in tasks(client)] == ["Homework 3, corrected"]
+    assert client.get("/api/dashboard").json()["hidden_by_ai"] == 0
+
+
+def test_a_task_on_the_dashboard_is_not_hidden_when_it_changes_on_moodle(client, ai_says):
+    ai_says["is_relevant"] = True
+    sync(client)
+    ai_says["is_relevant"] = False
+    assert sync(client, title="Homework 3, corrected")["filtered_out"] == 0
+    assert len(tasks(client)) == 1
+
+
+def test_a_hidden_task_comes_back_when_the_ai_changes_its_mind(client, ai_says):
+    sync(client)
+    ai_says["is_relevant"] = True
+    sync(client, title="Homework 3, corrected")
+    assert len(tasks(client)) == 1
+
+
+def test_moving_to_the_trash_does_not_touch_the_verdict(client):
+    sync(client)
+    patch(client, status="dismissed")
+    assert "is_relevant" not in rows()["hw3"]

@@ -5,7 +5,7 @@
 .trash-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; padding: 0.9rem 1.1rem; }
 .trash-list > li + li { border-top: 1px solid var(--border); }
 .trash-task { flex: 1 1 18rem; min-width: 0; }
-.trash-task h2 { margin: 0 0 0.15rem; font-size: 1.02rem; overflow-wrap: anywhere; }
+.trash-task h2, .trash-task h3 { margin: 0 0 0.15rem; font-size: 1.02rem; overflow-wrap: anywhere; }
 .trash-task p { margin: 0; color: var(--muted); font-size: 0.88rem; }
 /* dir="auto" picks the reading direction of the text; the line itself stays on the page's side. */
 [dir="ltr"] .trash-task > [dir] { text-align: left; }
@@ -16,3 +16,4 @@
 .trash-confirm p { flex: 1 1 18rem; margin: 0; overflow-wrap: anywhere; }
 .danger-button, .danger-button:hover:not(:disabled) { background: #c62828; border-color: #c62828; color: #ffffff; }
 .trash-list .error-text { flex-basis: 100%; }
+#hidden-by-ai { margin: 1.75rem 0 0.25rem; font-size: 1.15rem; }

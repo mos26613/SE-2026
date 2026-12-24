@@ -84,6 +84,19 @@ describe('Trash page', () => {
     expect(await within(item).findByRole('alert')).toHaveTextContent('Could not save. Please try again.')
   })
 
+  it('lists what the AI hid apart, and only offers to restore it (Bug AB#655)', async () => {
+    const fetch = mockServer([...TASKS, task('4', 'Wrongly hidden', null, { status: 'open', is_relevant: false })])
+    renderPage()
+    const hidden = await screen.findByRole('list', { name: 'Tasks hidden by the AI' })
+    expect(fetch.mock.calls[0][0]).toBe('http://api.test/api/tasks?include_filtered=true')
+    expect(within(hidden).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Wrongly hidden'])
+    expect(within(screen.getByRole('list', { name: 'Tasks in the trash' })).getAllByRole('heading')).toHaveLength(2)
+    expect(within(hidden).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    await userEvent.click(within(hidden).getByRole('button', { name: 'Restore' }))
+    expect(patches(fetch)).toEqual([['http://api.test/api/tasks/4', { status: 'open' }]])
+    await waitFor(() => expect(screen.queryByText('Hidden by the AI')).not.toBeInTheDocument())
+  })
+
   it('says when the trash is empty', async () => {
     mockServer([TASKS[2]])
     renderPage()
