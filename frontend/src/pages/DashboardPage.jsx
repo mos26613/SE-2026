@@ -111,9 +111,9 @@ export default function DashboardPage({ token }) {
     loading.current = true
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      const { tasks, summary, calendar = null, last_synced_at: syncTime = null } = await fetchDashboard(token)
+      const { tasks, summary, calendar = null, last_synced_at: syncTime = null, hidden_by_ai: hiddenByAi = 0 } = await fetchDashboard(token)
       if (isOld()) return
-      setState({ status: 'ready', tasks, summary, calendar, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
+      setState({ status: 'ready', tasks, summary, calendar, hiddenByAi, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -207,7 +207,8 @@ export default function DashboardPage({ token }) {
   const now = new Date(useNow())
   // Tasks in the trash (US 4.1.6) are only on the Trash page; the dashboard shows how many there are.
   const listed = state.tasks.filter((t) => !inTrash(t))
-  const trashCount = state.tasks.length - listed.length
+  // The Trash page also lists what the AI marked as not relevant (Bug AB#655).
+  const trashCount = state.tasks.length - listed.length + (state.hiddenByAi ?? 0)
   const courses = coursesFromTasks(listed)
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
@@ -299,7 +300,7 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && state.tasks.length === 0 && (
+        {state.status === 'ready' && state.tasks.length === 0 && trashCount === 0 && (
           <div className="status empty">
             <h2>{t('No tasks yet')}</h2>
             <p>{t('Open Moodle in Chrome with the extension installed, and your assignments will appear here after the next sync.')}</p>

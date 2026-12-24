@@ -164,6 +164,7 @@ class TaskUpdate(BaseModel):
     (Mark as done), "dismissed" (Move to trash: not relevant to me) or "open" (Reopen / Restore). The title,
     the description and the deadline come from Moodle: any other field is rejected. The sync never
     writes the status, so a task marked done or in the trash stays that way when Moodle changes it.
+    "open" also brings back a task the AI marked as not relevant (Bug AB#655).
     `hidden` (US 4.1.6) deletes the task from the trash: the row stays, and is never shown again.
     """
 
@@ -201,6 +202,8 @@ class TaskUpdate(BaseModel):
             changes["status"] = self.status
             trashed = self.status == "dismissed"
             changes["trashed_at"] = datetime.now(timezone.utc).isoformat() if trashed else None
+            if self.status == "open":
+                changes["is_relevant"] = True  # restored: the student decides, not the AI (Bug AB#655)
         if self.hidden:
             # Only a task in the trash can be hidden (the database checks it too).
             changes.update(status="dismissed", hidden=True)

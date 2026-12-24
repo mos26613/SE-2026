@@ -53,6 +53,12 @@ begin
       'check 5 failed: authenticated can execute rls_auto_enable()';
   end if;
 
+  -- 6. A student can't delete and re-create their users row, which would reset the AI quota (Bug AB#655).
+  foreach t in array array['anon', 'authenticated'] loop
+    assert not has_table_privilege(t, 'public.users', 'INSERT') and not has_table_privilege(t, 'public.users', 'DELETE'),
+      format('check 6 failed: %s can insert into or delete from public.users', t);
+  end loop;
+
   raise notice 'rls check passed';
 end;
 $$;
