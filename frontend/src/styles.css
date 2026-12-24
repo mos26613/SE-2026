@@ -252,9 +252,12 @@ button:disabled { opacity: 0.6; cursor: default; }
 .filter-range:last-child { border-inline-end: none; }
 .filter-range[aria-pressed="true"] { background: var(--accent); color: var(--card); } /* light text in light mode, dark text in dark mode */
 .filter-range:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.filter-custom { display: inline-flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; }
-.filter-custom label { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); }
-.filter-custom input { font: inherit; padding: 0.3rem 0.4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.filter-custom { display: inline-flex; align-items: center; gap: 0.5rem; }
+/* Bug AB#659: each label sits in its box's top border; an arrow between From and To. */
+.date-field { position: relative; }
+.date-field-label { position: absolute; top: -0.55rem; inset-inline-start: 0.6rem; padding: 0 0.35rem; border-radius: 6px; background: var(--bg); color: var(--accent); font-size: 0.72rem; font-weight: 600; line-height: 1.1rem; }
+.filter-custom input { font: inherit; width: 9.4rem; height: 2.6rem; padding: 0 0.6rem; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius: 10px; background: var(--card); color: var(--text); }
+.date-arrow { color: var(--muted); font-size: 1.2rem; }
 .task-card mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
 .task-match { margin: 0; color: var(--muted); grid-column: 1; font-size: 0.9rem; }
 :where([data-theme="dark"]) .task-card mark { background: #854d0e; }
@@ -308,6 +311,8 @@ a { color: var(--accent); }
   .widget-count { font-size: 1.5rem; }
   .task-card { padding: 0.8rem; gap: 0.25rem 0.6rem; }
   .deadline-filter, .filter-custom { width: 100%; }
+  .date-field { flex: 1; min-width: 0; }
+  .filter-custom input { width: 100%; }
   .filter-ranges { width: 100%; }
   .filter-range { flex: 1 1 auto; }
   .course-filter select { width: 100%; margin: 0.25rem 0 0; }
@@ -337,8 +342,6 @@ a { color: var(--accent); }
 
 /* "Add to calendar" on the task card (US 4.4.2) */
 .calendar-export { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-top: 0.4rem; }
-.calendar-add { font-size: 0.85rem; padding: 0.3rem 0.75rem; background: var(--card); color: var(--accent); }
-.calendar-add:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .in-calendar-badge { font-size: 0.8rem; font-weight: 700; padding: 0.1rem 0.55rem; border-radius: 999px; border: 1px solid var(--ok); color: var(--ok); }
 .calendar-export-error { flex-basis: 100%; margin: 0; color: var(--danger); font-size: 0.9rem; }
 

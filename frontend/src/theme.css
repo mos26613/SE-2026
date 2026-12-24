@@ -89,7 +89,7 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .link-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Secondary buttons: the calendar's ‹ Today ›, the tabs, the "Add to calendar" chip. */
-.calendar-nav button, .tabs [role="tab"], .calendar-add {
+.calendar-nav button, .tabs [role="tab"] {
   background: var(--card);
   color: var(--accent);
   border-color: var(--border);
@@ -489,11 +489,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .task-footer-start, .task-footer-end { display: flex; align-items: center; gap: 0.15rem; }
 .task-footer .calendar-export { margin: 0; gap: 0.15rem; }
 .task-footer .done-toggle:hover:not(:disabled) { background: var(--ok-soft, #e7f6ee); color: var(--ok); }
-.calendar-add.icon-button { background: transparent; border-color: transparent; color: var(--muted); font-size: 1.15rem; }
-.calendar-add.icon-button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .in-calendar-badge { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; color: var(--ok); font-size: 1.15rem; }
-.pill-button { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--card); color: var(--accent); border: 1px solid var(--border); box-shadow: none; font-size: 0.88rem; }
-.pill-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 
 /* The ⋯ menu: a small card that opens upward from the button, over the card itself. */
 .more-menu { position: relative; }

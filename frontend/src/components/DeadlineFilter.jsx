@@ -42,9 +42,11 @@ export default function DeadlineFilter({ filter, onChange }) {
         ))}
       </div>
       {filter.range === 'custom' && (
+        // Bug AB#659: From → To as two compact boxes, each label set into its box's top border, so the
+        // row keeps its height and the course box stays on it.
         <div className="filter-custom">
-          <label>
-            {t('From')}
+          <label className="date-field">
+            <span className="date-field-label">{t('From')}</span>
             <input
               type="date"
               value={filter.from}
@@ -52,8 +54,9 @@ export default function DeadlineFilter({ filter, onChange }) {
               onChange={(e) => change({ ...latest.current, from: e.target.value })}
             />
           </label>
-          <label>
-            {t('To')}
+          <span className="date-arrow" aria-hidden="true">{t('→')}</span>
+          <label className="date-field">
+            <span className="date-field-label">{t('To')}</span>
             <input
               type="date"
               value={filter.to}

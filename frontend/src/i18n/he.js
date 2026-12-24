@@ -173,6 +173,7 @@ export default {
   'Filter by deadline': 'סינון לפי מועד הגשה',
   'From': 'מתאריך',
   'To': 'עד תאריך',
+  '→': '←', // the From → To arrow points the way Hebrew reads (Bug AB#659)
   'due today': 'להגשה היום',
   'due in the next 7 days': 'להגשה ב-7 הימים הקרובים',
   'due in the next 30 days': 'להגשה ב-30 הימים הקרובים',
