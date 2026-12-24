@@ -54,14 +54,14 @@ test("at most MAX_ENTRIES are kept, the newest", () => {
 });
 
 // --- In the background worker -------------------------------------------------------------------
-const { loadBackground } = require("./helpers/background_harness.js");
+const { loadBackground, fakeStorage } = require("./helpers/background_harness.js");
 const { MSG } = require("../messages.js");
 
 test("background: a Moodle tab saves and reads the assignment pages it read; other pages can't", async (t) => {
   const bg = await loadBackground();
   t.after(bg.restore);
 
-  assert.deepEqual(await bg.send({ type: MSG.CHECKED_ASSIGNMENTS_GET }), { success: true, data: { ids: [] } });
+  assert.deepEqual(await bg.send({ type: MSG.CHECKED_ASSIGNMENTS_GET }), { success: true, data: { signedIn: true, ids: [] } });
   assert.deepEqual(await bg.send({ type: MSG.CHECKED_ASSIGNMENTS_SAVE, ids: ["990001", "990002"] }), { success: true, data: {} });
   const answer = await bg.send({ type: MSG.CHECKED_ASSIGNMENTS_GET });
   assert.deepEqual(answer.data.ids.sort(), ["990001", "990002"]);
@@ -70,4 +70,73 @@ test("background: a Moodle tab saves and reads the assignment pages it read; oth
     assert.deepEqual(await bg.send(message, "https://example.com/"), { success: false, error: "Not allowed" });
   }
   assert.equal((await bg.send({ type: MSG.CHECKED_ASSIGNMENTS_GET })).data.ids.length, 2);
+});
+
+// --- One memory per student (bug AB#658) --------------------------------------------------------
+const ANNA = "anna@example.com";
+const BEN = "ben@example.com";
+const PAGES = ["983233", "984039", "984041"];
+
+// The background worker with a backend that signs anyone in. Nobody is signed in at the start.
+async function students(t, storage = fakeStorage()) {
+  const json = (body) => ({ ok: true, status: 200, json: async () => body });
+  const bg = await loadBackground({
+    storage,
+    fetchImpl: (url, init) => {
+      if (!url.endsWith("/auth/login")) return json({ synced: 1 });
+      const { email } = JSON.parse(init.body);
+      const token = ["accessheader", `${email.split("@")[0]}payload`, "accesssignature"].join(".");
+      return json({ access_token: token, refresh_token: "r", email });
+    },
+  });
+  t.after(bg.restore);
+  const popup = async (message) => {
+    const answer = await new Promise((resolve) => bg.listeners.message(message, { url: "chrome-extension://id/popup.html" }, resolve));
+    assert.equal(answer.success, true);
+  };
+  return {
+    storage,
+    signIn: (email) => popup({ type: MSG.SIGN_IN, email, password: "x" }),
+    signOut: () => popup({ type: MSG.SIGN_OUT }),
+    save: (ids) => bg.send({ type: MSG.CHECKED_ASSIGNMENTS_SAVE, ids }),
+    checked: async () => {
+      const { data } = await bg.send({ type: MSG.CHECKED_ASSIGNMENTS_GET });
+      return { ...data, ids: data.ids.sort() };
+    },
+  };
+}
+
+test("background: after a sign-out, the next student's sync reads every page again", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  await w.save(PAGES);
+  assert.deepEqual(await w.checked(), { signedIn: true, ids: PAGES });
+  await w.signOut();
+  assert.deepEqual(w.storage.data[C.KEY], {}, "nothing about the student is left on a shared computer");
+  await w.signIn(BEN);
+  assert.deepEqual(await w.checked(), { signedIn: true, ids: [] });
+});
+
+test("background: another student who signs in without a sign-out first also starts empty", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  await w.save(PAGES);
+  await w.signIn(BEN);
+  assert.deepEqual(await w.checked(), { signedIn: true, ids: [] });
+});
+
+test("background: the same student who signs in again keeps the memory", async (t) => {
+  const w = await students(t);
+  await w.signIn(ANNA);
+  await w.save(PAGES);
+  await w.signIn(ANNA);
+  assert.deepEqual(await w.checked(), { signedIn: true, ids: PAGES });
+});
+
+test("background: pages read while nobody is signed in are not remembered", async (t) => {
+  const w = await students(t);
+  assert.deepEqual(await w.checked(), { signedIn: false, ids: [] });
+  await w.save(PAGES);
+  await w.signIn(ANNA);
+  assert.deepEqual(await w.checked(), { signedIn: true, ids: [] });
 });

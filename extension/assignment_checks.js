@@ -9,6 +9,10 @@
 // A page that could not be read is not remembered: it is tried again on the next sync. An assignment
 // that gets a due date later shows up in the calendar, which needs no page.
 //
+// The memory belongs to one student: background.js clears it on sign-out and when someone else signs
+// in, and doesn't use it while nobody is signed in to Task Hub. Otherwise the next account on this
+// browser would miss its assignments without a due date for a day (bug AB#658).
+//
 // No chrome.* calls here: storage is passed in, so tests/assignment_checks.test.js runs it in Node.
 (function (root) {
   const KEY = "checkedAssignments";
@@ -43,6 +47,10 @@
         const at = now();
         for (const id of valid) checked[id] = at;
         await storage.set({ [KEY]: prune(checked, at, ttlMs) });
+      },
+      // Forget every page: they are read again on the next sync.
+      async clear() {
+        await storage.set({ [KEY]: {} });
       },
     };
   }

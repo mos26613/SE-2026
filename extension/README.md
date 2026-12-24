@@ -10,7 +10,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `moodle.js` | Pure helpers: asks Moodle's calendar service for deadlines and converts them to the backend's task format; text cleanup. Tested in `tests/` |
 | `date_parser.js` | Reads Moodle's date text (numeric, Hebrew, English, Today / מחר, ISO) as Israel time, whatever the browser's time zone, and says how sure it is (US 2.3.3). Loaded before `dom_scraper.js`. Tested in `tests/date_parser.test.js` |
 | `dom_scraper.js` | The fallback: reads tasks from the page itself (Timeline / Upcoming events blocks, a single activity page), with ordered selector strategies for each Moodle version and theme (US 2.3.4). Tested with saved Moodle pages in `tests/fixtures/` |
-| `assignment_checks.js` | The assignment pages read in the last 24 hours while looking for assignments without a due date (bug AB#598). Kept by the background in `chrome.storage.local`; content.js asks for it and reports the pages it read. Tested in `tests/` |
+| `assignment_checks.js` | The assignment pages read in the last 24 hours while looking for assignments without a due date (bug AB#598). Kept by the background in `chrome.storage.local`; content.js asks for it and reports the pages it read. Cleared on sign-out and when another student signs in (bug AB#658). Tested in `tests/` |
 | `content.js` | Runs on Moodle pages. Gets the tasks (calendar service first, page scraping as fallback); asks the background scheduler before each page-load sync |
 | `package.json` | Test tooling only (`jsdom` for the fallback and popup tests). The extension itself has no dependencies |
 | `session.js` | Pure helpers: finds the `MoodleSession` cookie, reports whether the student is logged in and when the login expires, and builds the listener for cookie changes. Tested in `tests/` |
@@ -18,7 +18,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `moodle_sites.js` | Which addresses are Moodle, and running the content scripts on a Moodle page, once per page (US 2.2.2). Tested in `tests/navigation.test.js` |
 | `sync_queue.js` | The offline queue: keeps scraped tasks in `chrome.storage.local` until the backend has them, and tries again after a failure (US 2.2.4). Tested in `tests/sync_queue.test.js` |
 | `messages.js` | The message types the popup, background and content script send each other, what each one carries, and `validate()` for them (US 2.1.4). Tested in `tests/` |
-| `api.js` | Every call to the backend: HTTPS only (http just for localhost), the login token in the `Authorization` header, a 15-second timeout, and clear Hebrew messages for each failure (US 2.4.4). Tested in `tests/` |
+| `api.js` | Every call to the backend: HTTPS only (http just for localhost), the login token in the `Authorization` header, a timeout (15 seconds, 28 for a sync), and clear Hebrew messages for each failure (US 2.4.4). Tested in `tests/` |
 | `secure_storage.js` | Keeps secrets (the login token) encrypted in `chrome.storage.local`: AES-GCM, with a non-extractable key in the extension's IndexedDB (US 2.4.3). Loaded by the worker only. Tested in `tests/secure_storage.test.js` |
 | `auth.js` | The Task Hub login (US 2.4.5): signing in and out, the saved tokens, and refreshing an expired one. Loaded by the worker only. Tested in `tests/auth.test.js` |
 | `popup_signin.js` | The popup's sign-in form and sign-out button (US 2.4.5) |
@@ -31,7 +31,7 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 1. **Moodle's calendar service** `core_calendar_get_action_events_by_timesort`, the same read-only request Moodle's own Timeline block makes. `content.js` sends it from the Moodle tab with the student's existing session and the page's `sesskey`. It returns every upcoming (and up to 30 days overdue) deadline with the exact due time, course name and id, and link, on any Moodle page or theme.
    - Only activity types with real deadlines are kept (`assign`, `quiz`, `workshop`, ... see `DEADLINE_MODULES` in `moodle.js`); Zoom lessons and the like are skipped.
    - Titles are cleaned: Moodle's "יש להגיש את '…'" / "… is due" wrapper, invisible RTL marks and extra whitespace are removed.
-   **Assignments without a due date** have no calendar event, so the calendar never lists them. After it answers, `fetchUndatedAssignments()` (moodle.js) lists the courses in progress (`core_course_get_enrolled_courses_by_timeline_classification`) and their activities (`core_courseformat_get_state`), opens up to 15 assignment pages the calendar did not list and that were not read in the last 24 hours (newest first, at most 45 seconds in all; `assignment_checks.js` in the background remembers which pages were read, so each one is opened once a day and every sync goes on with the next ones), and sends those whose page shows no due date with `due_date: null` and `no_due_date: true`. That flag tells the backend that a deadline saved earlier was removed on Moodle (bug AB#638); a null date without it never erases one. An assignment whose page has a date (already submitted, or overdue for more than 30 days) or can't be read is not sent. On Moodle older than 4.0 this step fails quietly and the calendar's tasks still go.
+   **Assignments without a due date** have no calendar event, so the calendar never lists them. After it answers, `fetchUndatedAssignments()` (moodle.js) lists the courses in progress (`core_course_get_enrolled_courses_by_timeline_classification`) and their activities (`core_courseformat_get_state`), opens up to 15 assignment pages the calendar did not list and that were not read in the last 24 hours (newest first, at most 45 seconds in all; `assignment_checks.js` in the background remembers which pages were read, so each one is opened once a day and every sync goes on with the next ones; that memory is per student, and nobody signed in to Task Hub means no search, bug AB#658), and sends those whose page shows no due date with `due_date: null` and `no_due_date: true`. That flag tells the backend that a deadline saved earlier was removed on Moodle (bug AB#638); a null date without it never erases one. An assignment whose page has a date (already submitted, or overdue for more than 30 days) or can't be read is not sent. On Moodle older than 4.0 this step fails quietly and the calendar's tasks still go.
 
 2. **Fallback: page scraping** (`dom_scraper.js`: the Timeline / Upcoming events blocks, or a single activity page) if the service isn't available, e.g. an old Moodle version.
 
@@ -90,7 +90,7 @@ Why the calendar service is the main source, and the risk that comes with it: [A
 - **The end of a sync is one write:** the final `syncStatus`, `lastSyncTime` (only after a successful sync) and the freed lock are saved together, so the popup never shows a new time with an old status.
 - Scraped data has to come back with the slot's token; data without a valid token is not sent to the backend.
 - **A sync that was cut off does not stay on "מסנכרן..."** (bug AB#596). While the tasks are sent, `syncStatus` is `SYNCING` and the status from before is kept in `statusBeforeSync`. If the worker stops in the middle, the end of the sync never comes, so that status is put back (or `ERROR`, when there is none) once the sync is known to be gone: when a worker starts, on Chrome start and install/update, when the popup opens and before the next sync. A sync still sending in the same worker, with its lock not expired, is left alone. Tested in `tests/stale_syncing.test.js`.
-- **Moodle has 15 seconds to answer** each calendar request (`REQUEST_TIMEOUT_MS` in `moodle.js`, like the backend calls in `api.js`). After that the request is cancelled and `content.js` reads the page instead.
+- **Moodle has 15 seconds to answer** each calendar request (`REQUEST_TIMEOUT_MS` in `moodle.js`, like most backend calls in `api.js`). After that the request is cancelled and `content.js` reads the page instead.
 
 We use stored timestamps rather than `chrome.alarms`: syncing needs an open Moodle tab anyway, and alarms would add a permission.
 
@@ -156,14 +156,14 @@ Every request to our backend goes through `authorizedFetch()` in `api.js`:
 
 - **HTTPS only (Task 498):** the address must be `https://`. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`, while developing. Any other `http://` address is refused **before** anything is sent, so the token never travels in the clear. The request also uses `credentials: "omit"` (no cookies go to the API) and `redirect: "error"` (a redirect could carry the token to another address). The backend's address is `API_BASE_URL` in `api.js`; for production, change it to the `https://` address and add that address to `host_permissions` in `manifest.json`.
 - **The login token (Task 499):** the student's access token (US 2.4.5) goes in `Authorization: Bearer <token>`. Without a token, or with something that is not shaped like a JWT (three base64url parts), **nothing is sent**: the status becomes `NO_TOKEN` ("לא מחובר/ת ל-Task Hub" in the popup, a red `!` on the icon), and the 15-minute window is given back, so the first page after signing in syncs right away. One exception: a `dev-access-…` token, which the backend gives out when it runs without Supabase, is sent to a backend on this computer. The token is never written to the console.
-- **Timeouts and connection errors (Task 501):** an `AbortController` stops a request that has no answer after 15 seconds. Each failure has its own message in Hebrew, shown in the popup after Sync Now, and the sync lock is always freed:
+- **Timeouts and connection errors (Task 501):** an `AbortController` stops a request that has no answer after 15 seconds, or 28 for a sync (the backend waits up to 20 for the AI, and Chrome stops the extension at 30, AB#657). Each failure has its own message in Hebrew, shown in the popup after Sync Now, and the sync lock is always freed:
 
 | What happened | Status | Message (start) |
 |---|---|---|
 | No token / not a JWT | `NO_TOKEN` | "לא מחובר/ת ל-Task Hub…" / "ההתחברות… אינה תקינה…" |
 | `401` / `403` | `AUTH_EXPIRED` | "ההתחברות ל-Task Hub פגה…" |
 | `403 HTTPS is required` (the backend refused plain HTTP) | `ERROR` | "החיבור לשרת Task Hub אינו מאובטח…" |
-| No answer within 15 seconds | `ERROR` | "שרת Task Hub לא ענה בזמן…" |
+| No answer in time | `ERROR` | "שרת Task Hub לא ענה בזמן…" |
 | No connection (server down, offline) | `ERROR` | "אין חיבור לשרת Task Hub…" |
 | `5xx` | `ERROR` | "שרת Task Hub נתקל בשגיאה…" |
 

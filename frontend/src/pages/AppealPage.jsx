@@ -9,6 +9,7 @@ import { LIMITS, validateAppeal } from '../appeal/validate'
 import { releaseFlattened } from '../redaction/flatten'
 import { redactText } from '../redaction/marks'
 import { supabase } from '../supabase'
+import { inTrash } from '../tasks/sections'
 import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
@@ -95,7 +96,7 @@ export default function AppealPage({ token }) {
   useEffect(() => {
     let active = true
     fetchTasks(token)
-      .then((list) => active && setTasks(list))
+      .then((list) => active && setTasks(list.filter((task) => !inTrash(task)))) // not the trash (Bug AB#656)
       .catch(() => {})
     return () => {
       active = false

@@ -140,9 +140,9 @@ test("a server that does not answer is stopped after the timeout", async () => {
   assert.equal(fetchImpl.calls[0].init.signal.aborted, true);
 });
 
-test("the default timeout is 15 seconds", () => {
+test("the default timeout is 15 seconds; a sync gets more, but less than the 30 seconds Chrome allows", () => {
   assert.equal(Api.REQUEST_TIMEOUT_MS, 15000);
-  assert.match(Api.MESSAGES.TIMEOUT, /15 שניות/);
+  assert.equal(Api.SYNC_TIMEOUT_MS, 28000); // the backend's AI step takes up to 20 (Bug AB#657)
 });
 
 test("an answer that stops half way after the timeout is a timeout too", async () => {

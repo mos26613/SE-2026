@@ -328,3 +328,21 @@ def test_the_migration_defines_the_function_the_store_calls():
     assert "grant execute on function public.search_tasks(text[], boolean, integer) to authenticated" in sql
     assert "create extension if not exists pg_trgm" in sql
     assert "using gin (search_vector)" in sql
+
+
+def test_the_trash_does_not_take_the_place_of_other_results(client):
+    # Bug AB#656: tasks in the trash filled the limit, and nothing was left to show.
+    assert client.patch("/api/tasks/algo-hw3", json={"status": "dismissed"}).status_code == 200
+    found = main._memory_store.search_tasks(DEV_USER_ID, ["homework"], False, 1)
+    assert [t.moodle_id for t in found] == ["algo-hw4"]
+
+
+def test_the_newest_search_function_leaves_out_the_trash_before_the_limit():
+    from pathlib import Path
+
+    migrations = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
+    defining = [f for f in sorted(migrations.glob("*.sql")) if "function public.search_tasks(" in f.read_text("utf-8")]
+    sql = defining[-1].read_text(encoding="utf-8")
+    body, limit = sql.split("  limit ")[0], sql.split("  limit ")[1]
+    assert "not t.hidden" in body and "'dismissed'" in body and limit
+    assert "security invoker" in sql and "auth.uid()" in sql

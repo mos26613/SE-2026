@@ -108,7 +108,8 @@ const Queue = globalThis.TaskHubQueue.createQueue({
     },
   },
 });
-// Whose tasks are in the queue (the Task Hub email, kept as a secret).
+// Whose tasks are in the queue, and whose assignment pages are remembered as read (the Task Hub
+// email, kept as a secret).
 const QUEUE_OWNER = "queueOwner";
 let claims = Promise.resolve(); // claimQueue() calls run one after the other
 // How many syncs this worker is running right now. Only about this moment, so losing it when the
@@ -262,9 +263,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ success: false, error: "Not allowed" });
       return false;
     }
-    const work = message.type === MSG.CHECKED_ASSIGNMENTS_GET
-      ? AssignmentChecks.recentIds().then((ids) => ({ ids }))
-      : AssignmentChecks.record(message.ids).then(() => ({}));
+    const work = message.type === MSG.CHECKED_ASSIGNMENTS_GET ? checkedAssignments() : saveCheckedAssignments(message.ids);
     work
       .then((data) => sendResponse({ success: true, data }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
@@ -646,12 +645,13 @@ async function recoverStaleSyncing() {
 async function sendTasks(tasks) {
   // The token is decrypted just before the request, and never kept or logged (US 2.4.3). One that
   // expired is refreshed, and the request sent again once (US 2.4.5, auth.js).
-  // HTTPS, the Authorization header, a 15-second timeout and the error messages (US 2.4.4, api.js).
-  return Auth.authorizedFetch("/tasks/sync", { body: { tasks } });
+  // HTTPS, the Authorization header, a timeout and the error messages (US 2.4.4, api.js).
+  return Auth.authorizedFetch("/tasks/sync", { body: { tasks }, timeoutMs: Api.SYNC_TIMEOUT_MS });
 }
 
-// The queue belongs to one student. Signing out empties it; and as a login can also end by itself
-// (it expired) before someone else signs in, it is emptied whenever the student is not the same one.
+// The queue belongs to one student, and so does the memory of the assignment pages read (bug AB#658).
+// Signing out empties both; and as a login can also end by itself (it expired) before someone else
+// signs in, they are emptied whenever the student is not the same one.
 // Returns false when nobody is signed in to Task Hub.
 function claimQueue() {
   const claim = claims.then(async () => {
@@ -661,6 +661,7 @@ function claimQueue() {
     const owner = signedIn ? String(email).toLowerCase() : "pasted token";
     if ((await Secrets.getSecret(QUEUE_OWNER)) !== owner) {
       await Queue.clear();
+      await AssignmentChecks.clear();
       await Secrets.setSecret(QUEUE_OWNER, owner);
     }
     return true;
@@ -669,10 +670,24 @@ function claimQueue() {
   return claim;
 }
 
-// Never stops a sign-out: if it fails, claimQueue() empties the queue for the next student.
+// The assignment pages this student's syncs read in the last 24 hours. signedIn: false tells content.js
+// not to look for assignments without a due date: nothing it finds could be saved.
+async function checkedAssignments() {
+  const signedIn = await claimQueue();
+  return { signedIn, ids: signedIn ? await AssignmentChecks.recentIds() : [] };
+}
+
+// Not while nobody is signed in: what was found on those pages is not saved, so they must be read again.
+async function saveCheckedAssignments(ids) {
+  if (await claimQueue()) await AssignmentChecks.record(ids);
+  return {};
+}
+
+// Never stops a sign-out: if it fails, claimQueue() empties both for the next student.
 async function forgetQueue() {
   try {
     await Queue.clear();
+    await AssignmentChecks.clear();
     await Secrets.setSecret(QUEUE_OWNER, null);
   } catch (error) {
     Log.error("[TaskHub] Could not empty the offline queue:", error);
