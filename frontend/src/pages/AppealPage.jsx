@@ -449,10 +449,19 @@ export default function AppealPage({ token }) {
             <dd dir="auto">{outgoing.course}</dd>
             <dt>{t('Assignment')}</dt>
             <dd dir="auto">{outgoing.assignment}</dd>
-            <dt>{t("The grader's comments")}</dt>
-            <dd dir="auto" className="sent-text">{outgoing.graderComments}</dd>
-            <dt>{t('Why I think I deserve the points')}</dt>
-            <dd dir="auto" className="sent-text">{outgoing.myAnswer}</dd>
+            {/* With the pages attached these two may be empty: an empty one is not shown (review of PR 154). */}
+            {outgoing.graderComments.trim() && (
+              <>
+                <dt>{t("The grader's comments")}</dt>
+                <dd dir="auto" className="sent-text">{outgoing.graderComments}</dd>
+              </>
+            )}
+            {outgoing.myAnswer.trim() && (
+              <>
+                <dt>{t('Why I think I deserve the points')}</dt>
+                <dd dir="auto" className="sent-text">{outgoing.myAnswer}</dd>
+              </>
+            )}
           </dl>
         </ConfirmSend>
       )}
@@ -471,16 +480,21 @@ export default function AppealPage({ token }) {
               <p className="hint">
                 {t('No point worth arguing was found, so no appeal letter is offered. If you still want to appeal, you can copy the analysis and continue with an AI assistant of your own.')}
               </p>
-              <div className="marker-footer">
-                <span role="status">{analysisCopied}</span>
-                <button type="button" onClick={copyAnalysis}>{t('Copy the analysis')}</button>
-              </div>
             </div>
           )}
           {hasGrounds && !letter && <ToneChoice value={tone} onChange={setTone} disabled={writing} />}
           <div className="marker-footer">
             <button type="button" className="link-button" onClick={() => setStep('review')} disabled={writing}>{t('Back')}</button>
-            <button type="button" onClick={askToStartOver} disabled={writing}>{t('New appeal')}</button>
+            {!hasGrounds && !letter ? (
+              // No grounds: copying the analysis and a new appeal, in one row with Back (review of PR 154).
+              <div className="footer-actions">
+                <span role="status">{analysisCopied}</span>
+                <button type="button" className="secondary-button" onClick={askToStartOver} disabled={writing}>{t('New appeal')}</button>
+                <button type="button" onClick={copyAnalysis}>{t('Copy the analysis')}</button>
+              </div>
+            ) : (
+              <button type="button" onClick={askToStartOver} disabled={writing}>{t('New appeal')}</button>
+            )}
             {hasGrounds && !letter && (
               <button type="button" onClick={writeLetter} disabled={writing}>
                 {writing ? t('Writing…') : letterError ? t('Try again') : t('Write the appeal letter')}

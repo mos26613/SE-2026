@@ -250,6 +250,14 @@ describe('the analysis, Bug AB#640', () => {
     expect(await screen.findByText('Copied.')).toBeInTheDocument()
   })
 
+  it('without grounds, Back, New appeal and Copy the analysis are in one row (review of PR 154)', async () => {
+    const user = userEvent.setup()
+    const result = await analyse(user, { analysis: 'המלצה:\nלא כדאי לערער.', has_grounds: false })
+    const rows = result.querySelectorAll('.marker-footer')
+    expect(rows).toHaveLength(1)
+    expect([...rows[0].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Back', 'New appeal', 'Copy the analysis'])
+  })
+
   it('an answer without has_grounds (an older server) still offers the letter', async () => {
     const user = userEvent.setup()
     await analyse(user, { analysis: 'Ground 1: the proof is there.' })

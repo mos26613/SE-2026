@@ -212,6 +212,22 @@ describe('Exam pages, Bug AB#640', () => {
     expect(flattenPages.mock.calls[0][0].map((p) => p.url)).toEqual(['blob:orig-2'])
   })
 
+  it('with the pages, an empty comments or answer field is not shown on the review (review of PR 154)', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(screen.getByLabelText('Course'), 'Data Structures')
+    await user.type(screen.getByLabelText('Assignment or exam'), 'Midterm')
+    await user.type(screen.getByLabelText('Why I think I deserve the points'), 'See page 2.')
+    await attachTwoPages(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    const sent = document.querySelector('.appeal-sent')
+    expect([...sent.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual([
+      'Course', 'Assignment', 'Why I think I deserve the points',
+    ])
+    expect([...sent.querySelectorAll('dd')].map((dd) => dd.textContent)).toEqual(['Data Structures', 'Midterm', 'See page 2.'])
+  })
+
   it('a page can be removed from the attached pages on the form, and does not come back on "Edit or add pages"', async () => {
     mockApi()
     const user = userEvent.setup()

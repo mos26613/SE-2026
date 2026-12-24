@@ -10,7 +10,11 @@
 /* Bug AB#640: a paragraph per line, each in its own direction. */
 .appeal-result .analysis p { margin: 0; }
 .appeal-result .analysis .analysis-heading { font-weight: 600; margin-top: 0.25rem; }
-.appeal-result .no-grounds { display: grid; gap: 0.25rem; }
+/* With no grounds: copying the analysis and a new appeal sit together, at the end of the row (review of PR 154). */
+.appeal .footer-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 599px) {
+  .appeal .footer-actions { flex-direction: column; align-items: stretch; }
+}
 
 /* Bug AB#640: × removes one page (on the form's thumbnails and the review step). */
 .sent-pages li { position: relative; }
