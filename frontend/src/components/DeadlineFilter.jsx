@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { RANGES } from '../tasks/filters'
-import { useT } from '../i18n'
+import { useLanguage, useT } from '../i18n'
+import DateField from './DateField'
 
 /**
  * The deadline filter bar of the dashboard (User Story 4.2.2, AB#24, Task 63).
@@ -12,6 +13,7 @@ import { useT } from '../i18n'
  */
 export default function DeadlineFilter({ filter, onChange }) {
   const t = useT()
+  const dayFirst = useLanguage() === 'he' // Bug AB#659: dd/mm/yyyy in Hebrew
   // The filter as last changed, even before the dashboard has drawn it again: typing From and then To
   // quickly must not send a To change built on the old, empty From (it erased From in the URL).
   const latest = useRef(filter)
@@ -47,22 +49,30 @@ export default function DeadlineFilter({ filter, onChange }) {
         <div className="filter-custom">
           <label className="date-field">
             <span className="date-field-label">{t('From')}</span>
-            <input
-              type="date"
-              value={filter.from}
-              max={filter.to || undefined}
-              onChange={(e) => change({ ...latest.current, from: e.target.value })}
-            />
+            {dayFirst ? (
+              <DateField value={filter.from} max={filter.to || undefined} onChange={(v) => change({ ...latest.current, from: v })} />
+            ) : (
+              <input
+                type="date"
+                value={filter.from}
+                max={filter.to || undefined}
+                onChange={(e) => change({ ...latest.current, from: e.target.value })}
+              />
+            )}
           </label>
           <span className="date-arrow" aria-hidden="true">{t('→')}</span>
           <label className="date-field">
             <span className="date-field-label">{t('To')}</span>
-            <input
-              type="date"
-              value={filter.to}
-              min={filter.from || undefined}
-              onChange={(e) => change({ ...latest.current, to: e.target.value })}
-            />
+            {dayFirst ? (
+              <DateField value={filter.to} min={filter.from || undefined} onChange={(v) => change({ ...latest.current, to: v })} />
+            ) : (
+              <input
+                type="date"
+                value={filter.to}
+                min={filter.from || undefined}
+                onChange={(e) => change({ ...latest.current, to: e.target.value })}
+              />
+            )}
           </label>
         </div>
       )}
