@@ -292,6 +292,11 @@ export default {
   'The assistant is taking too long to answer. Please try again.': 'לעוזר לוקח יותר מדי זמן לענות. אפשר לנסות שוב.',
   'The assistant could not answer. Please try again.': 'העוזר לא הצליח לענות. אפשר לנסות שוב.',
   'Too many questions at once. Please wait a moment and try again.': 'יותר מדי שאלות בבת אחת. כדאי לחכות רגע ולנסות שוב.',
+  // From the server (backend/app/chat.py, ai_quota.py, rate_limit.py), Bug AB#632.
+  'The assistant is not available right now.': 'העוזר לא זמין כרגע.',
+  'The assistant could not answer right now. Please try again.': 'העוזר לא הצליח לענות כרגע. אפשר לנסות שוב.',
+  "You've used your {n} AI requests for today. They reset at midnight. The quick questions in the chat still work.": 'נוצלו כל {n} בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות בצ\'אט עדיין עובדות.',
+  'Too many requests. Please wait {n} seconds and try again.': 'יותר מדי בקשות. כדאי לחכות {n} שניות ולנסות שוב.',
   'Event': 'אירוע',
   'Reminder': 'תזכורת',
   'Event to confirm': 'אירוע לאישור',

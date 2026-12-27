@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../supabase', () => ({ supabase: { auth: { signOut: vi.fn().mockResolvedValue({}) } } }))
 
 import AppealPage from '../pages/AppealPage'
-import { loadLanguage, setLanguage, useLanguage } from '../i18n'
+import { loadLanguage, setLanguage, t, useLanguage } from '../i18n'
 import { LIMITS, validateAppeal } from '../appeal/validate'
 
 const TASKS = [
@@ -308,5 +308,40 @@ describe('the analysis, Bug AB#640', () => {
     const user = userEvent.setup()
     await analyse(user, { analysis: 'Ground 1: the proof is there.' })
     expect(screen.getByRole('button', { name: 'Write the appeal letter' })).toBeInTheDocument()
+  })
+})
+
+// Bug AB#632 (review of PR 168): the daily AI quota and the per-minute limit are shared with the chat,
+// and their 429 messages carry a number. In Hebrew the Appeal page shows them in Hebrew too.
+describe('Appeal page in Hebrew', () => {
+  afterEach(() => act(() => setLanguage('en', { remember: false })))
+
+  it.each([
+    [
+      "You've used your 20 AI requests for today. They reset at midnight. The quick questions in the chat still work.",
+      "נוצלו כל 20 בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות בצ'אט עדיין עובדות.",
+    ],
+    ['Too many requests. Please wait 12 seconds and try again.', 'יותר מדי בקשות. כדאי לחכות 12 שניות ולנסות שוב.'],
+  ])('a 429 with "%s" is shown in Hebrew', async (detail, hebrew) => {
+    mockApi({ status: 429, body: { detail } })
+    const user = userEvent.setup()
+    function ShownInLanguage() {
+      useLanguage()
+      return <AppealPage token="tok" />
+    }
+    render(
+      <MemoryRouter initialEntries={['/appeal']}>
+        <Routes><Route path="/appeal" element={<ShownInLanguage />} /></Routes>
+      </MemoryRouter>,
+    )
+    await fillValid(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    await user.click(screen.getByRole('checkbox'))
+    await loadLanguage('he')
+    act(() => setLanguage('he', { remember: false }))
+    await user.click(screen.getByRole('button', { name: t('Send for analysis') }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(hebrew)
+    expect(alert.textContent).not.toMatch(/[A-Za-z]{3}/) // no English words left (AI is not a word)
   })
 })
