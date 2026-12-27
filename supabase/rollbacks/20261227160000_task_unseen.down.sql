@@ -1,4 +1,4 @@
--- Rollback of 20261227180000_task_unseen.sql (AB#661).
+-- Rollback of 20261227160000_task_unseen.sql (AB#661).
 --
 -- Supabase migrations only go forward. This file is used in two places:
 --   - CI (supabase/scripts/test_migrations.sh): apply it, check the result, apply the migration again;

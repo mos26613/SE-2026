@@ -234,7 +234,7 @@ What the syncs added or changed since the student last looked, at the top of the
 | "הצגת הכול" or × | Back to the usual list. Those tasks are seen (`POST /api/tasks/seen`, only their ids, so one a sync added meanwhile stays new). If saving fails, the list loads again and the notice is back |
 | Not done | No "new" tag on the cards: the "Recently modified" tag and "Last update" are there already |
 
-Code: `NewFromMoodle.jsx` (loaded after the dashboard, with its own CSS), `SyncHiddenTasks.jsx`, `DashboardPage.jsx`; migration `20261227180000_task_unseen.sql`.
+Code: `NewFromMoodle.jsx` (loaded after the dashboard, with its own CSS), `SyncHiddenTasks.jsx`, `DashboardPage.jsx`; migration `20261227160000_task_unseen.sql`.
 
 ## Decisions
 

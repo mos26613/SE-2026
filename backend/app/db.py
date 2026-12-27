@@ -32,7 +32,7 @@ COLUMNS = [
 # They come from supabase/migrations/20261203180000_task_notes.sql: without it every sync fails.
 # notes_encrypted (US 3.4.3, migration 20261208203049_encrypted_notes.sql) holds the notes now;
 # data_crypto.EncryptingStore decrypts it. The plain notes column is only read for old rows.
-# unseen (AB#661, migration 20261227180000_task_unseen.sql): a new task that changes before the student
+# unseen (AB#661, migration 20261227160000_task_unseen.sql): a new task that changes before the student
 # saw it stays 'new'. Without the migration every sync fails, like notes above.
 COMPARE_COLUMNS = (
     "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
