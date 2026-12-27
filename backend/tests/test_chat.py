@@ -336,3 +336,13 @@ def test_ai_errors_get_a_clear_message(client, fake, error, message):
     assert r.status_code == 503
     assert message in r.json()["detail"]
     assert "503" not in r.json()["detail"] and "429" not in r.json()["detail"]
+
+
+def test_the_chat_goes_on_after_a_long_answer(client, fake):
+    """Bug AB#655: the assistant's own long answer was refused when it came back in the history."""
+    gemini = fake("Sure", "Sure")
+    for length in (chat.MAX_MESSAGE_CHARS + 1, chat.MAX_ANSWER_CHARS + 1):
+        r = ask(client, ("user", "Explain"), ("assistant", "x" * length), ("user", "And then?"))
+        assert r.status_code == 200
+        sent = gemini.calls[-1]["contents"][1].parts[0].text
+        assert len(sent) == min(length, chat.MAX_ANSWER_CHARS)  # a very long one is cut, not refused

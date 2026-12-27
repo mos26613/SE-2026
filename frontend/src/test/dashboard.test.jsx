@@ -23,7 +23,7 @@ const SUMMARY = { overdue: 2, due_today: 1, due_this_week: 4, as_of: '2026-11-26
 // list, sent as { tasks, summary } with `summary` (SUMMARY unless given). An Error is a network failure.
 function respond(r, summary) {
   if (r instanceof Error) return Promise.reject(r)
-  const body = r.status < 400 ? { tasks: r.body, summary: 'summary' in r ? r.summary : summary } : r.body
+  const body = r.status < 400 ? { tasks: r.body, summary: 'summary' in r ? r.summary : summary, hidden_by_ai: r.hiddenByAi } : r.body
   return Promise.resolve({ ok: r.status < 400, status: r.status, json: async () => body })
 }
 
@@ -60,6 +60,14 @@ describe('Dashboard', () => {
     expect(fetch).toHaveBeenCalledWith('http://api.test/api/dashboard', {
       headers: { Authorization: 'Bearer student-token' },
     })
+  })
+
+  it('counts the tasks the AI hid in the number next to Trash (Bug AB#655)', async () => {
+    mockFetch({ status: 200, body: [], hiddenByAi: 2 })
+    renderDashboard()
+    expect(await screen.findByRole('link', { name: 'Trash (2)' })).toBeInTheDocument()
+    expect(screen.getByText('All your tasks are in the trash. You can restore them from there.')).toBeInTheDocument()
+    expect(screen.queryByText('No tasks yet')).not.toBeInTheDocument()
   })
 
   it('shows a loading state first', async () => {
