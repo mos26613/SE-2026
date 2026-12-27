@@ -154,8 +154,9 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   await injectOpenTabs();
 });
 
-// Moodle tabs that were already open when the extension was installed or updated (US 2.2.2): without
-// this they would work only after a refresh. A discarded tab has no page; it loads when it is opened.
+// Moodle tabs that were already open when the extension was installed or updated, or that Chrome brought
+// back when it started (US 2.2.2): without this they would work only after a refresh. A discarded tab has
+// no page; it loads when it is opened. Running it twice on a page is safe (claimPage, window.__taskHubBridge).
 async function injectOpenTabs() {
   try {
     const tabs = await chrome.tabs.query({ url: Sites.MATCH_PATTERNS });
@@ -219,7 +220,11 @@ async function secureStorageArea() {
 
 // Read the Moodle login again when Chrome starts, in case the cookie changed while it was closed.
 // Chrome does not keep the icon badge across restarts, so it is drawn again from the saved status.
+// The tabs Chrome brought back (the dashboard, Moodle) may have loaded before this worker was listening
+// for pages: they get their scripts first, before the steps that wait for the network, so "Sync from
+// Moodle" on a dashboard brought back by a restart works at once (AB#634, found in the review of PR 147).
 chrome.runtime.onStartup.addListener(async () => {
+  await injectOpenTabs();
   await secureStorageArea();
   await recoverStaleSyncing();
   await restoreBadge();

@@ -12,7 +12,7 @@ vi.mock('../supabase', () => ({
 import SyncNowButton, { MOODLE_LOGIN_URL, SUCCESS_MESSAGE_MS, describeSync } from '../components/SyncNowButton'
 import { t } from '../i18n'
 import DashboardPage from '../pages/DashboardPage'
-import { askExtensionToSync, extensionIsHere } from '../extensionBridge'
+import { EXTENSION_WAIT_MS, askExtensionToSync, extensionIsHere, waitForExtension } from '../extensionBridge'
 
 const EXTENSION = 'taskhub-extension'
 
@@ -112,13 +112,35 @@ describe('Sync from Moodle', () => {
     await says('The sync failed. Try again.')
   })
 
-  it('without the extension: explains how to get it, and sends nothing', async () => {
+  it('without the extension: waits for it a few seconds, then explains how to get it, and sends nothing', async () => {
     extension = fakeExtension({ ready: false, result: { success: true, data: { status: 'SYNCED' } } })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(<SyncNowButton />)
+      fireEvent.click(button())
+      // Still waiting: the extension may reach the page late right after Chrome starts (review of PR 147).
+      expect(button()).toHaveAccessibleName('Syncing…')
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      await act(async () => { vi.advanceTimersByTime(EXTENSION_WAIT_MS + 50) })
+      await says('Install the Task Hub extension to sync from here')
+      expect(button()).toHaveAccessibleName('Sync from Moodle')
+      expect(extension.asked).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a click right after Chrome starts, before the extension reached the page, waits for it and syncs (review of PR 147)', async () => {
+    extension = fakeExtension({ ready: false, result: { success: true, data: { status: 'SYNCED', syncedCount: 3, created: 1, updated: 0 } } })
     render(<SyncNowButton />)
     fireEvent.click(button())
-    expect(status()).toHaveTextContent('Install the Task Hub extension to sync from here')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(extension.asked).toHaveLength(0)
+    await new Promise((resolve) => setTimeout(resolve, 300)) // the bridge arrives a moment later
+    act(() => {
+      document.documentElement.dataset.taskhubExtension = 'ready'
+      window.dispatchEvent(new MessageEvent('message', { data: { source: EXTENSION, type: 'READY' }, origin: window.location.origin, source: window }))
+    })
+    await says('One new task')
+    expect(extension.asked).toHaveLength(1)
   })
 
   it('works when the extension arrives after the page (READY)', async () => {
@@ -129,6 +151,16 @@ describe('Sync from Moodle', () => {
     })
     fireEvent.click(button())
     await says('2 tasks changed')
+  })
+
+  it('waitForExtension: true at once when it is here, true when it arrives, false when it does not', async () => {
+    document.documentElement.dataset.taskhubExtension = 'ready'
+    await expect(waitForExtension({ timeoutMs: 10 })).resolves.toBe(true)
+    delete document.documentElement.dataset.taskhubExtension
+    const arriving = waitForExtension({ timeoutMs: 1000 })
+    window.dispatchEvent(new MessageEvent('message', { data: { source: EXTENSION, type: 'READY' }, origin: window.location.origin, source: window }))
+    await expect(arriving).resolves.toBe(true)
+    await expect(waitForExtension({ timeoutMs: 10 })).resolves.toBe(false)
   })
 
   it('is an icon with a name, and says nothing before the first sync', () => {

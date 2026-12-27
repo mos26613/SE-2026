@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { askExtensionToSync, extensionIsHere, onExtensionReady } from '../extensionBridge'
+import { askExtensionToSync, extensionIsHere, onExtensionReady, waitForExtension } from '../extensionBridge'
 import { useT } from '../i18n'
 import Icon from './Icon'
 import './SyncNowButton.css'
@@ -59,13 +59,17 @@ export default function SyncNowButton({ onSynced }) {
   }, [message])
 
   async function sync() {
-    if (!here && !extensionIsHere()) {
+    setSyncing(true)
+    setMessage(null)
+    // Right after Chrome starts, the extension may reach this page a few seconds late: wait for it (the icon
+    // spins meanwhile) before saying it is not installed.
+    if (!here && !(await waitForExtension())) {
+      if (!mounted.current) return
+      setSyncing(false)
       setMessage({ kind: 'info', text: t('Install the Task Hub extension to sync from here') })
       return
     }
     setHere(true)
-    setSyncing(true)
-    setMessage(null)
     let next
     try {
       const answer = await askExtensionToSync()

@@ -40,6 +40,27 @@ function newId() {
  * data is { status: 'SYNCED' | 'NOT_SIGNED_IN' | 'MOODLE_LOGIN' | 'BUSY', syncedCount? }. Rejects with
  * code 'TIMEOUT' when no answer comes.
  */
+// After Chrome starts, the extension reaches a dashboard tab that Chrome brought back a few seconds after it
+// loaded (AB#634, found in the review of PR 147): wait that long for it before saying it is not there.
+export const EXTENSION_WAIT_MS = 5000
+
+/** Resolves true when the extension's bridge is on the page, or arrives within `timeoutMs`; false if not. */
+export function waitForExtension({ win = window, doc = document, timeoutMs = EXTENSION_WAIT_MS } = {}) {
+  if (extensionIsHere(doc)) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    let stop = () => {}
+    const timer = setTimeout(() => {
+      stop()
+      resolve(extensionIsHere(doc))
+    }, timeoutMs)
+    stop = onExtensionReady(() => {
+      clearTimeout(timer)
+      stop()
+      resolve(true)
+    }, win)
+  })
+}
+
 export function askExtensionToSync({ win = window, timeoutMs = SYNC_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     const id = newId()

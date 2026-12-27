@@ -171,6 +171,22 @@ test("the dashboard tabs that were already open get the bridge after an install"
   assert.deepEqual(bridges.map((r) => r.target.tabId), [4]);
 });
 
+// Found in the review of PR 147: after a restart, Chrome brings the dashboard back before this worker
+// listens for pages, so the page had no bridge and said the extension was not installed.
+test("when Chrome starts, the tabs it brought back get the bridge, before Moodle is asked anything", async (t) => {
+  const order = [];
+  const bg = await start(t, { tabs: { open: [{ id: 4, url: "http://localhost:3000/" }, { id: 5, url: "http://localhost:5173/calendar", discarded: true }] } });
+  bg.chrome.scripting.executeScript = async (injection) => {
+    if (injection.files && injection.files.includes("dashboard_bridge.js")) order.push(`bridge ${injection.target.tabId}`);
+    return [{ result: true }];
+  };
+  const fetchBefore = bg.chrome.cookies.getAll;
+  bg.chrome.cookies.getAll = async (...args) => { order.push("session check"); return fetchBefore(...args); };
+  await bg.listeners.startup();
+  assert.deepEqual(order.filter((x) => x.startsWith("bridge")), ["bridge 4"], "the open dashboard, not the discarded one");
+  assert.ok(order.indexOf("bridge 4") < order.indexOf("session check"), order.join(", "));
+});
+
 test("messages.js knows DASHBOARD_SYNC", () => {
   assert.equal(Messages.validate({ type: MSG.DASHBOARD_SYNC }), null);
 });
