@@ -75,3 +75,12 @@ describe('DeadlineFilter in each language', () => {
     expect(from).toHaveValue('24/12/2026')
   })
 })
+
+describe('the hidden picker input (review of PR 166)', () => {
+  it('keeps its 1px size even inside the filter bar, so a phone page does not scroll sideways', () => {
+    render(<DateField value="" onChange={vi.fn()} />)
+    const hidden = document.querySelector('input[type="date"]')
+    expect(hidden).toHaveClass('visually-hidden')
+    expect(hidden.style.width).toBe('1px')
+  })
+})

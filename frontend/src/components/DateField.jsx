@@ -28,6 +28,9 @@ export function fromDayFirst(text) {
 
 // Inline, so the first page's CSS stays inside its budget (US 4.1.2).
 const ROOM_FOR_BUTTON = { paddingInlineEnd: '2.4rem' }
+// The hidden date input must stay 1px wide: `.filter-custom input` (more specific than .visually-hidden)
+// would make it a full-width box that pushes the page sideways on a phone.
+const ONE_PIXEL = { width: '1px', padding: 0, border: 0 }
 const PICKER_BUTTON = { position: 'absolute', insetInlineEnd: '0.3rem', top: '50%', transform: 'translateY(-50%)' }
 
 export default function DateField({ value, min, max, onChange }) {
@@ -65,6 +68,7 @@ export default function DateField({ value, min, max, onChange }) {
         ref={picker}
         type="date"
         className="visually-hidden"
+        style={ONE_PIXEL}
         tabIndex={-1}
         aria-hidden="true"
         value={value}
