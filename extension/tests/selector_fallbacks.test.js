@@ -9,7 +9,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
-const S = require("../dom_scraper.js");
+const S = require("./helpers/steady_scraper.js"); // dom_scraper.js, whatever the machine's speed
 const { MSG, validate } = require("../messages.js");
 const { loadBackground, flush } = require("./helpers/background_harness.js");
 
