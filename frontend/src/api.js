@@ -238,6 +238,25 @@ export async function fetchCalendarUpdates(accessToken) {
   return response.json()
 }
 
+/**
+ * POST /api/tasks/seen (AB#661): the student looked at these new and changed tasks ("Show all" or × on
+ * the "New from Moodle" notice), so it does not show them again.
+ */
+export async function markTasksSeen(accessToken, moodleIds) {
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/tasks/seen`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moodle_ids: moodleIds }),
+    })
+  } catch {
+    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  }
+  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+  if (!response.ok) throw new ApiError(response.status, 'Could not save that. Please try again.')
+}
+
 /** POST /api/tasks/calendar/updates/seen (US 4.4.4): the student dismissed the notice. */
 export async function markCalendarUpdatesSeen(accessToken) {
   let response

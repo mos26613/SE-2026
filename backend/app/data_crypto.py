@@ -147,3 +147,6 @@ class EncryptingStore:
 
     def empty_trash(self, user_id: str, before) -> None:
         self._store.empty_trash(user_id, before)
+
+    def mark_seen(self, user_id: str, moodle_ids: list[str]) -> None:
+        self._store.mark_seen(user_id, moodle_ids)

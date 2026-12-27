@@ -22,7 +22,7 @@ from .search import matches, title_rank
 # The tasks columns we write. Must match the Supabase table.
 COLUMNS = [
     "moodle_id", "title", "moodle_course_id", "description", "due_date", "moodle_url",
-    "is_relevant", "ai_category", "ai_priority", "ai_summary", "is_modified", "synced_at",
+    "is_relevant", "ai_category", "ai_priority", "ai_summary", "is_modified", "synced_at", "unseen",
 ]
 
 # What we read back to tell whether an incoming task changed (see change_detection.py).
@@ -32,9 +32,11 @@ COLUMNS = [
 # They come from supabase/migrations/20261203180000_task_notes.sql: without it every sync fails.
 # notes_encrypted (US 3.4.3, migration 20261208203049_encrypted_notes.sql) holds the notes now;
 # data_crypto.EncryptingStore decrypts it. The plain notes column is only read for old rows.
+# unseen (AB#661, migration 20261227180000_task_unseen.sql): a new task that changes before the student
+# saw it stays 'new'. Without the migration every sync fails, like notes above.
 COMPARE_COLUMNS = (
     "moodle_id,title,description,due_date,moodle_url,moodle_course_id,ai_category,"
-    "is_relevant,notes,notes_encrypted,previous_due_date,deadline_change_pending"
+    "is_relevant,notes,notes_encrypted,previous_due_date,deadline_change_pending,unseen"
 )
 
 
@@ -63,6 +65,7 @@ class TaskStore(Protocol):
     def update_task(self, user_id: str, moodle_id: str, changes: dict) -> TaskOut | None: ...
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]: ...
     def empty_trash(self, user_id: str, before: datetime) -> None: ...
+    def mark_seen(self, user_id: str, moodle_ids: list[str]) -> None: ...
     def last_synced_at(self, user_id: str) -> datetime | None: ...
     def set_last_synced_at(self, user_id: str, when: datetime) -> None: ...
 
@@ -125,6 +128,12 @@ class MemoryStore:
         for row in self._data.get(user_id, {}).values():
             if row.get("status") == "dismissed" and datetime.fromisoformat(row["trashed_at"]) < before:
                 row["hidden"] = True
+
+    def mark_seen(self, user_id: str, moodle_ids: list[str]) -> None:
+        mine = self._data.get(user_id, {})
+        for moodle_id in moodle_ids:
+            if moodle_id in mine:
+                mine[moodle_id]["unseen"] = None
 
     def search_tasks(self, user_id: str, terms: list[str], include_filtered: bool, limit: int) -> list[TaskOut]:
         """The same rules as search_tasks() in Postgres, without its full-text rank (see search.py)."""
@@ -287,6 +296,17 @@ class SupabaseStore:
         row = res.data[0]
         course = row.pop(self._courses, None) or {}
         return TaskOut(**row, course_name=course.get("name"))
+
+    def mark_seen(self, user_id: str, moodle_ids: list[str]) -> None:
+        """The student looked at these new and changed tasks (AB#661): they are not "unseen" any more."""
+        for ids in _fit_in_url(moodle_ids):
+            (
+                self._client.table(self._table)
+                .update({"unseen": None})
+                .eq("user_id", user_id)
+                .in_("moodle_id", ids)
+                .execute()
+            )
 
     def empty_trash(self, user_id: str, before: datetime) -> None:
         """Hide every task that was moved to the trash before `before` (US 4.1.6, see trash.py)."""
