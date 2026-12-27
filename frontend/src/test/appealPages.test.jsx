@@ -50,20 +50,22 @@ async function fillTexts(user) {
   await user.type(screen.getByLabelText('Course'), 'Data Structures')
   await user.type(screen.getByLabelText('Assignment or exam'), 'Midterm')
   await user.type(screen.getByLabelText("The grader's comments"), 'Missing proof.')
-  await user.type(screen.getByLabelText('My answer'), 'See page 2.')
+  await user.type(screen.getByLabelText('Why I think I deserve the points'), 'See page 2.')
 }
 
-/** Attach a two-page file through the embedded marking and confirm screens. */
-async function attachTwoPages(user, { confirm = true } = {}) {
+const fileInput = () => document.querySelector('input[type="file"]')
+const pdf = (name) => new File(['%PDF'], name, { type: 'application/pdf' })
+
+/**
+ * Attach a two-page file through the embedded marking screen. The pages are confirmed once, on the
+ * appeal's own review step (Bug AB#640), so Continue goes straight back to the form.
+ */
+async function attachTwoPages(user) {
   await user.click(screen.getByRole('button', { name: 'Attach exam pages' }))
   await screen.findByRole('heading', { name: 'Attach exam pages' })
-  await user.upload(document.querySelector('input[type="file"]'), new File(['%PDF'], 'dana_cohen_exam.pdf', { type: 'application/pdf' }))
+  await user.upload(fileInput(), pdf('dana_cohen_exam.pdf'))
   await screen.findByAltText('Page 1')
   await user.click(screen.getByRole('button', { name: 'Continue' }))
-  await screen.findByRole('button', { name: 'Confirm these pages' })
-  if (!confirm) return
-  await user.click(screen.getByRole('checkbox'))
-  await user.click(screen.getByRole('button', { name: 'Confirm these pages' }))
   await screen.findByRole('region', { name: 'Exam pages' })
 }
 
@@ -105,12 +107,12 @@ describe('Attach exam pages to the appeal (US 5.4.5)', () => {
     const attached = screen.getByRole('region', { name: 'Exam pages' })
     expect(within(attached).getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['blob:flat-1', 'blob:flat-2'])
     expect(attached).toHaveTextContent('2 pages are attached')
-    expect(screen.getByLabelText('My answer')).toHaveValue('See page 2.') // the texts were kept
+    expect(screen.getByLabelText('Why I think I deserve the points')).toHaveValue('See page 2.') // the texts were kept
 
     await user.click(screen.getByRole('button', { name: 'Review before sending' }))
     const review = screen.getByRole('region', { name: 'Review before sending' })
     expect(within(review).getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['blob:flat-1', 'blob:flat-2'])
-    expect(api.appealCalls()).toHaveLength(0) // nothing sent before the second confirmation
+    expect(api.appealCalls()).toHaveLength(0) // nothing sent before the confirmation
 
     await user.click(within(review).getByRole('checkbox'))
     await user.click(within(review).getByRole('button', { name: 'Send for analysis' }))
@@ -143,7 +145,7 @@ describe('Attach exam pages to the appeal (US 5.4.5)', () => {
     await attachTwoPages(user)
     releaseFlattened.mockClear()
     await user.click(screen.getByRole('button', { name: 'Remove the pages' }))
-    expect(releaseFlattened).toHaveBeenCalledWith([flat(1), flat(2)])
+    expect(releaseFlattened.mock.calls[0][0].map((page) => page.url)).toEqual(['blob:flat-1', 'blob:flat-2'])
     expect(screen.getByRole('button', { name: 'Attach exam pages' })).toBeInTheDocument()
   })
 
@@ -157,6 +159,189 @@ describe('Attach exam pages to the appeal (US 5.4.5)', () => {
     await user.click(screen.getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: 'Send for analysis' }))
     expect(await screen.findByText(/text or metadata in it/)).toBeInTheDocument()
+  })
+})
+
+describe('Exam pages, Bug AB#640', () => {
+  it('asks for the responsibility statement once: on the review step, not when attaching', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Attach exam pages' }))
+    await user.upload(fileInput(), pdf('exam.pdf'))
+    await screen.findByAltText('Page 1')
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByRole('region', { name: 'Exam pages' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm these pages' })).not.toBeInTheDocument()
+  })
+
+  it('another file adds its pages instead of replacing the first, and lists the files without sending their names', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Attach exam pages' }))
+    await user.upload(fileInput(), pdf('questions.pdf'))
+    await screen.findByText('Page 1 of 2')
+    loadPages.mockResolvedValueOnce([original(3)])
+    await user.upload(fileInput(), pdf('my_answer.pdf'))
+    expect(await screen.findByText('Page 3 of 3')).toBeInTheDocument() // the new page is shown
+    const files = screen.getByRole('list', { name: 'Chosen files' })
+    expect(files).toHaveTextContent('questions.pdf · 2 pages')
+    expect(files).toHaveTextContent('my_answer.pdf · 1 page')
+    expect(screen.queryByText('No file chosen')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByRole('region', { name: 'Exam pages' })
+    const sent = flattenPages.mock.calls[0][0]
+    expect(sent.map((p) => p.url)).toEqual(['blob:orig-1', 'blob:orig-2', 'blob:orig-3'])
+    expect(JSON.stringify(sent)).not.toMatch(/questions|my_answer/) // the names stay on this screen
+  })
+
+  it('a page that is not needed can be removed, and is not sent', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Attach exam pages' }))
+    await user.upload(fileInput(), pdf('exam.pdf'))
+    await screen.findByText('Page 1 of 2')
+    await user.click(screen.getByRole('button', { name: 'Remove this page (it will not be sent)' }))
+    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByRole('region', { name: 'Exam pages' })
+    expect(flattenPages.mock.calls[0][0].map((p) => p.url)).toEqual(['blob:orig-2'])
+  })
+
+  it('with the pages, an empty comments or answer field is not shown on the review (review of PR 154)', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(screen.getByLabelText('Course'), 'Data Structures')
+    await user.type(screen.getByLabelText('Assignment or exam'), 'Midterm')
+    await user.type(screen.getByLabelText('Why I think I deserve the points'), 'See page 2.')
+    await attachTwoPages(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    const sent = document.querySelector('.appeal-sent')
+    expect([...sent.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual([
+      'Course', 'Assignment', 'Why I think I deserve the points',
+    ])
+    expect([...sent.querySelectorAll('dd')].map((dd) => dd.textContent)).toEqual(['Data Structures', 'Midterm', 'See page 2.'])
+  })
+
+  it('a page can be removed from the attached pages on the form, and does not come back on "Edit or add pages"', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await attachTwoPages(user)
+    releaseFlattened.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Remove page 1' })) // × removes it at once
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const attached = screen.getByRole('region', { name: 'Exam pages' })
+    expect(within(attached).getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['blob:flat-2'])
+    expect(releaseFlattened).toHaveBeenCalledWith([expect.objectContaining({ url: 'blob:flat-1' })])
+    await user.click(screen.getByRole('button', { name: 'Edit or add pages' }))
+    expect(await screen.findByText('Page 1 of 1')).toBeInTheDocument() // taken off the marking screen too
+  })
+
+  it('a page can be removed on the review step, where all the pages are seen, and is not sent', async () => {
+    const api = mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await fillTexts(user)
+    await attachTwoPages(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    const review = screen.getByRole('region', { name: 'Review before sending' })
+    await user.click(within(review).getByRole('button', { name: 'Remove page 2' }))
+    expect(within(review).getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['blob:flat-1'])
+    // The last page can't be removed here: that would be a different appeal (text only).
+    expect(within(review).queryByRole('button', { name: /Remove page/ })).not.toBeInTheDocument()
+    await user.click(within(review).getByRole('checkbox'))
+    await user.click(within(review).getByRole('button', { name: 'Send for analysis' }))
+    await screen.findByText('Ground 1: page 2 shows the proof.')
+    expect(JSON.parse(api.appealCalls()[0][1].body).pages.map((x) => atob(x))).toEqual(['png-1'])
+  })
+
+  it('removing the last attached page on the form removes the pages', async () => {
+    mockApi()
+    loadPages.mockResolvedValueOnce([original(1)])
+    const user = userEvent.setup()
+    renderPage()
+    await attachTwoPages(user) // one page here
+    await user.click(screen.getByRole('button', { name: 'Remove page 1' }))
+    expect(screen.getByRole('button', { name: 'Attach exam pages' })).toBeInTheDocument()
+  })
+
+  it('a page opens large when clicked, and "Keep the page" keeps it', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await attachTwoPages(user)
+    await user.click(screen.getByRole('button', { name: 'Attached page 2 of 2' }))
+    const preview = screen.getByRole('dialog', { name: 'Page 2' })
+    await user.click(within(preview).getByRole('button', { name: 'Keep the page' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Exam pages' })).getAllByRole('img')).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Attached page 1 of 2' }))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // From the large view the page can be removed too.
+    await user.click(screen.getByRole('button', { name: 'Attached page 1 of 2' }))
+    const large = screen.getByRole('dialog', { name: 'Page 1' })
+    expect(within(large).getByRole('img')).toHaveAttribute('src', 'blob:flat-1')
+    await user.click(within(large).getByRole('button', { name: 'Remove the page' }))
+    expect(within(screen.getByRole('region', { name: 'Exam pages' })).getAllByRole('img').map((img) => img.getAttribute('src'))).toEqual(['blob:flat-2'])
+  })
+
+  it('on the review step a page opens large when clicked', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await fillTexts(user)
+    await attachTwoPages(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    await user.click(screen.getByRole('button', { name: 'Page 2 of 2, as it will be sent' }))
+    const large = screen.getByRole('dialog', { name: 'Page 2' })
+    await user.click(within(large).getByRole('button', { name: 'Keep the page' }))
+    expect(within(screen.getByRole('region', { name: 'Review before sending' })).getAllByRole('img')).toHaveLength(2)
+  })
+
+  it('"Edit or add pages" comes back to the same pages', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await attachTwoPages(user)
+    await user.click(screen.getByRole('button', { name: 'Edit or add pages' }))
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
+    expect(loadPages).toHaveBeenCalledTimes(1) // not chosen again
+  })
+
+  it('with pages attached, the comments and the answer are optional, and old errors are cleared', async () => {
+    const api = mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    expect(screen.getAllByRole('alert').length).toBe(4) // all four are required without pages
+    await attachTwoPages(user)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Course'), 'Infi 1')
+    await user.type(screen.getByLabelText('Assignment or exam'), 'Exercise 5')
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    const review = screen.getByRole('region', { name: 'Review before sending' })
+    await user.click(within(review).getByRole('checkbox'))
+    await user.click(within(review).getByRole('button', { name: 'Send for analysis' }))
+    await screen.findByText('Ground 1: page 2 shows the proof.')
+    expect(JSON.parse(api.appealCalls()[0][1].body)).toMatchObject({ grader_comments: '', my_answer: '' })
+  })
+
+  it('still asks for the course and the assignment with pages attached', async () => {
+    mockApi()
+    const user = userEvent.setup()
+    renderPage()
+    await attachTwoPages(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      'Please fill in the course.', 'Please fill in the assignment.',
+    ])
   })
 })
 
