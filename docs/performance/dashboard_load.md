@@ -124,5 +124,12 @@ sign-in is not configured on the development machine. The indexes for this query
 
 - **The budget fails:** a big library was probably imported on the dashboard or login page. Load it with
   `lazy(() => import(...))`, like `AssistantText` (KaTeX) and the PDF reader.
+- **The CSS budget fails:** styles for a page that loads later are probably in `styles.css` or `theme.css`, which
+  load with the first page. Put them in `frontend/src/lazyPages.css` (or in a CSS file of their own, imported by
+  the lazily loaded component, like `SyncNowButton.css`). In December 2026 the first page was at 9.95 of 10 kB;
+  moving the rules of the calendar, Google Calendar, export, appeal, hiding details, sign-up, trash and the
+  assistant's answers to `lazyPages.css` brought it to 7.7 kB (AB#634). Keep the order of the rules there: the
+  file has them in their old order, and a copy of a shared global rule where it named those pages' classes, so
+  no rule wins over one that used to win over it. Check the pages by eye after a move, in both languages.
 - **The API part is slow:** check the query plan ([indexing.md](indexing.md)), and whether the
   `/api/dashboard` answer is still gzipped (`Content-Encoding: gzip` in the Network tab).

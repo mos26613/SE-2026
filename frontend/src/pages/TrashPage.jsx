@@ -9,6 +9,7 @@ import { supabase } from '../supabase'
 import { displayCourseName } from '../tasks/courseName'
 import { inTrash } from '../tasks/sections'
 import './TrashPage.css'
+import '../lazyPages.css'
 
 /**
  * The trash (User Story 4.1.6, AB#639): the tasks the student moved off the dashboard, the last one

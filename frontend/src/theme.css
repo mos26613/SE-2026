@@ -65,7 +65,6 @@ a:hover { text-decoration-thickness: 2px; }
 ::selection { background: var(--accent); color: var(--on-accent); }
 
 /* Every page in the same centred frame. The calendar page had none and ran edge to edge. */
-.calendar-page { max-width: 1120px; margin: 0 auto; padding: 0 16px 5rem; }
 .dashboard-header { padding-top: 0.75rem; }
 
 /* --- Buttons ------------------------------------------------------------------------------- */
@@ -98,15 +97,8 @@ button:active:not(:disabled) { transform: translateY(1px); }
   background: var(--accent-soft);
   border-color: var(--accent);
 }
-.calendar-nav button { min-width: 2.5rem; }
 .tabs [role="tab"] { border-radius: 999px; }
 .tabs [role="tab"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-
-/* Month / Week: one segmented control, like the deadline filter. */
-.view-toggle { display: inline-flex; padding: 3px; gap: 3px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-sm); }
-.view-toggle button { background: transparent; color: var(--text); border-color: transparent; box-shadow: none; border-radius: 9px; padding: 0.35rem 0.9rem; }
-.view-toggle button:hover:not([aria-pressed="true"]) { background: var(--accent-soft); }
-.view-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
 
 /* The assistant's corner button. */
 .chat-toggle { background: var(--brand); color: #ffffff; border: 0; padding: 0.75rem 1.3rem; box-shadow: 0 8px 24px rgb(79 70 229 / 0.35); }
@@ -137,7 +129,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 input[type="file"] { font: inherit; color: var(--muted); }
 input[type="file"]::file-selector-button { font: inherit; font-weight: 600; margin-inline-end: 0.75rem; padding: 0.45rem 0.9rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--accent); cursor: pointer; }
 :where([data-theme="dark"]) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover, :where([data-theme="dark"]) select:hover, :where([data-theme="dark"]) textarea:hover { border-color: #3d4570; }
-
 
 /* --- Cards --------------------------------------------------------------------------------- */
 .widget, .task-card, .status, .google-panel, .calendar-status, .text-preview, .bulk-list, .google-notice {
@@ -174,25 +165,13 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .filter-range:hover:not([aria-pressed="true"]) { background: var(--accent-soft); }
 .filter-range[aria-pressed="true"] { background: var(--accent); color: var(--card); font-weight: 600; }
 .course-filter select { min-width: 12rem; }
-
-/* --- Calendar ------------------------------------------------------------------------------ */
-.calendar-grid { border-collapse: separate; border-spacing: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-sm); }
-.calendar-grid th { padding: 0.6rem 0.4rem; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.75rem; border-bottom: 1px solid var(--border); }
-.calendar-day { border: 0; border-inline-end: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.calendar-grid tr > .calendar-day:last-child { border-inline-end: 0; }
-.calendar-grid tbody tr:last-child .calendar-day { border-bottom: 0; }
 .calendar-day.today .day-number { background: var(--accent); color: var(--on-accent); padding: 0.05rem 0.45rem; }
-.calendar-event { background: var(--accent-soft); color: var(--text); border-radius: 6px; border-inline-start: 3px solid var(--accent); }
-.calendar-event:hover { filter: brightness(0.96); }
-.task-dialog { border-radius: var(--radius); box-shadow: var(--shadow-md); }
-.dialog-backdrop { background: rgb(14 17 32 / 0.45); backdrop-filter: blur(2px); }
 
 /* Badges a little rounder and softer. */
 .urgency-badge { letter-spacing: 0.01em; }
 .task-card mark { border-radius: 4px; }
 
 @media (max-width: 599px) {
-  .calendar-page { padding: 0 12px 5rem; }
   .widget { padding: 0.75rem; }
   .widget-count { font-size: 1.6rem; }
 }
@@ -204,14 +183,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .app-title h1 { margin: 0; font-size: 2rem; line-height: 1.1; }
 .app-name { margin: 0 0 0.1rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
 .brand-mark { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--brand); color: #ffffff; font-size: 1.55rem; box-shadow: 0 6px 16px rgb(79 70 229 / 0.35); transform: rotate(-4deg); }
-
-
-/* The Calendar page's Export tab: the two exports as buttons with icons, side by side. */
-.export-menu { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.5rem 0 1rem; }
-.export-option { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.7rem 1.1rem; background: var(--card); color: var(--text); border-color: var(--border); font-weight: 500; }
 .export-option .icon { color: var(--accent); font-size: 1.15em; }
-.export-option:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
-.export-error { flex-basis: 100%; }
 
 .widget-icon { position: absolute; top: 0.9rem; inset-inline-end: 0.9rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 1.15rem; }
 .widget-alert .widget-icon { background: #fdecea; color: var(--danger); }
@@ -233,9 +205,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 /* "← Back to …" on its own line above the page title, whatever its place in the header. */
 .dashboard-header > .back-link { order: -1; flex-shrink: 0; white-space: nowrap; margin-inline-end: 100%; } /* a line of its own */
 .app-header > .back-link { grid-column: 1 / -1; }
-.back-link { display: inline-flex; align-items: center; gap: 0.4rem; justify-self: start; align-self: flex-start; width: max-content; margin-bottom: -0.5rem; padding-block: 0.3rem; padding-inline: 0.55rem 0.75rem; border-radius: 999px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--accent); font-size: 0.9rem; font-weight: 600; text-decoration: none; transition: background-color 0.15s, border-color 0.15s; }
 .back-link .icon { transition: transform 0.15s; }
-.back-link:hover { background: var(--accent-soft); border-color: var(--accent); }
 .back-link:hover .icon { transform: translateX(-3px); }
 .dashboard-header h1 { margin-bottom: 0.5rem; }
 
@@ -300,13 +270,8 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .password-toggle:active:not(:disabled) { transform: translateY(-50%); }
 /* Sign-up checks while typing (Bug AB#605): one message under each field, and the rules as a checklist. */
 .signup-form .field { display: grid; gap: 0.3rem; }
-.field-message { margin: 0; font-size: 0.85rem; }
 .field-message.hint { color: var(--muted); }
-.ok-text { color: var(--ok); }
-.password-rules { list-style: none; margin: 0.1rem 0 0; padding: 0; display: grid; gap: 0.15rem; font-size: 0.85rem; color: var(--muted); }
 .password-rules li.ok { color: var(--ok); }
-.signup-form input:disabled { opacity: 0.55; cursor: not-allowed; }
-
 
 .course-filter { position: relative; }
 .course-select { display: inline-block; position: relative; }
@@ -386,31 +351,11 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
   .task-toolbar .course-select { width: 100%; }
 }
 
-/* ---------- Bug AB#625: the Appeal, Hide personal information and Calendar pages ---------- */
-/* Page title with an icon tile, like the dashboard's logo. */
-.page-title { display: flex; align-items: center; gap: 0.8rem; margin: 0.6rem 0 1rem; }
-.page-title h1 { margin: 0; }
-.page-title-icon { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--brand); color: #ffffff; font-size: 1.4rem; box-shadow: 0 6px 16px rgb(79 70 229 / 0.3); }
-@media (max-width: 599px) { .page-title-icon { width: 38px; height: 38px; font-size: 1.15rem; border-radius: 12px; } }
-
-/* Buttons with an icon: the main one and an outline secondary one. */
-.primary-button, .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; }
-.primary-button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: var(--shadow-md); }
-.secondary-button { background: var(--card); color: var(--accent); border: 1px solid var(--border); }
-.secondary-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
-.secondary-button:disabled { background: var(--card); color: var(--muted); opacity: 0.7; }
-
 /* The appeal form in a card; the exam pages in a dashed box. */
-.page-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 1.4rem 1.5rem; }
 .appeal form.page-card { gap: 1.25rem; }
 .appeal form.page-card > .summary:first-child { margin: 0; padding: 0.75rem 1rem; border-radius: 10px; background: var(--accent-soft); color: var(--text); }
-.appeal-field > label, .text-marker > label { font-weight: 600; }
-.text-marker .marker-actions { justify-content: space-between; }
-.appeal-pages { border: 1.5px dashed var(--border); border-radius: 12px; padding: 1rem 1.1rem; background: var(--bg); }
-.appeal-pages > .secondary-button { justify-self: start; }
 .appeal .marker-footer { margin: 0; padding-top: 1rem; border-top: 1px solid var(--border); }
 @media (max-width: 599px) {
-  .page-card { padding: 1rem; }
   .appeal .marker-footer { flex-direction: column; align-items: stretch; gap: 0.6rem; }
 }
 
@@ -418,17 +363,9 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .redaction .tabs { display: inline-flex; gap: 3px; padding: 3px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-sm); }
 .redaction .tabs [role="tab"] { border: 0; border-radius: 9px; box-shadow: none; background: transparent; color: var(--text); padding: 0.4rem 1.1rem; }
 .redaction .tabs [role="tab"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
-.file-pick { justify-items: center; text-align: center; padding: 1.6rem 1rem; border: 2px dashed var(--border); border-radius: var(--radius); background: var(--card); cursor: pointer; transition: border-color 0.15s, background-color 0.15s; }
-.file-pick:hover { border-color: var(--accent); background: var(--accent-soft); }
-.file-pick-icon { font-size: 1.8rem; color: var(--accent); }
 
 /* Calendar: icons on the tabs, the Export tab in a card, a button instead of a raw link. */
-.calendar-tab { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--muted); }
 .calendar-tab .icon { font-size: 1.05em; }
-.calendar-tab.active { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
-.export-tab { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 1.3rem 1.5rem; }
-.export-tab h2 { display: flex; align-items: center; gap: 0.5rem; margin-top: 0; }
-.section-icon { color: var(--accent); }
 .export-tab .hint { margin-bottom: 0; }
 .tab-links .page-button { font-size: 0.95rem; }
 
@@ -492,8 +429,6 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 .calendar-add.icon-button { background: transparent; border-color: transparent; color: var(--muted); font-size: 1.15rem; }
 .calendar-add.icon-button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 .in-calendar-badge { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; color: var(--ok); font-size: 1.15rem; }
-.pill-button { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.85rem; border-radius: 999px; background: var(--card); color: var(--accent); border: 1px solid var(--border); box-shadow: none; font-size: 0.88rem; }
-.pill-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 
 /* The ⋯ menu: a small card that opens upward from the button, over the card itself. */
 .more-menu { position: relative; }

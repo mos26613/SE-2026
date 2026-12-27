@@ -4,6 +4,7 @@ import { emailProblem, passwordProblem, signUp } from '../api'
 import PasswordInput from '../components/PasswordInput'
 import LanguageToggle from '../components/LanguageToggle'
 import { useT } from '../i18n'
+import '../lazyPages.css'
 
 // US 1.1.5 (AB#580): a new student creates an account from the dashboard. The endpoint is
 // POST /api/auth/signup (US 1.1.1); Supabase then emails a link to confirm the address, and the
