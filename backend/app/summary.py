@@ -55,6 +55,11 @@ class DashboardData(BaseModel):
     hidden_by_ai: int = Field(
         0, ge=0, description="Tasks not in `tasks` because Gemini marked them not relevant. The Trash page lists them"
     )
+    unseen_hidden: list[str] = Field(
+        default_factory=list,
+        description="moodle_id of the new or changed tasks the AI hid that the student has not looked at yet "
+        "(AB#661); the others are the tasks in `tasks` with `unseen`",
+    )
     last_synced_at: Optional[datetime] = Field(
         None,
         description="When the student last synced with Moodle, even if nothing had changed (Bug AB#637). "

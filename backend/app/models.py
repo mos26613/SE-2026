@@ -128,6 +128,9 @@ class TaskOut(BaseModel):
         None, description="When the student moved the task to the trash (status 'dismissed', US 4.1.6)"
     )
     is_modified: bool = Field(False, description="The details changed on Moodle after we first saved the task")
+    unseen: Optional[Literal["new", "changed"]] = Field(
+        None, description="New or changed on Moodle since the student last looked (AB#661); null when not"
+    )
     notes: Optional[str] = Field(None, description="The student's own notes. The sync never changes them (US 3.3.3)")
     # The stored ciphertext of the notes (US 3.4.3, data_crypto.py). Never sent to the dashboard.
     notes_encrypted: Optional[str] = Field(None, exclude=True)
@@ -151,6 +154,21 @@ class CourseOut(BaseModel):
     name: str
     moodle_course_id: Optional[int] = None
     task_count: int = Field(..., ge=0, description="How many of the student's tasks belong to this course")
+
+
+class SeenTasks(BaseModel):
+    """POST /api/tasks/seen (AB#661): the new and changed tasks the dashboard showed the student."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    moodle_ids: list[str] = Field(..., max_length=1000)
+
+    @field_validator("moodle_ids")
+    @classmethod
+    def _ids(cls, ids: list[str]) -> list[str]:
+        if any(not i or len(i) > 100 for i in ids):
+            raise ValueError("Each moodle_id has 1 to 100 characters")
+        return ids
 
 
 # The longest note a student can save (the database checks the same limit).

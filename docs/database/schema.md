@@ -42,6 +42,7 @@ erDiagram
         timestamptz trashed_at "when it was moved to the trash"
         boolean hidden "deleted from the trash, never shown again"
         boolean is_modified
+        text unseen "new or changed since the student last looked (AB#661)"
         boolean is_relevant
         text ai_category
         smallint ai_priority "1 to 5"
