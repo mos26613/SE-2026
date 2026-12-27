@@ -13,6 +13,7 @@ tasks are saved without AI fields.
 """
 import json
 import logging
+from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -26,7 +27,7 @@ log = logging.getLogger(__name__)
 # The instructions live in app/prompts/task-filter/ (US 5.1.4); this is the active version.
 SYSTEM_PROMPT = prompts.load("task-filter").text
 
-_results_adapter = TypeAdapter(list[AIResult])
+_results_adapter = TypeAdapter(list[Any])  # each item is checked on its own, in _valid_results
 
 # How long to wait before the gateway's one retry when Google is busy (tests set it to 0).
 RETRY_DELAY_SECONDS = ai_gateway.DEFAULT_RETRY_DELAY_SECONDS
@@ -42,6 +43,18 @@ def _task_for_prompt(task: TaskIn, anon: Anonymizer) -> dict:
         "description": anon.anonymize((task.description or "")[:1500]),  # keep the prompt small
         "due_date": task.due_date.isoformat() if task.due_date else None,
     }
+
+
+def _valid_results(items: list[Any]) -> list[AIResult]:
+    """The results that can be used. An invalid one only loses its own task's AI fields (Bug AB#655)."""
+    valid = []
+    for item in items:
+        try:
+            valid.append(AIResult.model_validate(item))
+        except ValidationError as e:
+            # Only the fields and error types: the pydantic error would quote Gemini's answer (US 1.3.4).
+            log.warning("Gemini returned an invalid result for one task: %s", log_privacy.describe_error(e))
+    return valid
 
 
 def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResult]:
@@ -87,7 +100,7 @@ def classify_tasks(tasks: list[TaskIn], settings: Settings) -> dict[str, AIResul
                 response = call("")
             else:
                 raise
-        results = _results_adapter.validate_json(response.text or "[]")
+        results = _valid_results(_results_adapter.validate_json(response.text or "[]"))
     except ValidationError as e:
         # Only the fields and error types: the pydantic error would quote Gemini's answer (US 1.3.4).
         log.warning("Gemini returned data in an unexpected shape: %s", log_privacy.describe_error(e))

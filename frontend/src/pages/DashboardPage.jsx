@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { exportTaskToGoogle, fetchDashboard, updateTask } from '../api'
 import { supabase } from '../supabase'
@@ -22,6 +22,8 @@ import { displayCourseName } from '../tasks/courseName'
 import LanguageToggle from '../components/LanguageToggle'
 import ThemeSwitch from '../components/ThemeSwitch'
 import { dateFormatter, plural, t, useT } from '../i18n'
+// US 2.2.5 (AB#634): loaded after the dashboard, with its own CSS, so the first page stays within its budget.
+const SyncNowButton = lazy(() => import('../components/SyncNowButton'))
 
 const TIME = { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }
 
@@ -111,9 +113,9 @@ export default function DashboardPage({ token }) {
     loading.current = true
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      const { tasks, summary, calendar = null, last_synced_at: syncTime = null } = await fetchDashboard(token)
+      const { tasks, summary, calendar = null, last_synced_at: syncTime = null, hidden_by_ai: hiddenByAi = 0 } = await fetchDashboard(token)
       if (isOld()) return
-      setState({ status: 'ready', tasks, summary, calendar, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
+      setState({ status: 'ready', tasks, summary, calendar, hiddenByAi, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -207,7 +209,8 @@ export default function DashboardPage({ token }) {
   const now = new Date(useNow())
   // Tasks in the trash (US 4.1.6) are only on the Trash page; the dashboard shows how many there are.
   const listed = state.tasks.filter((t) => !inTrash(t))
-  const trashCount = state.tasks.length - listed.length
+  // The Trash page also lists what the AI marked as not relevant (Bug AB#655).
+  const trashCount = state.tasks.length - listed.length + (state.hiddenByAi ?? 0)
   const courses = coursesFromTasks(listed)
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
@@ -243,11 +246,22 @@ export default function DashboardPage({ token }) {
         {/* Bug AB#621: the sync badge and Sign out in the top corner; the pages as buttons
             of their own under the title. Bug AB#626: the language button next to Sign out. */}
         <div className="header-corner">
-          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
-          {state.status === 'ready' && syncedAt && (
-            <p className="last-synced" title={t('When your tasks were last checked on Moodle')}>
-              <span className="sync-dot" aria-hidden="true" />
-              {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). US 2.2.5 (AB#634):
+              the refresh icon in the same badge asks the extension to sync now, and its answer comes after
+              the time; the list, and the time, load again when it is done. */}
+          {state.status === 'ready' && (
+            <p className="last-synced" title={syncedAt ? t('When your tasks were last checked on Moodle') : undefined}>
+              {syncedAt && <span className="sync-dot" aria-hidden="true" />}
+              {syncedAt ? (
+                <>
+                  {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+                </>
+              ) : (
+                t('No sync from Moodle yet')
+              )}
+              <Suspense fallback={null}>
+                <SyncNowButton onSynced={load} />
+              </Suspense>
             </p>
           )}
           <LanguageToggle />
@@ -299,7 +313,7 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && state.tasks.length === 0 && (
+        {state.status === 'ready' && state.tasks.length === 0 && trashCount === 0 && (
           <div className="status empty">
             <h2>{t('No tasks yet')}</h2>
             <p>{t('Open Moodle in Chrome with the extension installed, and your assignments will appear here after the next sync.')}</p>

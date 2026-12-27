@@ -69,6 +69,9 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   const moodleFetches = [];
   const broadcasts = [];
   const alarms = {}; // the alarms that are set now: name -> minutes (US 2.2.4)
+  const created = []; // tabs the background opened: { url, active }
+  const removed = []; // ids of tabs the background closed
+  const updatedListeners = new Set();
   const badge = { text: "", color: null, title: null };
   const future = Date.now() / 1000 + 3600;
   // An array, so a test can change the cookie jar after loading (cookieList.splice(...)).
@@ -110,8 +113,24 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
       setTitle: ({ title }) => { badge.title = title; },
     },
     tabs: {
-      // With a url pattern: the Moodle tabs that are open. Otherwise the active tab.
-      query: async (query) => (query && query.url ? tabs.open || [] : [{ id: 7, url: activeUrl }]),
+      // With url patterns: the open tabs (tabs.open) whose address matches one. Otherwise the active tab.
+      query: async (query) => (query && query.url ? (tabs.open || []).filter((tab) => matchesAny(tab.url, query.url)) : [{ id: 7, url: activeUrl }]),
+      // A new tab (the dashboard's "Sync from Moodle" opens Moodle in the background, US 2.2.5). It
+      // "loads" right away, at tabs.createdUrl (Moodle) or tabs.redirectTo (e.g. Microsoft's sign-in).
+      create: async ({ url, active }) => {
+        const tab = { id: 9, url: tabs.redirectTo || url, active, status: "loading" };
+        created.push({ url, active });
+        if (!tabs.neverLoads) {
+          setImmediate(() => updatedListeners.forEach((fn) => fn(tab.id, { status: "complete" }, { ...tab, status: "complete" })));
+        }
+        return tab;
+      },
+      get: async (id) => ({ id, status: "loading" }),
+      remove: async (id) => { removed.push(id); },
+      onUpdated: {
+        addListener: (fn) => updatedListeners.add(fn),
+        removeListener: (fn) => updatedListeners.delete(fn),
+      },
       sendMessage: (id, msg, cb) => setImmediate(() => {
         if (tabs.noReceiver && tabs.noReceiver()) {
           chrome.runtime.lastError = { message: "Receiving end does not exist." };
@@ -150,7 +169,7 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
   const send = (message, url = "https://moodle.jct.ac.il/my/") =>
     new Promise((resolve) => {
       let answered = false;
-      const keepOpen = listeners.message(message, { tab: { url } }, (answer) => {
+      const keepOpen = listeners.message(message, { tab: { id: 7, url }, url }, (answer) => {
         answered = true;
         resolve(answer);
       });
@@ -162,7 +181,13 @@ async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jw
     delete globalThis.TaskHubKeyStore;
     fs.rmSync(dir, { recursive: true, force: true });
   };
-  return { send, storage, secrets, fetches, moodleFetches, broadcasts, listeners, chrome, alarms, badge, cookieList, restore };
+  return { send, storage, secrets, fetches, moodleFetches, broadcasts, listeners, chrome, alarms, badge, cookieList, created, removed, restore };
+}
+
+// Whether a URL matches one of Chrome's match patterns ("*://host/*", "http://localhost:3000/*").
+function matchesAny(url, patterns) {
+  const escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  return [].concat(patterns).some((pattern) => new RegExp(`^${escape(pattern).replace(/\*/g, ".*")}$`).test(String(url)));
 }
 
 // Waits until pending storage calls and listeners have run.

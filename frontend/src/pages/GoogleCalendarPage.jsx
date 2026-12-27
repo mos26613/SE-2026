@@ -6,6 +6,7 @@ import CalendarStatusPanel from '../components/CalendarStatusPanel'
 import BackLink from '../components/BackLink'
 import { t, useT } from '../i18n'
 import Icon from '../components/Icon'
+import '../lazyPages.css'
 
 /**
  * Connect or disconnect a Google account (User Story 4.4.1, AB#31). Page: /google, linked from the

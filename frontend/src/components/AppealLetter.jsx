@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BLANK_LABELS, fillBlanks, remainingBlanks, todayForLetter } from '../appeal/letter'
 import './AppealLetter.css'
 import { t, useT } from '../i18n'
+import '../lazyPages.css'
 
 const COPIED_FOR_MS = 4000
 

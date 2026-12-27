@@ -13,6 +13,7 @@ import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
 import { plural, t, useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * User Story 5.4.1 (AB#47): submit the grader's comments and my answer, so the assistant can

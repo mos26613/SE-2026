@@ -38,11 +38,14 @@ async function fetchAi(url, init, timeoutMs = AI_TIMEOUT_MS) {
   }
 }
 
-/** GET /api/tasks: the student's relevant tasks from all courses, soonest deadline first. */
-export async function fetchTasks(accessToken) {
+/**
+ * GET /api/tasks: the student's relevant tasks from all courses, soonest deadline first.
+ * `includeFiltered` adds the tasks the AI marked as not relevant (is_relevant: false), for the Trash page.
+ */
+export async function fetchTasks(accessToken, { includeFiltered = false } = {}) {
   let response
   try {
-    response = await fetch(`${API_URL}/api/tasks`, {
+    response = await fetch(`${API_URL}/api/tasks${includeFiltered ? '?include_filtered=true' : ''}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
   } catch {
@@ -81,7 +84,8 @@ export const MAX_NOTES_CHARS = 2000
 /**
  * PATCH /api/tasks/{moodle_id} (US 3.3.3, AB#418): save the student's notes, or hide the
  * "deadline changed" notice, change the status, or delete the task from the trash (US 4.1.6). `changes` is
- * { notes }, { acknowledge_deadline_change: true }, { status } or { hidden: true }.
+ * { notes }, { acknowledge_deadline_change: true }, { status }, { hidden: true }
+ * or { is_relevant: true } (bring back a task the AI hid).
  * Returns the task as saved.
  */
 export async function updateTask(accessToken, moodleId, changes) {

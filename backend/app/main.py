@@ -322,6 +322,12 @@ def sync_tasks(
     ai_results = sync_worker.classify_in_batches([t for t in unique if t.moodle_id in for_ai], settings)
     for row in rows:
         row.update(_ai_fields(ai_results.get(row["moodle_id"])))
+        # Gemini can hide a task only when it is first saved (Bug AB#655). One that is on the dashboard, or
+        # that the student restored from the trash, does not disappear: not because it changed on Moodle, and
+        # not because Gemini was unavailable when it was first saved and only answers now.
+        saved = stored.get(row["moodle_id"])
+        if "is_relevant" in row and saved is not None and saved.get("is_relevant", True):
+            row["is_relevant"] = True
     new_ids, modified_ids, refresh_ids = set(diff.new), set(diff.modified), set(diff.refresh)
 
     to_save = []
@@ -715,15 +721,17 @@ def dashboard(
     whether Google is connected and which tasks are already in the calendar.
     """
     try:
-        tasks = store.list_tasks(user.id, include_filtered=False)
+        everything = store.list_tasks(user.id, include_filtered=True)
     except Exception:
         log.exception("Reading tasks for the dashboard failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
+    tasks = [t for t in everything if t.is_relevant]
+    hidden_by_ai = sum(1 for t in everything if not t.is_relevant)
     # US 4.4.2: the Google Calendar state comes with the tasks, so the dashboard still loads with one
     # request. If it cannot be read, the tasks still load and the "Add to calendar" button is hidden.
     return DashboardData(
         tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id),
-        last_synced_at=_last_synced(store, user.id),
+        last_synced_at=_last_synced(store, user.id), hidden_by_ai=hidden_by_ai,
     )
 
 
