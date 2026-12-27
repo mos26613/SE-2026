@@ -164,7 +164,8 @@ class TaskUpdate(BaseModel):
     (Mark as done), "dismissed" (Move to trash: not relevant to me) or "open" (Reopen / Restore). The title,
     the description and the deadline come from Moodle: any other field is rejected. The sync never
     writes the status, so a task marked done or in the trash stays that way when Moodle changes it.
-    "open" also brings back a task the AI marked as not relevant (Bug AB#655).
+    `is_relevant` brings back a task the AI marked as not relevant and keeps its status (Bug AB#655);
+    "open" brings it back too, so a task restored from the trash is always on the dashboard.
     `hidden` (US 4.1.6) deletes the task from the trash: the row stays, and is never shown again.
     """
 
@@ -182,11 +183,15 @@ class TaskUpdate(BaseModel):
         None, description="true deletes the task from the trash for good; it cannot be undone"
     )
 
+    is_relevant: Optional[Literal[True]] = Field(
+        None, description="true brings back a task the AI marked as not relevant"
+    )
+
     @model_validator(mode="after")
     def _something_to_change(self) -> "TaskUpdate":
-        others = (self.acknowledge_deadline_change, self.status, self.hidden)
+        others = (self.acknowledge_deadline_change, self.status, self.hidden, self.is_relevant)
         if "notes" not in self.model_fields_set and all(value is None for value in others):
-            raise ValueError("Send notes, acknowledge_deadline_change, status or hidden")
+            raise ValueError("Send notes, acknowledge_deadline_change, status, hidden or is_relevant")
         if self.hidden and self.status not in (None, "dismissed"):
             raise ValueError("A deleted task stays in the trash: hidden can't be sent with another status")
         return self
@@ -202,8 +207,8 @@ class TaskUpdate(BaseModel):
             changes["status"] = self.status
             trashed = self.status == "dismissed"
             changes["trashed_at"] = datetime.now(timezone.utc).isoformat() if trashed else None
-            if self.status == "open":
-                changes["is_relevant"] = True  # restored: the student decides, not the AI (Bug AB#655)
+        if self.is_relevant or self.status == "open":
+            changes["is_relevant"] = True  # restored: the student decides, not the AI (Bug AB#655)
         if self.hidden:
             # Only a task in the trash can be hidden (the database checks it too).
             changes.update(status="dismissed", hidden=True)

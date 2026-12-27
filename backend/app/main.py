@@ -322,10 +322,11 @@ def sync_tasks(
     ai_results = sync_worker.classify_in_batches([t for t in unique if t.moodle_id in for_ai], settings)
     for row in rows:
         row.update(_ai_fields(ai_results.get(row["moodle_id"])))
-        # Gemini hides a task only the first time it sees it (Bug AB#655). One that is on the dashboard, or
-        # that the student restored from the trash, does not disappear because it changed on Moodle.
-        saved = stored.get(row["moodle_id"], {})
-        if "is_relevant" in row and saved.get("ai_category") is not None and saved.get("is_relevant"):
+        # Gemini can hide a task only when it is first saved (Bug AB#655). One that is on the dashboard, or
+        # that the student restored from the trash, does not disappear: not because it changed on Moodle, and
+        # not because Gemini was unavailable when it was first saved and only answers now.
+        saved = stored.get(row["moodle_id"])
+        if "is_relevant" in row and saved is not None and saved.get("is_relevant", True):
             row["is_relevant"] = True
     new_ids, modified_ids, refresh_ids = set(diff.new), set(diff.modified), set(diff.refresh)
 

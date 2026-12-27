@@ -93,7 +93,7 @@ describe('Trash page', () => {
     expect(within(screen.getByRole('list', { name: 'Tasks in the trash' })).getAllByRole('heading')).toHaveLength(2)
     expect(within(hidden).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
     await userEvent.click(within(hidden).getByRole('button', { name: 'Restore' }))
-    expect(patches(fetch)).toEqual([['http://api.test/api/tasks/4', { status: 'open' }]])
+    expect(patches(fetch)).toEqual([['http://api.test/api/tasks/4', { is_relevant: true }]])
     await waitFor(() => expect(screen.queryByText('Hidden by the AI')).not.toBeInTheDocument())
   })
 

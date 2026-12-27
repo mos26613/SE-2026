@@ -100,7 +100,7 @@ export default function TrashPage({ token }) {
               <button
                 type="button"
                 className="secondary-button"
-                onClick={() => change(task, { status: 'open' }, t('“{title}” is back on your dashboard.', { title: task.title }))}
+                onClick={() => change(task, inTrash(task) ? { status: 'open' } : { is_relevant: true }, t('“{title}” is back on your dashboard.', { title: task.title }))}
                 disabled={busy !== null}
               >
                 <Icon name="undo" />

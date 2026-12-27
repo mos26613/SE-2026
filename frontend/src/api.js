@@ -84,7 +84,8 @@ export const MAX_NOTES_CHARS = 2000
 /**
  * PATCH /api/tasks/{moodle_id} (US 3.3.3, AB#418): save the student's notes, or hide the
  * "deadline changed" notice, change the status, or delete the task from the trash (US 4.1.6). `changes` is
- * { notes }, { acknowledge_deadline_change: true }, { status } or { hidden: true }.
+ * { notes }, { acknowledge_deadline_change: true }, { status }, { hidden: true }
+ * or { is_relevant: true } (bring back a task the AI hid).
  * Returns the task as saved.
  */
 export async function updateTask(accessToken, moodleId, changes) {

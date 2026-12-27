@@ -188,7 +188,7 @@ def test_a_task_the_ai_hid_is_counted_and_can_be_restored_for_good(client, ai_sa
     (hidden,) = client.get("/api/tasks", params={"include_filtered": True}).json()
     assert (hidden["is_relevant"], hidden["status"]) == (False, "open")
 
-    assert patch(client, status="open").json()["is_relevant"] is True
+    assert patch(client, is_relevant=True).json()["is_relevant"] is True
     sync(client, title="Homework 3, corrected")  # the AI looks again and still says "not relevant"
     assert [t["title"] for t in tasks(client)] == ["Homework 3, corrected"]
     assert client.get("/api/dashboard").json()["hidden_by_ai"] == 0
@@ -199,6 +199,31 @@ def test_a_task_on_the_dashboard_is_not_hidden_when_it_changes_on_moodle(client,
     sync(client)
     ai_says["is_relevant"] = False
     assert sync(client, title="Homework 3, corrected")["filtered_out"] == 0
+    assert len(tasks(client)) == 1
+
+
+def test_a_task_saved_without_the_ai_is_not_hidden_by_a_later_answer(client, monkeypatch):
+    """Gemini was unavailable in the first sync, and says "not relevant" in the second. Nothing changed on Moodle."""
+    sync(client)
+    assert len(tasks(client)) == 1
+    monkeypatch.setattr(ai_filter, "classify_tasks", lambda batch, settings: {
+        t.moodle_id: AIResult(moodle_id=t.moodle_id, is_relevant=False, category="exam") for t in batch
+    })
+    sync(client)
+    assert [t["ai_category"] for t in tasks(client)] == ["exam"]  # it got the other AI fields
+
+
+def test_restoring_what_the_ai_hid_keeps_a_finished_task_finished(client, ai_says):
+    sync(client)
+    patch(client, status="done")
+    restored = patch(client, is_relevant=True).json()
+    assert (restored["status"], restored["is_relevant"]) == ("done", True)
+
+
+def test_restoring_from_the_trash_brings_back_a_task_the_ai_hid_too(client, ai_says):
+    sync(client)
+    patch(client, status="dismissed")
+    patch(client, status="open")
     assert len(tasks(client)) == 1
 
 

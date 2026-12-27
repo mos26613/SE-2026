@@ -40,6 +40,8 @@ MAX_OUTPUT_TOKENS = 2048  # longest answer; enough for a worked solution, not fo
 MAX_MESSAGE_CHARS = 2000  # longest question a student may send
 # Longest earlier answer sent back to Gemini: about MAX_OUTPUT_TOKENS of English. A longer one is cut, never
 # refused: the assistant wrote it, so the student could not shorten it (Bug AB#655).
+# The history comes from the browser, so one request can carry up to MAX_HISTORY_SENT times this much text.
+# That is intended: the daily token quota (ai_quota.py) limits the total.
 MAX_ANSWER_CHARS = 8000
 
 # The instructions live in app/prompts/chat/ (US 5.1.4); this is the active version.
