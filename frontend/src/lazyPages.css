@@ -1,0 +1,217 @@
+/* The rules of the pages and components that load after the dashboard (AB#634): the calendar, Google Calendar,
+   export, appeal, hiding details, sign-up, trash, and the assistant's answers. They were in styles.css and theme.css
+   and loaded with the first page; here they load with the first of those pages that opens, so the first page stays
+   within its CSS budget (scripts/check-bundle-size.mjs, docs/performance/dashboard_load.md).
+
+   One file, in the old order (the rules from styles.css first, then the ones from theme.css), so no rule wins over
+   another that used to win over it. A rule that the first page needs too stays in styles.css or theme.css; when it
+   also names classes of these pages, a copy for those classes is here in its old place, for the same reason.
+   Imported by every component that uses these rules. */
+
+.assistant-text > :first-child { margin-top: 0; }
+.assistant-text > :last-child { margin-bottom: 0; }
+.assistant-text p, .assistant-text ul, .assistant-text ol { margin: 0.4rem 0; }
+.assistant-text ul, .assistant-text ol { padding-inline-start: 1.3rem; }
+.assistant-text code { font-size: 0.9em; background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.25rem; }
+.assistant-text pre { overflow-x: auto; }
+.assistant-text table { border-collapse: collapse; font-size: 0.9em; display: block; overflow-x: auto; }
+.assistant-text th, .assistant-text td { border: 1px solid var(--border); padding: 0.2rem 0.4rem; }
+.assistant-text a { color: var(--accent); }
+.assistant-text .katex-display { overflow-x: auto; overflow-y: hidden; margin: 0.4rem 0; }
+.assistant-text .katex { direction: ltr; unicode-bidi: isolate; }
+.file-pick { display: grid; gap: 0.35rem; font-weight: 500; margin-bottom: 1rem; }
+/* The browser's own file button is wider than a 320 px screen (Bug AB#647). */
+.file-pick input { min-width: 0; max-width: 100%; }
+.page-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.page-surface { position: relative; touch-action: none; user-select: none; cursor: crosshair; border: 1px solid var(--border); background: #fff; line-height: 0; }
+.page-surface.locked { cursor: wait; }
+.page-surface img { display: block; width: 100%; height: auto; pointer-events: none; }
+.redaction-box { position: absolute; background: #000; opacity: 1; }
+.remove-mark { position: absolute; top: -0.7rem; inset-inline-end: -0.7rem; width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1; border-radius: 50%; background: var(--danger); border-color: var(--danger); font-size: 1rem; }
+.text-marker { display: grid; gap: 0.5rem; }
+.text-marker textarea { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.marker-actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.text-preview { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0 1rem; white-space: pre-wrap; }
+.hidden-text { position: relative; background: #000; color: #fff; padding: 0 0.25rem; margin-inline-end: 0.9rem; border-radius: 3px; }
+.hidden-text .remove-mark { top: -0.4rem; inset-inline-end: -1rem; width: 1.2rem; height: 1.2rem; font-size: 0.85rem; }
+.marker-footer { display: flex; justify-content: space-between; align-items: center; margin: 1rem 0; }
+.appeal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+@media (max-width: 600px) {
+  .appeal-row { grid-template-columns: 1fr; }
+}
+.appeal-field { display: grid; gap: 0.35rem; }
+.appeal-field > label { font-weight: 500; }
+.appeal-field input { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.appeal-field input[aria-invalid="true"] { border-color: var(--danger); }
+.appeal-sent { display: grid; gap: 0.35rem; margin: 0 0 1rem; }
+.appeal-sent dt { font-weight: 600; margin-top: 0.5rem; }
+.appeal-sent dd { margin: 0; }
+.sent-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.75rem; }
+.confirm-box { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 500; margin: 0.5rem 0; }
+.confirm-box input { margin-top: 0.25rem; }
+/* User Story 5.4.2 (AB#48): the appeal letter, with its blanks filled in on the page */
+.appeal-letter { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
+.appeal-letter h2 { margin: 0; }
+.letter-blanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; align-items: end; }
+.letter-blanks label { display: grid; gap: 0.25rem; font-weight: 500; }
+.letter-blanks input { font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+.appeal-letter textarea { font: inherit; line-height: 1.6; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); resize: vertical; width: 100%; box-sizing: border-box; }
+/* Semester calendar (US 4.3.3) */
+.calendar-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
+.calendar-nav { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.calendar-title { margin: 0; margin-inline-start: 0.5rem; font-size: 1.15rem; }
+.view-toggle button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.calendar-grid th { padding: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+.calendar-day { vertical-align: top; height: 6.5rem; padding: 0.3rem; border: 1px solid var(--border); background: var(--card); }
+.view-week .calendar-day { height: 16rem; }
+.calendar-day.other-month { opacity: 0.45; }
+.day-number { font-size: 0.8rem; font-weight: 600; }
+.day-events { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+/* Bug 608: an event never grows wider than its day; a long title is cut with "…" (in its own direction). */
+.day-events > li { min-width: 0; }
+.calendar-event { display: flex; gap: 0.25rem; align-items: baseline; width: 100%; text-align: start; font-size: 0.75rem; padding: 0.15rem 0.3rem; border: 0; border-radius: 4px; background: #e3f2fd; color: #1d2330; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-time { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
+.event-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; z-index: 20; }
+.task-dialog { background: var(--card); border-radius: 10px; padding: 1.25rem; width: min(28rem, 92vw); }
+.task-dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 1rem; }
+.task-dialog dt { color: var(--muted); }
+.task-dialog dd { margin: 0; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 1rem; align-items: center; }
+/* Bulk export (US 3.4.2) */
+.export-menu { display: inline-flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+.export-error { color: var(--danger); font-size: 0.85rem; }
+/* Google account (US 4.4.1) */
+.google-panel { display: grid; gap: 0.75rem; justify-items: start; padding: 1.25rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+.google-panel p { margin: 0; }
+.google-hint { color: var(--muted); font-size: 0.9rem; }
+.google-notice { padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.google-error { color: var(--danger); }
+/* Confirm before sending (US 5.2.3) */
+.confirm-send { display: grid; gap: 0.75rem; }
+.confirm-send h2 { margin: 0.5rem 0 0; }
+.sent-pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.sent-pages figure { margin: 0; display: grid; gap: 0.35rem; }
+.sent-pages img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.sent-pages figcaption { font-size: 0.8rem; color: var(--muted); }
+/* Exam pages attached to an appeal (US 5.4.5): small thumbnails on the form. */
+.appeal-pages h2 { font-size: 1rem; margin: 0; }
+.appeal-page-thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
+.redaction.embedded { margin-top: 1rem; }
+/* Semester dates (US 4.3.4) */
+.semester-settings { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
+.semester-settings p { margin: 0; }
+.semester-settings form { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: wrap; }
+.semester-settings label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
+.semester-settings .form-error { flex-basis: 100%; margin: 0; color: var(--danger); }
+.calendar-day.outside-semester { opacity: 0.35; background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0, 0, 0, 0.04) 6px 12px); }
+.calendar-nav button:disabled { opacity: 0.4; cursor: not-allowed; }
+@media (max-width: 599px) {
+  .calendar-toolbar { gap: 0.5rem; }
+  .calendar-grid { font-size: 0.8rem; }
+  .calendar-day { height: 4.5rem; padding: 0.15rem; }
+  .calendar-event .event-time { display: none; }
+}
+@media (pointer: coarse) {
+  .calendar-event { min-height: 32px; }
+}
+:where([data-theme="dark"]) .calendar-event { background: #1e3a5f; color: #e7eaf0; }
+/* Google Calendar status panel (US 4.4.4) */
+.calendar-status { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border, #333); border-radius: 8px; }
+.calendar-status h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+.calendar-updates ul { margin: 0.25rem 0 0.5rem; padding-inline-start: 1.25rem; }
+.google-reconnect { margin: 0.75rem 0; padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid #d97706; }
+/* Calendar page with tabs (US 4.3.5, AB#607) */
+.calendar-hub { max-width: 1100px; margin: 0 auto; padding: 0 16px 5rem; }
+.calendar-tabs { display: flex; gap: 0.25rem; margin: 0.5rem 0 1rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.calendar-tab { padding: 0.5rem 0.9rem; border-radius: 6px 6px 0 0; text-decoration: none; color: inherit; border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; }
+.calendar-tab:hover { background: var(--card); }
+.calendar-tab.active { background: var(--card); border-color: var(--border); font-weight: 600; }
+.section-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.tab-links { margin-bottom: 0.75rem; }
+.export-tab-help { padding-inline-start: 1.2rem; line-height: 1.6; }
+.export-tab .export-menu { margin: 0.5rem 0 1rem; }
+@media (max-width: 600px) {
+  .calendar-tab { min-height: 44px; display: inline-flex; align-items: center; }
+}
+.calendar-page { max-width: 1120px; margin: 0 auto; padding: 0 16px 5rem; }
+/* As in theme.css (the rule stays there for the first page). */
+.calendar-event, .remove-mark { box-shadow: none; }
+/* As in theme.css (the rule stays there for the first page). */
+.calendar-nav button {
+  background: var(--card);
+  color: var(--accent);
+  border-color: var(--border);
+}
+/* As in theme.css (the rule stays there for the first page). */
+.calendar-nav button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.calendar-nav button { min-width: 2.5rem; }
+/* Month / Week: one segmented control, like the deadline filter. */
+.view-toggle { display: inline-flex; padding: 3px; gap: 3px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-sm); }
+.view-toggle button { background: transparent; color: var(--text); border-color: transparent; box-shadow: none; border-radius: 9px; padding: 0.35rem 0.9rem; }
+.view-toggle button:hover:not([aria-pressed="true"]) { background: var(--accent-soft); }
+.view-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
+/* As in theme.css (the rule stays there for the first page). */
+.google-panel, .calendar-status, .text-preview, .bulk-list, .google-notice {
+  border-color: var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+/* --- Calendar ------------------------------------------------------------------------------ */
+.calendar-grid { border-collapse: separate; border-spacing: 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-sm); }
+.calendar-grid th { padding: 0.6rem 0.4rem; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.75rem; border-bottom: 1px solid var(--border); }
+.calendar-day { border: 0; border-inline-end: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.calendar-grid tr > .calendar-day:last-child { border-inline-end: 0; }
+.calendar-grid tbody tr:last-child .calendar-day { border-bottom: 0; }
+.calendar-event { background: var(--accent-soft); color: var(--text); border-radius: 6px; border-inline-start: 3px solid var(--accent); }
+.calendar-event:hover { filter: brightness(0.96); }
+.task-dialog { border-radius: var(--radius); box-shadow: var(--shadow-md); }
+.dialog-backdrop { background: rgb(14 17 32 / 0.45); backdrop-filter: blur(2px); }
+@media (max-width: 599px) {
+  .calendar-page { padding: 0 12px 5rem; }
+}
+/* The Calendar page's Export tab: the two exports as buttons with icons, side by side. */
+.export-menu { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.5rem 0 1rem; }
+.export-option { display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.7rem 1.1rem; background: var(--card); color: var(--text); border-color: var(--border); font-weight: 500; }
+.export-option:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.export-error { flex-basis: 100%; }
+.back-link { display: inline-flex; align-items: center; gap: 0.4rem; justify-self: start; align-self: flex-start; width: max-content; margin-bottom: -0.5rem; padding-block: 0.3rem; padding-inline: 0.55rem 0.75rem; border-radius: 999px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--accent); font-size: 0.9rem; font-weight: 600; text-decoration: none; transition: background-color 0.15s, border-color 0.15s; }
+.back-link:hover { background: var(--accent-soft); border-color: var(--accent); }
+.field-message { margin: 0; font-size: 0.85rem; }
+.ok-text { color: var(--ok); }
+.password-rules { list-style: none; margin: 0.1rem 0 0; padding: 0; display: grid; gap: 0.15rem; font-size: 0.85rem; color: var(--muted); }
+.signup-form input:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Page title with an icon tile, like the dashboard's logo. */
+.page-title { display: flex; align-items: center; gap: 0.8rem; margin: 0.6rem 0 1rem; }
+/* ---------- Bug AB#625: the Appeal, Hide personal information and Calendar pages ---------- */
+.page-title h1 { margin: 0; }
+.page-title-icon { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--brand); color: #ffffff; font-size: 1.4rem; box-shadow: 0 6px 16px rgb(79 70 229 / 0.3); }
+@media (max-width: 599px) {
+  .page-title-icon { width: 38px; height: 38px; font-size: 1.15rem; border-radius: 12px; }
+}
+/* Buttons with an icon: the main one and an outline secondary one. */
+.primary-button, .secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; }
+.primary-button:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: var(--shadow-md); }
+.secondary-button { background: var(--card); color: var(--accent); border: 1px solid var(--border); }
+.secondary-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.secondary-button:disabled { background: var(--card); color: var(--muted); opacity: 0.7; }
+.page-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 1.4rem 1.5rem; }
+.appeal-field > label, .text-marker > label { font-weight: 600; }
+.text-marker .marker-actions { justify-content: space-between; }
+.appeal-pages { border: 1.5px dashed var(--border); border-radius: 12px; padding: 1rem 1.1rem; background: var(--bg); }
+.appeal-pages > .secondary-button { justify-self: start; }
+@media (max-width: 599px) {
+  .page-card { padding: 1rem; }
+}
+.file-pick { justify-items: center; text-align: center; padding: 1.6rem 1rem; border: 2px dashed var(--border); border-radius: var(--radius); background: var(--card); cursor: pointer; transition: border-color 0.15s, background-color 0.15s; }
+.file-pick:hover { border-color: var(--accent); background: var(--accent-soft); }
+.file-pick-icon { font-size: 1.8rem; color: var(--accent); }
+.calendar-tab { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--muted); }
+.calendar-tab.active { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.export-tab { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 1.3rem 1.5rem; }
+.export-tab h2 { display: flex; align-items: center; gap: 0.5rem; margin-top: 0; }
+.section-icon { color: var(--accent); }

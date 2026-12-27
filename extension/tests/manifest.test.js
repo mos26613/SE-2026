@@ -86,3 +86,10 @@ test("the popup loads only local scripts (no remote code in MV3), popup.js last"
   }
   assert.doesNotMatch(html, /<script(?![^>]*src=)[^>]*>\s*\S/, "inline scripts are blocked by the MV3 CSP");
 });
+
+test("the dashboard's pages are allowed, for the bridge of US 2.2.5, and the bridge's files exist", () => {
+  for (const origin of ["http://localhost:3000", "http://localhost:5173"]) {
+    assert.ok(manifest.host_permissions.includes(`${origin}/*`), origin);
+  }
+  for (const file of ["messages.js", "dashboard_bridge.js"]) assert.ok(exists(file), file);
+});
