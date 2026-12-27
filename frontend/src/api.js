@@ -392,7 +392,7 @@ async function appealError(response, fallback) {
       // no JSON body
     }
   }
-  return new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
+  return new ApiError(response.status, typeof detail === 'string' && detail ? studentMessage(detail) : fallback, {
     retryable: response.status === 503,
   })
 }
