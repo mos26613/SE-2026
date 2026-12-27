@@ -461,6 +461,7 @@ export default {
     'לא נמצאה נקודה שכדאי לערער עליה, ולכן לא מוצע מכתב ערעור. אם בכל זאת רוצים לערער, אפשר להעתיק את הניתוח ולהמשיך עם עוזר AI אישי.',
   'Copy the analysis': 'העתקת הניתוח',
   'Copied.': 'הועתק.',
+  Copied: 'הועתק',
   'Your browser blocked copying. Select the text and copy it.': 'הדפדפן חסם את ההעתקה. אפשר לסמן את הטקסט ולהעתיק.',
   'Start a new appeal? This analysis and the letter, with your changes, will be cleared.': 'להתחיל ערעור חדש? הניתוח והמכתב, כולל השינויים שלך, יימחקו.',
   'Start a new appeal': 'התחלת ערעור חדש',

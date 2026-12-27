@@ -1,5 +1,5 @@
 // User Story 5.4.1 (AB#47), task 166: the appeal form, its validation, and nothing sent before confirming.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../supabase', () => ({ supabase: { auth: { signOut: vi.fn().mockResolvedValue({}) } } }))
 
 import AppealPage from '../pages/AppealPage'
+import { loadLanguage, setLanguage, useLanguage } from '../i18n'
 import { LIMITS, validateAppeal } from '../appeal/validate'
 
 const TASKS = [
@@ -256,7 +257,41 @@ describe('the analysis, Bug AB#640', () => {
     expect(screen.getByText(/continue with an AI assistant of your own/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Copy the analysis' }))
     expect(writeText).toHaveBeenCalledWith('המלצה:\nלא כדאי לערער.')
-    expect(await screen.findByText('Copied.')).toBeInTheDocument()
+    // The button itself says so for a moment, then goes back; a screen reader hears "Copied." (review of PR 154).
+    expect(await screen.findByRole('button', { name: 'Copied' })).toHaveClass('copied-button')
+    expect(screen.getByRole('status')).toHaveTextContent('Copied.')
+    expect(screen.getByRole('status')).toHaveClass('visually-hidden')
+    expect(await screen.findByRole('button', { name: 'Copy the analysis' }, { timeout: 3000 })).not.toHaveClass('copied-button')
+    expect(screen.getByRole('status')).toHaveTextContent('')
+  })
+
+  it('a blocked copy says so in the language shown now, also after the language changes (review of PR 154)', async () => {
+    const user = userEvent.setup() // before the clipboard below: user-event puts in a clipboard of its own
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockRejectedValue(new Error('no')) }, configurable: true })
+    document.execCommand = vi.fn(() => false)
+    mockApi({ body: { analysis: 'המלצה:\nלא כדאי לערער.', has_grounds: false } })
+    function ShownInLanguage() {
+      useLanguage()
+      return <AppealPage token="tok" />
+    }
+    render(
+      <MemoryRouter initialEntries={['/appeal']}>
+        <Routes><Route path="/appeal" element={<ShownInLanguage />} /></Routes>
+      </MemoryRouter>,
+    )
+    await fillValid(user)
+    await user.click(screen.getByRole('button', { name: 'Review before sending' }))
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: 'Send for analysis' }))
+    await user.click(await screen.findByRole('button', { name: 'Copy the analysis' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Your browser blocked copying. Select the text and copy it.')
+    try {
+      await loadLanguage('he')
+      act(() => setLanguage('he', { remember: false }))
+      expect(screen.getByRole('status')).toHaveTextContent('הדפדפן חסם את ההעתקה')
+    } finally {
+      act(() => setLanguage('en', { remember: false }))
+    }
   })
 
   it('without grounds, Back, New appeal and Copy the analysis are in one row (review of PR 154)', async () => {
@@ -264,7 +299,9 @@ describe('the analysis, Bug AB#640', () => {
     const result = await analyse(user, { analysis: 'המלצה:\nלא כדאי לערער.', has_grounds: false })
     const rows = result.querySelectorAll('.marker-footer')
     expect(rows).toHaveLength(1)
-    expect([...rows[0].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Back', 'New appeal', 'Copy the analysis'])
+    const buttons = within(rows[0]).getAllByRole('button')
+    expect(buttons).toHaveLength(3)
+    ;['Back', 'New appeal', 'Copy the analysis'].forEach((name, i) => expect(buttons[i]).toHaveAccessibleName(name))
   })
 
   it('an answer without has_grounds (an older server) still offers the letter', async () => {

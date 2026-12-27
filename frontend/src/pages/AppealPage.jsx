@@ -6,6 +6,9 @@ import ConfirmSend from '../components/ConfirmSend'
 import PagePreview from '../components/PagePreview'
 import TextMarker from '../components/TextMarker'
 import { LIMITS, validateAppeal } from '../appeal/validate'
+
+// How long the copy button says "✓ Copied" before it goes back (review of PR 154).
+const COPIED_FOR_MS = 2000
 import { releaseFlattened } from '../redaction/flatten'
 import { redactText } from '../redaction/marks'
 import { supabase } from '../supabase'
@@ -69,6 +72,8 @@ export default function AppealPage({ token }) {
   const [sendError, setSendError] = useState('')
   const [analysis, setAnalysis] = useState('')
   const [hasGrounds, setHasGrounds] = useState(true) // false: nothing worth arguing, no letter (Bug AB#640)
+  // Copying the analysis: '', 'copied' (the button says so for COPIED_FOR_MS) or 'blocked'. The state is kept,
+  // not the translated text, so a language change shows it in the new language (review of PR 154).
   const [analysisCopied, setAnalysisCopied] = useState('')
   const [askStartOver, setAskStartOver] = useState(false)
   const [attachKey, setAttachKey] = useState(0) // a new key: a fresh marking screen
@@ -258,8 +263,14 @@ export default function AppealPage({ token }) {
   }
 
   async function copyAnalysis() {
-    setAnalysisCopied((await copyText(analysis)) ? t('Copied.') : t('Your browser blocked copying. Select the text and copy it.'))
+    setAnalysisCopied((await copyText(analysis)) ? 'copied' : 'blocked')
   }
+
+  useEffect(() => {
+    if (analysisCopied !== 'copied') return undefined
+    const timer = setTimeout(() => setAnalysisCopied(''), COPIED_FOR_MS)
+    return () => clearTimeout(timer)
+  }, [analysisCopied])
 
   // Bug AB#640: "New appeal" asks first when there is something to lose.
   function askToStartOver() {
@@ -489,9 +500,17 @@ export default function AppealPage({ token }) {
             {!hasGrounds && !letter ? (
               // No grounds: copying the analysis and a new appeal, in one row with Back (review of PR 154).
               <div className="footer-actions">
-                <span role="status">{analysisCopied}</span>
+                <span role="status" className={analysisCopied === 'copied' ? 'visually-hidden' : undefined}>
+                  {analysisCopied === 'copied' ? t('Copied.') : analysisCopied === 'blocked' ? t('Your browser blocked copying. Select the text and copy it.') : ''}
+                </span>
                 <button type="button" className="secondary-button" onClick={askToStartOver} disabled={writing}>{t('New appeal')}</button>
-                <button type="button" onClick={copyAnalysis}>{t('Copy the analysis')}</button>
+                {/* Both labels take the same place, so the button keeps its width and the row doesn't move. */}
+                <button type="button" className={analysisCopied === 'copied' ? 'copy-button copied-button' : 'copy-button'} onClick={copyAnalysis}>
+                  <span hidden={analysisCopied === 'copied'} className="copy-label">{t('Copy the analysis')}</span>
+                  <span hidden={analysisCopied !== 'copied'} className="copy-label">
+                    <span aria-hidden="true">✓ </span>{t('Copied')}
+                  </span>
+                </button>
               </div>
             ) : (
               <button type="button" onClick={askToStartOver} disabled={writing}>{t('New appeal')}</button>

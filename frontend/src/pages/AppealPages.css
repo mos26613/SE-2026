@@ -23,3 +23,11 @@
 .page-preview-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: rgb(0 0 0 / 0.6); }
 .page-preview { display: grid; gap: 0.75rem; max-width: min(900px, 100%); max-height: 100%; overflow: auto; padding: 1rem; border-radius: var(--radius, 12px); background: var(--card); }
 .page-preview img { width: 100%; height: auto; border: 1px solid var(--border); background: #fff; }
+/* "Start a new appeal?" under the buttons gets room of its own (review of PR 154). */
+.appeal-result .letter-confirm { margin-top: 0.75rem; }
+/* The copy button says "✓ Copied" for a moment, in the colors of success (light and dark themes). */
+.appeal .copied-button,
+.appeal .copied-button:hover { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.appeal .copy-button { display: inline-grid; }
+.appeal .copy-button .copy-label { grid-area: 1 / 1; }
+.appeal .copy-button .copy-label[hidden] { display: block; visibility: hidden; }
