@@ -201,3 +201,24 @@ describe('the custom range, changed quickly', () => {
     expect(onChange).toHaveBeenLastCalledWith({ range: 'custom', from: '2026-12-21', to: '2026-12-28' })
   })
 })
+
+describe('Custom range: From → To boxes (Bug AB#659)', () => {
+  it('shows From and To as labelled date boxes with an arrow between them that screen readers skip', () => {
+    const { container } = render(<DeadlineFilter filter={{ range: 'custom', from: '', to: '' }} onChange={vi.fn()} />)
+    const from = screen.getByLabelText('From', { exact: true })
+    const to = screen.getByLabelText('To', { exact: true })
+    expect(from).toHaveAttribute('type', 'date')
+    expect(to).toHaveAttribute('type', 'date')
+    const arrow = container.querySelector('.date-arrow')
+    expect(arrow).toHaveTextContent('→')
+    expect(arrow).toHaveAttribute('aria-hidden', 'true')
+    // From, the arrow, then To, in reading order.
+    expect(from.closest('label').nextElementSibling).toBe(arrow)
+    expect(arrow.nextElementSibling).toBe(to.closest('label'))
+  })
+
+  it('has no date boxes until Custom is chosen', () => {
+    render(<DeadlineFilter filter={{ range: 'all', from: '', to: '' }} onChange={vi.fn()} />)
+    expect(screen.queryByLabelText('From', { exact: true })).not.toBeInTheDocument()
+  })
+})
