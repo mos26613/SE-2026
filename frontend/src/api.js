@@ -306,6 +306,25 @@ export function aiRequestsLeft(response) {
   return Number.isFinite(left) ? left : null
 }
 
+// Server messages with a number in them (backend/app/ai_quota.py, rate_limit.py). ApiError translates
+// a message by its exact text, so these are matched here and translated with the number (Bug AB#632).
+const MESSAGES_WITH_A_NUMBER = [
+  [
+    /^You've used your (\d+) AI requests for today\. They reset at midnight\. The quick questions in the chat still work\.$/,
+    "You've used your {n} AI requests for today. They reset at midnight. The quick questions in the chat still work.",
+  ],
+  [/^Too many requests\. Please wait (\d+) seconds and try again\.$/, 'Too many requests. Please wait {n} seconds and try again.'],
+]
+
+/** A message from the server in the app's language: the ones with a number here, the rest in ApiError. */
+export function studentMessage(detail) {
+  for (const [pattern, text] of MESSAGES_WITH_A_NUMBER) {
+    const match = detail.match(pattern)
+    if (match) return t(text, { n: match[1] })
+  }
+  return detail
+}
+
 /**
  * POST /api/chat: ask the study assistant (US 5.3.1, AB#43). `messages` is the recent conversation,
  * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
@@ -331,7 +350,7 @@ export async function sendChat(accessToken, messages, { onRequestsLeft, onPropos
         // no JSON body
       }
     }
-    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The assistant could not answer. Please try again.', {
+    throw new ApiError(response.status, typeof detail === 'string' && detail ? studentMessage(detail) : 'The assistant could not answer. Please try again.', {
       retryable: response.status === 503,
     })
   }
@@ -373,7 +392,7 @@ async function appealError(response, fallback) {
       // no JSON body
     }
   }
-  return new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
+  return new ApiError(response.status, typeof detail === 'string' && detail ? studentMessage(detail) : fallback, {
     retryable: response.status === 503,
   })
 }
