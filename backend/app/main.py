@@ -329,6 +329,10 @@ def sync_tasks(
         if "is_relevant" in row and saved is not None and saved.get("is_relevant", True):
             row["is_relevant"] = True
     new_ids, modified_ids, refresh_ids = set(diff.new), set(diff.modified), set(diff.refresh)
+    # AB#661: the student's first sync fills an empty dashboard, so its tasks are not "new from Moodle"
+    # (it could be dozens). First = nothing saved for these tasks and no sync recorded before.
+    first_sync = not stored and _last_synced(store, user.id) is None
+    new_mark = {} if first_sync else {"unseen": "new"}
 
     to_save = []
     for row in rows:
@@ -342,7 +346,7 @@ def sync_tasks(
                 {**row, "is_modified": True, "unseen": unseen, **deadline_change_fields(stored[moodle_id], row)}
             )
         elif moodle_id in new_ids:
-            to_save.append({**row, "unseen": "new"})  # AB#661: shown under "New from Moodle" until seen
+            to_save.append({**row, **new_mark})  # AB#661: shown under "New from Moodle" until seen
         elif moodle_id in refresh_ids:
             # Identical on Moodle, but a link, the course or a first description has to be saved.
             # Not flagged: nothing changed that the student needs to be told about.

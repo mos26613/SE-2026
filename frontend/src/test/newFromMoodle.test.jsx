@@ -156,4 +156,14 @@ describe('markTasksSeen', () => {
     fetchMock.mockRejectedValue(new TypeError('offline'))
     await expect(markTasksSeen('t', ['a'])).rejects.toMatchObject({ status: 0 })
   })
+
+  it('sends more than 1000 ids in several requests, the server takes 1000 at a time', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(null, 204))
+    vi.stubGlobal('fetch', fetchMock)
+    const ids = Array.from({ length: 2001 }, (_, i) => `m${i}`)
+    await markTasksSeen('t', ids)
+    const sent = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).moodle_ids)
+    expect(sent.map((chunk) => chunk.length)).toEqual([1000, 1000, 1])
+    expect(sent.flat()).toEqual(ids)
+  })
 })
