@@ -52,6 +52,9 @@ class DashboardData(BaseModel):
         description="For the \"Add to calendar\" button (US 4.4.2): is Google connected, and which tasks are already "
         "in the calendar. null when it could not be read: the dashboard then hides the button.",
     )
+    hidden_by_ai: int = Field(
+        0, ge=0, description="Tasks not in `tasks` because Gemini marked them not relevant. The Trash page lists them"
+    )
     last_synced_at: Optional[datetime] = Field(
         None,
         description="When the student last synced with Moodle, even if nothing had changed (Bug AB#637). "

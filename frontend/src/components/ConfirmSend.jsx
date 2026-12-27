@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import PagePreview from './PagePreview'
 import { plural, t, useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * User Story 5.2.3 (AB#562): the student reviews exactly what will be sent, and confirms it.

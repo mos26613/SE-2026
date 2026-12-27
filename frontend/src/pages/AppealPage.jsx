@@ -17,6 +17,7 @@ import BackLink from '../components/BackLink'
 import Icon from '../components/Icon'
 import PageTitle from '../components/PageTitle'
 import { plural, t, useT } from '../i18n'
+import '../lazyPages.css'
 import './AppealPages.css'
 
 /**

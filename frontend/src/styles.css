@@ -120,17 +120,6 @@ button:disabled { opacity: 0.6; cursor: default; }
 .dashboard { padding-bottom: 5rem; }
 /* Formatted assistant replies (US 5.3.2, AB#44) */
 .chat-message.assistant { white-space: normal; }
-.assistant-text > :first-child { margin-top: 0; }
-.assistant-text > :last-child { margin-bottom: 0; }
-.assistant-text p, .assistant-text ul, .assistant-text ol { margin: 0.4rem 0; }
-.assistant-text ul, .assistant-text ol { padding-inline-start: 1.3rem; }
-.assistant-text code { font-size: 0.9em; background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.25rem; }
-.assistant-text pre { overflow-x: auto; }
-.assistant-text table { border-collapse: collapse; font-size: 0.9em; display: block; overflow-x: auto; }
-.assistant-text th, .assistant-text td { border: 1px solid var(--border); padding: 0.2rem 0.4rem; }
-.assistant-text a { color: var(--accent); }
-.assistant-text .katex-display { overflow-x: auto; overflow-y: hidden; margin: 0.4rem 0; }
-.assistant-text .katex { direction: ltr; unicode-bidi: isolate; }
 
 .header-links { display: flex; align-items: center; gap: 1rem; }
 
@@ -138,104 +127,22 @@ button:disabled { opacity: 0.6; cursor: default; }
 .tabs { display: flex; gap: 0.5rem; margin: 1rem 0; }
 .tabs [role="tab"] { background: var(--card); color: var(--accent); }
 .tabs [role="tab"][aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
-.file-pick { display: grid; gap: 0.35rem; font-weight: 500; margin-bottom: 1rem; }
-/* The browser's own file button is wider than a 320 px screen (Bug AB#647). */
-.file-pick input { min-width: 0; max-width: 100%; }
-.page-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 .hint { color: var(--muted); margin: 0.5rem 0; }
-.page-surface { position: relative; touch-action: none; user-select: none; cursor: crosshair; border: 1px solid var(--border); background: #fff; line-height: 0; }
-.page-surface.locked { cursor: wait; }
-.page-surface img { display: block; width: 100%; height: auto; pointer-events: none; }
 /* Opaque black, never a blur: what is marked must not be readable. */
-.redaction-box { position: absolute; background: #000; opacity: 1; }
 .redaction-box.draft { outline: 2px dashed var(--accent); }
-.remove-mark { position: absolute; top: -0.7rem; inset-inline-end: -0.7rem; width: 1.5rem; height: 1.5rem; padding: 0; line-height: 1; border-radius: 50%; background: var(--danger); border-color: var(--danger); font-size: 1rem; }
-.text-marker { display: grid; gap: 0.5rem; }
-.text-marker textarea { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
-.marker-actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-.text-preview { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0 1rem; white-space: pre-wrap; }
-.hidden-text { position: relative; background: #000; color: #fff; padding: 0 0.25rem; margin-inline-end: 0.9rem; border-radius: 3px; }
-.hidden-text .remove-mark { top: -0.4rem; inset-inline-end: -1rem; width: 1.2rem; height: 1.2rem; font-size: 0.85rem; }
-.marker-footer { display: flex; justify-content: space-between; align-items: center; margin: 1rem 0; }
 
 /* User Story 5.4.1 (AB#47): appeal input, review and result */
 .appeal form { display: grid; gap: 1rem; }
-.appeal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-@media (max-width: 600px) { .appeal-row { grid-template-columns: 1fr; } }
-.appeal-field { display: grid; gap: 0.35rem; }
-.appeal-field > label { font-weight: 500; }
-.appeal-field input { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
-.appeal-field input[aria-invalid="true"] { border-color: var(--danger); }
 .appeal-field .hint { margin: 0; font-size: 0.85rem; }
-.appeal-sent { display: grid; gap: 0.35rem; margin: 0 0 1rem; }
-.appeal-sent dt { font-weight: 600; margin-top: 0.5rem; }
-.appeal-sent dd { margin: 0; }
-.sent-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.75rem; }
-.confirm-box { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 500; margin: 0.5rem 0; }
-.confirm-box input { margin-top: 0.25rem; }
 .appeal-result .analysis { line-height: 1.5; }
-
-/* User Story 5.4.2 (AB#48): the appeal letter, with its blanks filled in on the page */
-.appeal-letter { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
-.appeal-letter h2 { margin: 0; }
 .appeal-letter .hint { margin: 0; font-size: 0.85rem; }
-.letter-blanks { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.75rem; align-items: end; }
-.letter-blanks label { display: grid; gap: 0.25rem; font-weight: 500; }
-.letter-blanks input { font: inherit; padding: 0.45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
-.appeal-letter textarea { font: inherit; line-height: 1.6; padding: 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); resize: vertical; width: 100%; box-sizing: border-box; }
-
-/* Semester calendar (US 4.3.3) */
-.calendar-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
-.calendar-nav { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.calendar-title { margin: 0; margin-inline-start: 0.5rem; font-size: 1.15rem; }
-.view-toggle button[aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
-.calendar-grid { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.calendar-grid th { padding: 0.4rem; font-size: 0.85rem; color: var(--muted); }
-.calendar-day { vertical-align: top; height: 6.5rem; padding: 0.3rem; border: 1px solid var(--border); background: var(--card); }
-.view-week .calendar-day { height: 16rem; }
-.calendar-day.other-month { opacity: 0.45; }
 .calendar-day.today .day-number { background: #1565c0; color: #fff; border-radius: 999px; padding: 0 0.4rem; }
 .calendar-day.busy { background: #fff4e5; box-shadow: inset 0 3px 0 #f9a825; }
-.day-number { font-size: 0.8rem; font-weight: 600; }
-.day-events { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
-/* Bug 608: an event never grows wider than its day; a long title is cut with "…" (in its own direction). */
-.day-events > li { min-width: 0; }
-.calendar-event { display: flex; gap: 0.25rem; align-items: baseline; width: 100%; text-align: start; font-size: 0.75rem; padding: 0.15rem 0.3rem; border: 0; border-radius: 4px; background: #e3f2fd; color: #1d2330; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-event.done { opacity: 0.6; text-decoration: line-through; }
-.event-time { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
-.event-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dialog-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; z-index: 20; }
-.task-dialog { background: var(--card); border-radius: 10px; padding: 1.25rem; width: min(28rem, 92vw); }
-.task-dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 1rem; }
-.task-dialog dt { color: var(--muted); }
-.task-dialog dd { margin: 0; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 1rem; align-items: center; }
-
-/* Bulk export (US 3.4.2) */
-.export-menu { display: inline-flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
-.export-error { color: var(--danger); font-size: 0.85rem; }
 
 /* Live countdown (US 4.2.3) */
 .countdown { font-variant-numeric: tabular-nums; font-weight: 600; }
 .countdown-overdue { color: var(--danger); }
-
-/* Google account (US 4.4.1) */
-.google-panel { display: grid; gap: 0.75rem; justify-items: start; padding: 1.25rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
-.google-panel p { margin: 0; }
-.google-hint { color: var(--muted); font-size: 0.9rem; }
-.google-notice { padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
-.google-error { color: var(--danger); }
-/* Confirm before sending (US 5.2.3) */
-.confirm-send { display: grid; gap: 0.75rem; }
-.confirm-send h2 { margin: 0.5rem 0 0; }
-.sent-pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-.sent-pages figure { margin: 0; display: grid; gap: 0.35rem; }
-.sent-pages img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
-.sent-pages figcaption { font-size: 0.8rem; color: var(--muted); }
-/* Exam pages attached to an appeal (US 5.4.5): small thumbnails on the form. */
-.appeal-pages h2 { font-size: 1rem; margin: 0; }
-.appeal-page-thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 0.5rem; }
-.redaction.embedded { margin-top: 1rem; }
 
 /* Free-text search (US 4.3.1, AB#27) */
 .search-bar { position: relative; margin: 1rem 0 0.5rem; }
@@ -262,15 +169,6 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Course filter (US 4.3.2) */
 .course-filter { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
 .course-filter select { margin-inline-start: 0.4rem; max-width: 100%; }
-
-/* Semester dates (US 4.3.4) */
-.semester-settings { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0; }
-.semester-settings p { margin: 0; }
-.semester-settings form { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: wrap; }
-.semester-settings label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.85rem; }
-.semester-settings .form-error { flex-basis: 100%; margin: 0; color: var(--danger); }
-.calendar-day.outside-semester { opacity: 0.35; background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0, 0, 0, 0.04) 6px 12px); }
-.calendar-nav button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Responsive and accessible dashboard (US 4.1.4, AB#22). Breakpoints and decisions: docs/ui/responsive.md.
    Mobile: up to 599px. Tablet: 600px to 1023px. Desktop: 1024px and wider. */
@@ -311,10 +209,6 @@ a { color: var(--accent); }
   .filter-ranges { width: 100%; }
   .filter-range { flex: 1 1 auto; }
   .course-filter select { width: 100%; margin: 0.25rem 0 0; }
-  .calendar-toolbar { gap: 0.5rem; }
-  .calendar-grid { font-size: 0.8rem; }
-  .calendar-day { height: 4.5rem; padding: 0.15rem; }
-  .calendar-event .event-time { display: none; }
   .chat-panel { inset-inline-end: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; }
   .chat-toggle { inset-inline-end: 12px; bottom: 12px; }
 }
@@ -323,7 +217,6 @@ a { color: var(--accent); }
 @media (pointer: coarse) {
   button:not(.remove-mark):not(.search-clear):not(.calendar-event), .filter-range, select, input, .header-links a { min-height: 44px; }
   .header-links a { display: inline-flex; align-items: center; }
-  .calendar-event { min-height: 32px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -333,20 +226,10 @@ a { color: var(--accent); }
 /* Dark mode: the light backgrounds that urgent cards and busy days used made light text unreadable. */
 :where([data-theme="dark"]) .task-card.urgency-overdue { background: #3a1a1a; }
 :where([data-theme="dark"]) .calendar-day.busy { background: #3a2c12; }
-:where([data-theme="dark"]) .calendar-event { background: #1e3a5f; color: #e7eaf0; }
 
 /* "Add to calendar" on the task card (US 4.4.2) */
-.calendar-export { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-top: 0.4rem; }
-.calendar-add { font-size: 0.85rem; padding: 0.3rem 0.75rem; background: var(--card); color: var(--accent); }
-.calendar-add:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .in-calendar-badge { font-size: 0.8rem; font-weight: 700; padding: 0.1rem 0.55rem; border-radius: 999px; border: 1px solid var(--ok); color: var(--ok); }
 .calendar-export-error { flex-basis: 100%; margin: 0; color: var(--danger); font-size: 0.9rem; }
-
-/* Google Calendar status panel (US 4.4.4) */
-.calendar-status { margin: 1rem 0; padding: 0.75rem 1rem; border: 1px solid var(--border, #333); border-radius: 8px; }
-.calendar-status h2 { font-size: 1rem; margin: 0 0 0.5rem; }
-.calendar-updates ul { margin: 0.25rem 0 0.5rem; padding-inline-start: 1.25rem; }
-.google-reconnect { margin: 0.75rem 0; padding: 0.75rem 1rem; border-radius: 8px; border: 1px solid #d97706; }
 
 /* Reminders and events from free text (US 5.3.3) */
 .chat-proposal { margin-top: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid var(--accent); border-radius: 10px; background: var(--card); color: var(--text); white-space: normal; }
@@ -359,18 +242,3 @@ a { color: var(--accent); }
 .proposal-error { color: var(--danger); margin: 0.35rem 0 0; }
 .calendar-event.personal { background: #ede7f6; color: #1d2330; }
 :where([data-theme="dark"]) .calendar-event.personal { background: #3b2d5c; color: #e7eaf0; }
-
-
-/* Calendar page with tabs (US 4.3.5, AB#607) */
-.calendar-hub { max-width: 1100px; margin: 0 auto; padding: 0 16px 5rem; }
-.calendar-tabs { display: flex; gap: 0.25rem; margin: 0.5rem 0 1rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.calendar-tab { padding: 0.5rem 0.9rem; border-radius: 6px 6px 0 0; text-decoration: none; color: inherit; border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; }
-.calendar-tab:hover { background: var(--card); }
-.calendar-tab.active { background: var(--card); border-color: var(--border); font-weight: 600; }
-.section-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1rem; }
-.tab-links { margin-bottom: 0.75rem; }
-.export-tab-help { padding-inline-start: 1.2rem; line-height: 1.6; }
-.export-tab .export-menu { margin: 0.5rem 0 1rem; }
-@media (max-width: 600px) {
-  .calendar-tab { min-height: 44px; display: inline-flex; align-items: center; }
-}

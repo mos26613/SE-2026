@@ -33,8 +33,10 @@ RLS only filters rows. Table privileges decide which commands are allowed at all
 
 | Role | users | courses | tasks |
 |---|---|---|---|
-| `authenticated` | SELECT, INSERT, UPDATE, DELETE | SELECT, INSERT, UPDATE, DELETE | SELECT, INSERT, UPDATE, DELETE |
+| `authenticated` | SELECT, UPDATE | SELECT, INSERT, UPDATE, DELETE | SELECT, INSERT, UPDATE, DELETE |
 | `anon` | none | none | none |
+
+A student can't create or delete their own `users` row (migration `20261224070000_users_row_is_permanent.sql`, Bug AB#655): the sign-up trigger creates it, and deleting it also cleared `ai_usage`, which reset the daily AI quota.
 
 `TRUNCATE` ignores RLS completely, so it was revoked from `anon` and `authenticated` together with the unused `TRIGGER` and `REFERENCES` (migration `supabase/migrations/20261123173000_rls_hardening.sql`). The same migration stops anyone calling the event-trigger function `rls_auto_enable()` through the API; Postgres still runs it automatically to turn RLS on for every new table in `public`. That function is created by Supabase (automatic RLS, chosen when the project was set up), not by our migrations, so the migration revokes it only where it exists. A local or CI database built from the migrations alone doesn't have it.
 
@@ -57,6 +59,7 @@ RLS only filters rows. Table privileges decide which commands are allowed at all
 3. There is no policy for `anon` or `public`.
 4. Neither `anon` nor `authenticated` can `TRUNCATE`.
 5. `rls_auto_enable()`, if present, can't be called by `anon` or `authenticated`.
+6. Neither `anon` nor `authenticated` can INSERT into or DELETE from `users`.
 
 A successful run ends with the notice `rls check passed`; a problem stops it with an error naming the check. Tested on Postgres 17: it passes after the migrations and fails when RLS is turned off on a table, when a policy for `anon` is added, or when the hardening migration is missing.
 

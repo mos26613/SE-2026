@@ -2,7 +2,7 @@
 // Acceptance criteria: the layout works on mobile, tablet and desktop; it passes basic accessibility checks.
 //   Task 55: breakpoints and grid       Task 56: responsive styles
 //   Task 57: common screen sizes        Task 58: contrast, keyboard navigation, ARIA labels
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -17,7 +17,13 @@ import { AA_NORMAL_TEXT, contrastRatio } from '../a11y/contrast'
 // --- Reading the stylesheet (the tests run from frontend/) -------------------------------------------------------------------
 
 // styles.css (layout) and theme.css (colours, Bug AB#616), in the order main.jsx loads them: later rules win.
-const CSS = ['src/styles.css', 'src/theme.css']
+// Then the CSS files of the pages and components that load after the dashboard (AB#634: their rules moved
+// out of the first page), which the browser adds after those two.
+const LATER_CSS = readdirSync(resolve(process.cwd(), 'src'), { recursive: true })
+  .filter((file) => file.endsWith('.css') && !['styles.css', 'theme.css'].includes(file))
+  .sort()
+  .map((file) => `src/${file}`)
+const CSS = ['src/styles.css', 'src/theme.css', ...LATER_CSS]
   .map((file) => readFileSync(resolve(process.cwd(), file), 'utf8'))
   .join('\n')
   .replace(/\/\*[\s\S]*?\*\//g, '')
