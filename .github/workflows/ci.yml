@@ -173,7 +173,9 @@ jobs:
       - name: Set up the Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # A fixed version: for "latest" the action asks GitHub's API on every run, and fails when
+          # the shared runner is over the rate limit (Bug AB#660). Raise it by hand when needed.
+          version: 2.122.1
 
       - name: Start a local Supabase database
         run: supabase db start
