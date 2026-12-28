@@ -72,10 +72,16 @@ test('TC: a student signs in to Task Hub from the extension popup, stays signed 
   const password = () => popup.getByLabel('סיסמה')
   const signInButton = () => popup.getByRole('button', { name: 'התחבר/י' })
   const error = () => popup.locator('#signInError')
+  const notice = () => popup.locator('#consentView') // what the extension collects (AB#666)
+  const agree = () => popup.getByRole('button', { name: 'אני מסכים/ה' }).click()
 
-  await test.step('1. Open the popup before signing in: the Task Hub sign-in form is shown', async () => {
+  await test.step('1. Open the popup for the first time and agree to the data notice: the Task Hub sign-in form is shown', async () => {
     await registerStudent(request, EMAIL, PASSWORD) // pre-condition: a registered student
     popup = await openPopup()
+    await expect(notice()).toBeVisible()
+    await expect(form()).toBeHidden()
+    await agree()
+    await expect(notice()).toBeHidden()
     await expect(form()).toBeVisible()
     await expect(form().getByText('התחברות ל-Task Hub')).toBeVisible()
     await expect(email()).toBeVisible()
@@ -129,15 +135,16 @@ test('TC: a student signs in to Task Hub from the extension popup, stays signed 
     await expect(form()).toBeHidden()
   })
 
-  await test.step('8. Click "התנתק/י": the sign-in form is back', async () => {
+  await test.step('8. Click "התנתק/י": the data notice is back, for the next student', async () => {
     await popup.getByRole('button', { name: 'התנתק/י' }).click()
-    await expect(form()).toBeVisible()
+    await expect(notice()).toBeVisible()
     await expect(account()).toBeHidden()
   })
 
-  await test.step('9. Open the popup again: still signed out', async () => {
+  await test.step('9. Open the popup again and agree: still signed out', async () => {
     await popup.close()
     popup = await openPopup()
+    await agree()
     await expect(form()).toBeVisible()
     await expect(account()).toBeHidden()
   })
