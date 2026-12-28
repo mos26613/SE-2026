@@ -1,8 +1,11 @@
 import { API_URL } from './config'
 import { t } from './i18n'
 
+// The letter stream's error code when no argument was found: no letter is offered (Bug AB#640).
+export const NO_ARGUMENTS_CODE = 'no_arguments'
+
 export class ApiError extends Error {
-  constructor(status, message, { retryable = false, retryAfter = 0 } = {}) {
+  constructor(status, message, { retryable = false, retryAfter = 0, code = '' } = {}) {
     // The app's own messages are shown in the app's language (Bug AB#626); a message from the
     // server that the app does not know is shown as the server wrote it.
     super(t(message))
@@ -12,6 +15,8 @@ export class ApiError extends Error {
     this.retryable = retryable
     // Seconds to wait before trying again, when the server said so (429); 0 when it didn't.
     this.retryAfter = retryAfter
+    // What happened, when the server named it (for example NO_ARGUMENTS_CODE); '' when it didn't.
+    this.code = code
   }
 }
 
@@ -233,6 +238,30 @@ export async function fetchCalendarUpdates(accessToken) {
   return response.json()
 }
 
+// The server takes up to 1000 ids in one request (backend/app/models.py, SeenTasks).
+const SEEN_IDS_PER_REQUEST = 1000
+
+/**
+ * POST /api/tasks/seen (AB#661): the student looked at these new and changed tasks ("Show all" or × on
+ * the "New from Moodle" notice), so it does not show them again. More than 1000 go in several requests.
+ */
+export async function markTasksSeen(accessToken, moodleIds) {
+  for (let start = 0; start < moodleIds.length; start += SEEN_IDS_PER_REQUEST) {
+    let response
+    try {
+      response = await fetch(`${API_URL}/api/tasks/seen`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moodle_ids: moodleIds.slice(start, start + SEEN_IDS_PER_REQUEST) }),
+      })
+    } catch {
+      throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+    }
+    if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+    if (!response.ok) throw new ApiError(response.status, 'Could not save that. Please try again.')
+  }
+}
+
 /** POST /api/tasks/calendar/updates/seen (US 4.4.4): the student dismissed the notice. */
 export async function markCalendarUpdatesSeen(accessToken) {
   let response
@@ -301,6 +330,25 @@ export function aiRequestsLeft(response) {
   return Number.isFinite(left) ? left : null
 }
 
+// Server messages with a number in them (backend/app/ai_quota.py, rate_limit.py). ApiError translates
+// a message by its exact text, so these are matched here and translated with the number (Bug AB#632).
+const MESSAGES_WITH_A_NUMBER = [
+  [
+    /^You've used your (\d+) AI requests for today\. They reset at midnight\. The quick questions in the chat still work\.$/,
+    "You've used your {n} AI requests for today. They reset at midnight. The quick questions in the chat still work.",
+  ],
+  [/^Too many requests\. Please wait (\d+) seconds and try again\.$/, 'Too many requests. Please wait {n} seconds and try again.'],
+]
+
+/** A message from the server in the app's language: the ones with a number here, the rest in ApiError. */
+export function studentMessage(detail) {
+  for (const [pattern, text] of MESSAGES_WITH_A_NUMBER) {
+    const match = detail.match(pattern)
+    if (match) return t(text, { n: match[1] })
+  }
+  return detail
+}
+
 /**
  * POST /api/chat: ask the study assistant (US 5.3.1, AB#43). `messages` is the recent conversation,
  * [{ role: 'user' | 'assistant', content }], the student's question last. Returns the reply text.
@@ -326,7 +374,7 @@ export async function sendChat(accessToken, messages, { onRequestsLeft, onPropos
         // no JSON body
       }
     }
-    throw new ApiError(response.status, typeof detail === 'string' && detail ? detail : 'The assistant could not answer. Please try again.', {
+    throw new ApiError(response.status, typeof detail === 'string' && detail ? studentMessage(detail) : 'The assistant could not answer. Please try again.', {
       retryable: response.status === 503,
     })
   }
@@ -368,18 +416,23 @@ async function appealError(response, fallback) {
       // no JSON body
     }
   }
-  return new ApiError(response.status, typeof detail === 'string' && detail ? detail : fallback, {
+  return new ApiError(response.status, typeof detail === 'string' && detail ? studentMessage(detail) : fallback, {
     retryable: response.status === 503,
   })
+}
+
+/** The analysis and whether it found anything worth arguing (Bug AB#640: no letter without grounds). */
+function analysisResult(body) {
+  return { analysis: body.analysis, hasGrounds: body.has_grounds !== false }
 }
 
 /**
  * POST /api/appeals/analyze (US 5.4.1, AB#47): possible grounds for an appeal. `appeal` holds the
  * already-redacted fields and `confirmed: true` from the confirm screen (US 5.2.3); without it
- * nothing is sent. Returns the analysis text.
+ * nothing is sent. Returns { analysis, hasGrounds }.
  */
 export async function analyzeAppeal(accessToken, appeal) {
-  return (await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.')).analysis
+  return analysisResult(await postAppeal('analyze', accessToken, appeal, 'The analysis could not be done. Please try again.'))
 }
 
 /** All the attached exam pages together (US 5.4.5); keep in step with backend/app/appeal.py. */
@@ -389,7 +442,7 @@ export const TOO_MANY_PAGE_BYTES_MESSAGE = 'All the pages together may be up to 
 /**
  * POST /api/appeals/analyze-with-pages (US 5.4.5, AB#585): the analysis with the exam pages
  * attached. `pages` are the flattened PNG blobs the student confirmed on the marking screen
- * (Feature 5.2); they are sent as base64, in order. Returns the analysis text.
+ * (Feature 5.2); they are sent as base64, in order. Returns { analysis, hasGrounds }.
  */
 export async function analyzeAppealWithPages(accessToken, appeal, pages) {
   if (appeal?.confirmed !== true) throw new ApiError(0, NOT_CONFIRMED_MESSAGE)
@@ -399,9 +452,9 @@ export async function analyzeAppealWithPages(accessToken, appeal, pages) {
     throw new ApiError(0, TOO_MANY_PAGE_BYTES_MESSAGE)
   }
   const encoded = await Promise.all(pages.map((page) => blobToBase64(page.blob)))
-  return (
-    await postAppeal('analyze-with-pages', accessToken, { ...appeal, pages: encoded }, 'The analysis could not be done. Please try again.')
-  ).analysis
+  return analysisResult(
+    await postAppeal('analyze-with-pages', accessToken, { ...appeal, pages: encoded }, 'The analysis could not be done. Please try again.'),
+  )
 }
 
 /** A Blob as plain base64 (no data: prefix). Built in slices, so a large page doesn't overflow the call stack. */
@@ -468,7 +521,10 @@ export async function writeAppealLetter(accessToken, appeal, { onPartial = () =>
         if (event?.name === 'partial') onPartial(event.data.letter)
         else if (event?.name === 'done') return { letter: event.data.letter, blanks: event.data.blanks }
         else if (event?.name === 'error') {
-          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, { retryable: event.data.retryable !== false })
+          throw new ApiError(503, event.data.detail || LETTER_FAILED_MESSAGE, {
+            retryable: event.data.retryable !== false,
+            code: event.data.code || '',
+          })
         }
       }
       if (chunk.done) throw new ApiError(503, LETTER_FAILED_MESSAGE, { retryable: true }) // ended without the letter

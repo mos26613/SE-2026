@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BLANK_LABELS, fillBlanks, remainingBlanks, todayForLetter } from '../appeal/letter'
 import './AppealLetter.css'
 import { t, useT } from '../i18n'
+import '../lazyPages.css'
 
 const COPIED_FOR_MS = 4000
 
@@ -33,7 +34,7 @@ export function ToneChoice({ value, onChange, disabled }) {
 }
 
 /** Copies `text`: the Clipboard API, or the browser's copy command on the selected text area. */
-async function copyText(text, textarea) {
+export async function copyText(text, textarea) {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text)
@@ -62,7 +63,9 @@ async function copyText(text, textarea) {
  *   in the page, put into the new letter too, and still never sent. If the student changed the
  *   letter, they are asked first, because the new letter replaces their changes.
  */
-export default function AppealLetter({ letter, blanks, filled = {}, onFill = () => {}, tone, onToneChange, onRewrite, writing = false }) {
+export default function AppealLetter({
+  letter, blanks, filled = {}, onFill = () => {}, tone, onToneChange, onRewrite, writing = false, rewriteError = '',
+}) {
   useT()
   const original = fillBlanks(letter, filled)
   const [text, setText] = useState(original)
@@ -198,6 +201,8 @@ export default function AppealLetter({ letter, blanks, filled = {}, onFill = () 
           <button type="button" onClick={() => rewrite()} disabled={writing}>{t('Write again')}</button>
         </div>
       )}
+      {/* Next to the button that failed, not above the letter (Bug AB#640). */}
+      {rewriteError && !writing && <p className="error-text" role="alert">{rewriteError}</p>}
       {askRewrite && (
         <div className="letter-confirm" role="alert">
           <p>

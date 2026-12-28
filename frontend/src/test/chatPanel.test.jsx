@@ -1,8 +1,9 @@
 // User Story 5.3.1 (AB#43), task 150: chat window for natural-language questions.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatPanel, { MAX_SENT, STORAGE_KEY, clearChatHistory, recentMessages } from '../components/ChatPanel'
+import { loadLanguage, setLanguage } from '../i18n'
 
 // A fetch whose answer we release by hand, so the test can look at the "typing" state.
 function deferredFetch() {
@@ -208,5 +209,35 @@ describe('ChatPanel formatting (US 5.3.2)', () => {
     expect(screen.getByText('bold').tagName).toBe('STRONG')
     expect(conversation().querySelector('.katex')).not.toBeNull()
     expect(within(conversation()).getByText('what is **this**?')).toBeInTheDocument()
+  })
+})
+
+// Bug AB#632: the server writes its messages in English; in Hebrew the student reads them in Hebrew.
+describe('ChatPanel in Hebrew', () => {
+  beforeEach(async () => {
+    await loadLanguage('he')
+    act(() => setLanguage('he', { remember: false }))
+  })
+  afterEach(() => act(() => setLanguage('en', { remember: false })))
+
+  it.each([
+    [503, 'The assistant is not available right now.', 'העוזר לא זמין כרגע.'],
+    [503, 'The assistant could not answer right now. Please try again.', 'העוזר לא הצליח לענות כרגע. אפשר לנסות שוב.'],
+    [
+      429,
+      "You've used your 20 AI requests for today. They reset at midnight. The quick questions in the chat still work.",
+      "נוצלו כל 20 בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות בצ'אט עדיין עובדות.",
+    ],
+    [429, 'Too many requests. Please wait 12 seconds and try again.', 'יותר מדי בקשות. כדאי לחכות 12 שניות ולנסות שוב.'],
+  ])('a %i with "%s" is shown in Hebrew', async (status, detail, hebrew) => {
+    const api = deferredFetch()
+    const user = userEvent.setup()
+    render(<ChatPanel token="tok" />)
+    await user.click(screen.getByRole('button', { name: 'פתיחת העוזר הלימודי' }))
+    await user.type(screen.getByLabelText('השאלה שלך'), 'מה צריך להגיש?{Enter}')
+    api.fail(status, { detail })
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(hebrew)
+    expect(alert.textContent).not.toMatch(/[A-Za-z]{3}/) // no English words left (AI is not a word)
   })
 })

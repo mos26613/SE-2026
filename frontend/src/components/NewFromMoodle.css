@@ -1,0 +1,11 @@
+/* AB#661: the "New from Moodle" notice at the top of the dashboard, and the tasks the AI hid under the
+   list it shows (SyncHiddenTasks). In its own file, loaded with the notice after the dashboard, so the first
+   page stays within the CSS budget (scripts/check-bundle-size.mjs). */
+.new-from-moodle { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; margin: 0 0 1rem; padding: 0.55rem 0.8rem; border: 1px solid var(--accent); border-inline-start-width: 4px; border-radius: 8px; background: var(--accent-soft); }
+.new-from-moodle p { margin: 0; flex: 1 1 14rem; }
+.new-from-moodle p > * { unicode-bidi: isolate; } /* "Moodle:" and the count stay apart in Hebrew */
+.new-from-moodle-show { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.new-from-moodle-close { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.new-from-moodle-close .icon { width: 0.9rem; height: 0.9rem; }
+.new-from-moodle-close:hover, .new-from-moodle-close:focus-visible { background: var(--card); color: var(--text); }
+.sync-hidden { margin-top: 1.75rem; }

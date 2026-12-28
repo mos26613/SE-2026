@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
-const S = require("../dom_scraper.js");
+const S = require("./helpers/steady_scraper.js"); // dom_scraper.js, whatever the machine's speed
 const { MSG, validate, MAX_DATE_ISSUES } = require("../messages.js");
 const { loadBackground, flush } = require("./helpers/background_harness.js");
 

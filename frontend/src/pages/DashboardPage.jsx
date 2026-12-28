@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { exportTaskToGoogle, fetchDashboard, updateTask } from '../api'
+import { exportTaskToGoogle, fetchDashboard, markTasksSeen, updateTask } from '../api'
 import { supabase } from '../supabase'
 import ChatPanel, { clearChatHistory } from '../components/ChatPanel'
 import CourseFilter from '../components/CourseFilter'
@@ -22,6 +22,11 @@ import { displayCourseName } from '../tasks/courseName'
 import LanguageToggle from '../components/LanguageToggle'
 import ThemeSwitch from '../components/ThemeSwitch'
 import { dateFormatter, plural, t, useT } from '../i18n'
+// US 2.2.5 (AB#634): loaded after the dashboard, with its own CSS, so the first page stays within its budget.
+const SyncNowButton = lazy(() => import('../components/SyncNowButton'))
+// AB#661: "New from Moodle", and the new tasks the AI hid, loaded only when "Show" lists them.
+const NewFromMoodle = lazy(() => import('../components/NewFromMoodle'))
+const SyncHiddenTasks = lazy(() => import('../components/SyncHiddenTasks'))
 
 const TIME = { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }
 
@@ -69,6 +74,11 @@ export default function DashboardPage({ token }) {
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
   const [doneHidden, setDoneHidden] = useState(readDoneHidden) // Bug AB#636
+  // AB#661: "Show" on the "New from Moodle" notice lists only the new and changed tasks (a Set of
+  // moodle_id, taken when it was pressed, so a sync meanwhile adds nothing to it) and, under them, the new
+  // ones the AI hid; null for the usual list. While it is on, the filters and the search wait.
+  const [changed, setChanged] = useState(null) // { ids: Set, hiddenIds: string[] }
+  const changedIds = changed?.ids ?? null
   const toggleDone = () => {
     setDoneHidden((hidden) => {
       saveDoneHidden(!hidden)
@@ -111,9 +121,11 @@ export default function DashboardPage({ token }) {
     loading.current = true
     setState((s) => (s.status === 'ready' ? { ...s, refreshing: true, error: '' } : { ...s, status: 'loading', error: '' }))
     try {
-      const { tasks, summary, calendar = null, last_synced_at: syncTime = null, hidden_by_ai: hiddenByAi = 0 } = await fetchDashboard(token)
+      const {
+        tasks, summary, calendar = null, last_synced_at: syncTime = null, hidden_by_ai: hiddenByAi = 0, unseen_hidden: unseenHidden = [],
+      } = await fetchDashboard(token)
       if (isOld()) return
-      setState({ status: 'ready', tasks, summary, calendar, hiddenByAi, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
+      setState({ status: 'ready', tasks, summary, calendar, hiddenByAi, unseenHidden, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -213,8 +225,39 @@ export default function DashboardPage({ token }) {
   // A remembered course that has no tasks any more: show all courses rather than an empty list.
   const activeCourse = courses.some((c) => c.key === course) ? course : ALL_COURSES
   const courseName = displayCourseName(courses.find((c) => c.key === activeCourse)?.name ?? '')
-  const filtering = isFiltering(filter, now) || activeCourse !== ALL_COURSES
-  const shown = filterByCourse(filterTasks(listed, filter, now), activeCourse)
+  // AB#661: what is new from Moodle since the student last looked (the server keeps it, see NewFromMoodle).
+  const unseen = listed.filter((task) => task.unseen)
+  const unseenHidden = state.unseenHidden ?? []
+  const showNew = () => setChanged({ ids: new Set(unseen.map((task) => task.moodle_id)), hiddenIds: unseenHidden })
+  // "Show all" or ×: the tasks the notice showed are seen, at once on screen. If saving fails, the list
+  // loads again and the notice comes back.
+  const doneWithNew = async () => {
+    const ids = changed ? [...changed.ids, ...changed.hiddenIds] : [...unseen.map((task) => task.moodle_id), ...unseenHidden]
+    const seen = new Set(ids)
+    setChanged(null)
+    setState((s) => ({
+      ...s,
+      tasks: s.tasks.map((task) => (seen.has(task.moodle_id) ? { ...task, unseen: null } : task)),
+      unseenHidden: (s.unseenHidden ?? []).filter((id) => !seen.has(id)),
+    }))
+    try {
+      await markTasksSeen(token, ids)
+    } catch (err) {
+      if (err.status === 401) await signOut()
+      else load()
+    }
+  }
+  // A restored task joins the list above, where it now is, and the list loads again.
+  const restoredFromSync = (moodleId) => {
+    setChanged((c) => (c ? { ...c, ids: new Set([...c.ids, moodleId]) } : c))
+    load()
+  }
+  const changedView = changedIds !== null
+  const filtering = !changedView && (isFiltering(filter, now) || activeCourse !== ALL_COURSES)
+  const shown = changedView
+    ? listed.filter((task) => changedIds.has(task.moodle_id))
+    : filterByCourse(filterTasks(listed, filter, now), activeCourse)
+  const searchingNow = searching && !changedView
   const courseCount = new Set(shown.map((t) => t.course_name ?? '')).size
   const filterText = [isFiltering(filter, now) ? describeFilter(filter, now) : '', courseName ? t('in {course}', { course: courseName }) : '']
     .filter(Boolean)
@@ -244,11 +287,22 @@ export default function DashboardPage({ token }) {
         {/* Bug AB#621: the sync badge and Sign out in the top corner; the pages as buttons
             of their own under the title. Bug AB#626: the language button next to Sign out. */}
         <div className="header-corner">
-          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). */}
-          {state.status === 'ready' && syncedAt && (
-            <p className="last-synced" title={t('When your tasks were last checked on Moodle')}>
-              <span className="sync-dot" aria-hidden="true" />
-              {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+          {/* US 3.3.2: how fresh the list is, as a badge with a green dot (Bug AB#620). US 2.2.5 (AB#634):
+              the refresh icon in the same badge asks the extension to sync now, and its answer comes after
+              the time; the list, and the time, load again when it is done. */}
+          {state.status === 'ready' && (
+            <p className="last-synced" title={syncedAt ? t('When your tasks were last checked on Moodle') : undefined}>
+              {syncedAt && <span className="sync-dot" aria-hidden="true" />}
+              {syncedAt ? (
+                <>
+                  {t('Last update from Moodle:')} <time dateTime={syncedAt}>{formatDeadline(syncedAt)}</time>
+                </>
+              ) : (
+                t('No sync from Moodle yet')
+              )}
+              <Suspense fallback={null}>
+                <SyncNowButton onSynced={load} />
+              </Suspense>
             </p>
           )}
           <LanguageToggle />
@@ -307,7 +361,20 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && (
+        {state.status === 'ready' && (changedView || unseen.length + unseenHidden.length > 0) && (
+          <Suspense fallback={null}>
+            <NewFromMoodle
+              added={unseen.filter((task) => task.unseen === 'new').length}
+              changed={unseen.filter((task) => task.unseen === 'changed').length}
+              hidden={unseenHidden.length}
+              showing={changedView}
+              onShow={showNew}
+              onDone={doneWithNew}
+            />
+          </Suspense>
+        )}
+
+        {state.status === 'ready' && state.tasks.length > 0 && !changedView && (
           <>
             {/* One toolbar row: the range and the course (Bug AB#621). The search is in the header. */}
             <div className="task-toolbar">
@@ -317,7 +384,7 @@ export default function DashboardPage({ token }) {
           </>
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && searching && (
+        {state.status === 'ready' && state.tasks.length > 0 && searchingNow && (
           <SearchResults
             search={search}
             filter={filter}
@@ -331,7 +398,13 @@ export default function DashboardPage({ token }) {
           />
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && !searching && filtering && listed.length > 0 && shown.length === 0 && (
+        {state.status === 'ready' && changedView && shown.length === 0 && changed.hiddenIds.length === 0 && (
+          <div className="status empty" role="status" aria-live="polite">
+            <p>{t('The new tasks are no longer on your dashboard.')}</p>
+          </div>
+        )}
+
+        {state.status === 'ready' && state.tasks.length > 0 && !searchingNow && filtering && listed.length > 0 && shown.length === 0 && (
           <div className="status empty" role="status" aria-live="polite">
             <h2>{t('No tasks {filter}', { filter: filterText })}</h2>
             <p>{t('None of your {n} tasks matches the filters.', { n: listed.length })}</p>
@@ -339,17 +412,19 @@ export default function DashboardPage({ token }) {
           </div>
         )}
 
-        {state.status === 'ready' && listed.length === 0 && trashCount > 0 && !searching && (
+        {state.status === 'ready' && listed.length === 0 && trashCount > 0 && !searchingNow && (
           <div className="status empty">
             <h2>{t('No tasks on your dashboard')}</h2>
             <p>{t('All your tasks are in the trash. You can restore them from there.')}</p>
           </div>
         )}
 
-        {state.status === 'ready' && shown.length > 0 && !searching && (
+        {state.status === 'ready' && shown.length > 0 && !searchingNow && (
           <>
             <p className="summary">
-              {filtering
+              {changedView
+                ? plural(shown.length, 'One task is new or changed since you last looked', '{n} tasks are new or changed since you last looked')
+                : filtering
                 ? t('{shown} of {total} tasks {filter}, from {courses}', { shown: shown.length, total: listed.length, filter: filterText, courses: coursesText(courseCount) })
                 : plural(shown.length, '1 task from {courses}', '{n} tasks from {courses}', { courses: coursesText(courseCount) })}
             </p>
@@ -373,7 +448,7 @@ export default function DashboardPage({ token }) {
                   <ul
                     className="task-list"
                     id={section.key === 'done' ? 'done-tasks' : undefined}
-                    hidden={section.key === 'done' && doneHidden}
+                    hidden={section.key === 'done' && doneHidden && !changedView}
                     aria-label={t(section.label)}
                   >
                     {section.tasks.map((task) => (
@@ -392,6 +467,11 @@ export default function DashboardPage({ token }) {
               ))}
             </section>
           </>
+        )}
+        {state.status === 'ready' && changedView && changed.hiddenIds.length > 0 && (
+          <Suspense fallback={null}>
+            <SyncHiddenTasks token={token} ids={changed.hiddenIds} onRestored={restoredFromSync} onUnauthorized={signOut} />
+          </Suspense>
         )}
       </main>
 

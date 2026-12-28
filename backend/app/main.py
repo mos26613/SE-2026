@@ -41,7 +41,7 @@ from .db import MemoryStore, SupabaseStore, TaskStore
 from .db_retry import RetryingStore, RetryPolicy, describe
 from .google_store import GoogleConnectionStore
 from .logging_config import configure_logging
-from .models import AIResult, CourseOut, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
+from .models import AIResult, CourseOut, SeenTasks, SyncRequest, SyncResponse, TaskIn, TaskOut, TaskUpdate
 from .openapi_docs import document_security
 from .rate_limit import RateLimitMiddleware, limit_per_student
 from .search import MAX_QUERY_CHARS, MAX_RESULTS, search_terms
@@ -329,6 +329,10 @@ def sync_tasks(
         if "is_relevant" in row and saved is not None and saved.get("is_relevant", True):
             row["is_relevant"] = True
     new_ids, modified_ids, refresh_ids = set(diff.new), set(diff.modified), set(diff.refresh)
+    # AB#661: the student's first sync fills an empty dashboard, so its tasks are not "new from Moodle"
+    # (it could be dozens). First = nothing saved for these tasks and no sync recorded before.
+    first_sync = not stored and _last_synced(store, user.id) is None
+    new_mark = {} if first_sync else {"unseen": "new"}
 
     to_save = []
     for row in rows:
@@ -336,9 +340,13 @@ def sync_tasks(
         if moodle_id in modified_ids:
             # The "Recently Modified" flag. Moodle's title, description and deadline are saved as they are
             # (the official deadline wins); a moved deadline on a task with notes also gets the notice (US 3.3.3).
-            to_save.append({**row, "is_modified": True, **deadline_change_fields(stored[moodle_id], row)})
+            # AB#661: changed since the student last looked, unless it is still new to them.
+            unseen = "new" if stored[moodle_id].get("unseen") == "new" else "changed"
+            to_save.append(
+                {**row, "is_modified": True, "unseen": unseen, **deadline_change_fields(stored[moodle_id], row)}
+            )
         elif moodle_id in new_ids:
-            to_save.append(row)
+            to_save.append({**row, **new_mark})  # AB#661: shown under "New from Moodle" until seen
         elif moodle_id in refresh_ids:
             # Identical on Moodle, but a link, the course or a first description has to be saved.
             # Not flagged: nothing changed that the student needs to be told about.
@@ -683,6 +691,24 @@ def calendar_updates(
     return google_calendar.unseen_updates(updates, connection.notices_seen_at, tasks)
 
 
+@app.post("/api/tasks/seen", status_code=status.HTTP_204_NO_CONTENT, tags=["tasks"])
+def tasks_seen(
+    body: SeenTasks,
+    user: CurrentUser = Depends(get_current_user),
+    store: TaskStore = Depends(get_store),
+):
+    """The student looked at these new and changed tasks (User Story AB#661), or closed the notice.
+
+    Only the tasks the dashboard showed: one that a sync added meanwhile stays new. Their own tasks only.
+    """
+    try:
+        store.mark_seen(user.id, body.moodle_ids)
+    except Exception:
+        log.exception("Saving that the new tasks were seen failed")
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save. Please try again.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @app.post("/api/tasks/calendar/updates/seen", status_code=status.HTTP_204_NO_CONTENT, tags=["tasks"])
 def calendar_updates_seen(
     user: CurrentUser = Depends(get_current_user),
@@ -727,11 +753,13 @@ def dashboard(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not read tasks from the database")
     tasks = [t for t in everything if t.is_relevant]
     hidden_by_ai = sum(1 for t in everything if not t.is_relevant)
+    # AB#661: the new tasks the AI hid, for "New from Moodle" (the others come with `tasks`).
+    unseen_hidden = [t.moodle_id for t in everything if not t.is_relevant and t.unseen and t.status != "dismissed"]
     # US 4.4.2: the Google Calendar state comes with the tasks, so the dashboard still loads with one
     # request. If it cannot be read, the tasks still load and the "Add to calendar" button is hidden.
     return DashboardData(
         tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id),
-        last_synced_at=_last_synced(store, user.id), hidden_by_ai=hidden_by_ai,
+        last_synced_at=_last_synced(store, user.id), hidden_by_ai=hidden_by_ai, unseen_hidden=unseen_hidden,
     )
 
 

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
 import { useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * The tabs of the Calendar page (User Story 4.3.5, AB#607): the app's semester calendar, Google

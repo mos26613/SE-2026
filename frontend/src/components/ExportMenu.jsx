@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { downloadExport } from '../api'
 import Icon from './Icon'
 import { useT } from '../i18n'
+import '../lazyPages.css'
 
 /**
  * Bulk export of all upcoming deadlines (US 3.4.2, AB#434): a calendar file (.ics) for Google

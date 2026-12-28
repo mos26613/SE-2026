@@ -43,7 +43,9 @@ describe('ConfirmSend', () => {
     const images = within(review).getAllByRole('img')
     expect(images.map((img) => img.getAttribute('src'))).toEqual(['blob:flat-1', 'blob:flat-2'])
     expect(images[0]).toHaveAccessibleName('Page 1 of 2, as it will be sent')
-    expect(review).toHaveTextContent('page-01.png · 800 × 1000')
+    // "Page 1", not the neutral file name and the size (Bug AB#640).
+    expect(within(review).getAllByRole('figure').map((f) => f.textContent)).toEqual(['Page 1', 'Page 2'])
+    expect(review).not.toHaveTextContent('page-01.png')
   })
 
   it('shows exactly the text that will be sent (task 563)', () => {
