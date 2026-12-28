@@ -238,23 +238,28 @@ export async function fetchCalendarUpdates(accessToken) {
   return response.json()
 }
 
+// The server takes up to 1000 ids in one request (backend/app/models.py, SeenTasks).
+const SEEN_IDS_PER_REQUEST = 1000
+
 /**
  * POST /api/tasks/seen (AB#661): the student looked at these new and changed tasks ("Show all" or × on
- * the "New from Moodle" notice), so it does not show them again.
+ * the "New from Moodle" notice), so it does not show them again. More than 1000 go in several requests.
  */
 export async function markTasksSeen(accessToken, moodleIds) {
-  let response
-  try {
-    response = await fetch(`${API_URL}/api/tasks/seen`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ moodle_ids: moodleIds }),
-    })
-  } catch {
-    throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+  for (let start = 0; start < moodleIds.length; start += SEEN_IDS_PER_REQUEST) {
+    let response
+    try {
+      response = await fetch(`${API_URL}/api/tasks/seen`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ moodle_ids: moodleIds.slice(start, start + SEEN_IDS_PER_REQUEST) }),
+      })
+    } catch {
+      throw new ApiError(0, 'Could not reach the server. Check your connection and try again.')
+    }
+    if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
+    if (!response.ok) throw new ApiError(response.status, 'Could not save that. Please try again.')
   }
-  if (response.status === 401) throw new ApiError(401, 'Your session has expired. Please sign in again.')
-  if (!response.ok) throw new ApiError(response.status, 'Could not save that. Please try again.')
 }
 
 /** POST /api/tasks/calendar/updates/seen (US 4.4.4): the student dismissed the notice. */

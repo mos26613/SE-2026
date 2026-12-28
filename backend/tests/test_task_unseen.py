@@ -19,7 +19,8 @@ USER = "dev-user"
 
 
 @pytest.fixture
-def client(monkeypatch):
+def fresh(monkeypatch):
+    """A student who never synced."""
     main.app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, supabase_url="", gemini_api_key="")
     monkeypatch.setattr(main, "_memory_store", MemoryStore())
     monkeypatch.setattr(ai_filter, "classify_tasks", lambda tasks, settings: {})
@@ -37,12 +38,33 @@ def task(moodle_id, title=None, **more):
     return {"moodle_id": moodle_id, "title": title or f"Homework {moodle_id}", **more}
 
 
-def unseen(client):
-    return {t["moodle_id"]: t["unseen"] for t in client.get("/api/dashboard").json()["tasks"]}
-
-
 def seen(client, *ids):
     return client.post("/api/tasks/seen", json={"moodle_ids": list(ids)})
+
+
+@pytest.fixture
+def client(fresh):
+    """A student after the first sync, which fills an empty dashboard: nothing is "new from Moodle" then."""
+    sync(fresh, task("first"))
+    return fresh
+
+
+def unseen(client):
+    return {
+        t["moodle_id"]: t["unseen"] for t in client.get("/api/dashboard").json()["tasks"] if t["moodle_id"] != "first"
+    }
+
+
+def test_the_first_sync_marks_nothing_new_and_the_next_one_does(fresh):
+    sync(fresh, task("a"), task("b"))
+    assert unseen(fresh) == {"a": None, "b": None}
+    sync(fresh, task("a", "Homework a, corrected"), task("b"), task("c"))
+    assert unseen(fresh) == {"a": "changed", "b": None, "c": "new"}
+
+
+def test_a_sync_of_only_new_tasks_after_an_earlier_sync_marks_them_new(client):
+    sync(client, task("b"))  # a new semester: none of these are saved yet, but the student synced before
+    assert unseen(client) == {"b": "new"}
 
 
 def test_new_tasks_are_new_until_seen_and_then_a_change_shows_again(client):

@@ -228,10 +228,10 @@ What the syncs added or changed since the student last looked, at the top of the
 
 | | |
 |---|---|
-| Where it comes from | The sync saves `unseen` on each task: `new` for a new task, `changed` for one whose title, description or deadline changed on Moodle (a new one stays `new`). `GET /api/dashboard` also returns `unseen_hidden`, the new tasks the AI hid. A task in the trash is not counted |
+| Where it comes from | The sync saves `unseen` on each task: `new` for a new task, `changed` for one whose title, description or deadline changed on Moodle (a new one stays `new`). Not on the student's first sync, which fills an empty dashboard (it could be dozens of tasks). `GET /api/dashboard` also returns `unseen_hidden`, the new tasks the AI hid. A task in the trash is not counted |
 | The notice | "חדש מ-Moodle: 2 מטלות חדשות · מטלה אחת השתנתה · אחת הוסתרה על ידי ה-AI", with "הצגה" and × |
 | "הצגה" | The list shows only those tasks (taken when it was pressed), the Done ones too, without the filters and the search; under them, the tasks the AI hid, each with Restore. A restored task joins the list |
-| "הצגת הכול" or × | Back to the usual list. Those tasks are seen (`POST /api/tasks/seen`, only their ids, so one a sync added meanwhile stays new). If saving fails, the list loads again and the notice is back |
+| "הצגת הכול" or × | Back to the usual list. Those tasks are seen (`POST /api/tasks/seen`, only their ids, so one a sync added meanwhile stays new; up to 1000 ids a request, more go in several). If saving fails, the list loads again and the notice is back |
 | Not done | No "new" tag on the cards: the "Recently modified" tag and "Last update" are there already |
 
 Code: `NewFromMoodle.jsx` (loaded after the dashboard, with its own CSS), `SyncHiddenTasks.jsx`, `DashboardPage.jsx`; migration `20261227160000_task_unseen.sql`.
