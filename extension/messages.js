@@ -8,7 +8,7 @@
 //
 // Who sends what:
 //   content.js -> background   SYNC_SLOT_REQUEST, SCRAPED_DATA, CHECKED_ASSIGNMENTS_GET, CHECKED_ASSIGNMENTS_SAVE
-//   popup.js   -> background   MANUAL_SYNC_TRIGGER, CHECK_SESSION
+//   popup.js   -> background   MANUAL_SYNC_TRIGGER, CHECK_SESSION, GIVE_CONSENT
 //   popup_signin.js -> background   SIGN_IN, SIGN_OUT, GET_SIGN_IN_STATE
 //   background -> content.js   FORCE_SCRAPE
 //   background -> popup.js     AUTH_STATE_CHANGED
@@ -30,6 +30,7 @@
     CHECKED_ASSIGNMENTS_GET: "CHECKED_ASSIGNMENTS_GET",
     CHECKED_ASSIGNMENTS_SAVE: "CHECKED_ASSIGNMENTS_SAVE",
     DASHBOARD_SYNC: "DASHBOARD_SYNC",
+    GIVE_CONSENT: "GIVE_CONSENT",
   });
 
   /**
@@ -66,6 +67,10 @@
    * @typedef {{ type: "GET_SIGN_IN_STATE" }} GetSignInState
    *   The Task Hub login (US 2.4.5). Only from the popup, never from a page.
    *   Answer: {@link Result} with data { signedIn: boolean, email: string|null }.
+   *
+   * @typedef {{ type: "GIVE_CONSENT" }} GiveConsent
+   *   The student agreed to the notice in the popup (AB#666, consent.js). Only from the popup.
+   *   Answer: {@link Result}.
    *
    * @typedef {{ type: "FORCE_SCRAPE" }} ForceScrape
    *   Answer: { tasks: object[], source: string, sessionProblem?: SessionProblem,
@@ -148,6 +153,7 @@
     [MSG.FORCE_SCRAPE]: () => null,
     [MSG.SIGN_OUT]: () => null,
     [MSG.GET_SIGN_IN_STATE]: () => null,
+    [MSG.GIVE_CONSENT]: () => null,
     [MSG.SIGN_IN]: (m) => {
       if (!isString(m.email) || !m.email) return "email must be a non-empty string";
       return isString(m.password) && m.password ? null : "password must be a non-empty string";

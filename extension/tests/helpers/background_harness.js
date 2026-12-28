@@ -11,9 +11,10 @@ const EXTENSION_DIR = path.join(__dirname, "..", "..");
 const BACKGROUND_FILES = [
   "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js", "auth.js",
   "moodle_sites.js",
-  "sync_queue.js", "assignment_checks.js",
+  "sync_queue.js", "assignment_checks.js", "consent.js",
 ];
 const { memoryKeyStore, createSecureStorage } = require("../../secure_storage.js");
+const { KEY, VERSION } = require("../../consent.js");
 // A token shaped like a Supabase login token (a JWT): api.js refuses to send anything else (US 2.4.4).
 // Built from parts so the secret scanner (Gitleaks) does not take it for a real token.
 const TEST_JWT = ["header", "payload", "signature"].join(".");
@@ -56,8 +57,11 @@ function fakeStorage(initial = {}) {
 //              (AB#595; default: a signed-in dashboard). Those requests are in moodleFetches.
 //   activeUrl  the address of the tab in front
 //   cookies    what chrome.cookies.getAll returns (default: one valid MoodleSession cookie)
+//   consent    whether the student already agreed to the notice (AB#666; default: yes). A storage that
+//              already holds an answer keeps it
 // Returns the captured listeners, so tests can fire Chrome events themselves.
-async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jwtToken: TEST_JWT }), cookies, moodleImpl, activeUrl = "https://moodle.jct.ac.il/my/" } = {}) {
+async function loadBackground({ fetchImpl, tabs = {}, storage = fakeStorage({ jwtToken: TEST_JWT }), cookies, moodleImpl, activeUrl = "https://moodle.jct.ac.il/my/", consent = true } = {}) {
+  if (consent && !(KEY in storage.data)) storage.data[KEY] = { version: VERSION, at: "2026-12-01T00:00:00.000Z" };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "taskhub-bg-"));
   for (const f of BACKGROUND_FILES) {
     fs.copyFileSync(path.join(EXTENSION_DIR, f), path.join(dir, f));

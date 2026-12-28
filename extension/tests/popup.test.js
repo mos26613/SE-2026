@@ -14,6 +14,8 @@ const HTML = fs.readFileSync(path.join(__dirname, "..", "popup.html"), "utf8");
 const SCRIPT = fs.readFileSync(path.join(__dirname, "..", "popup.js"), "utf8");
 const MESSAGES = fs.readFileSync(path.join(__dirname, "..", "messages.js"), "utf8");
 const SIGN_IN = fs.readFileSync(path.join(__dirname, "..", "popup_signin.js"), "utf8");
+const CONSENT = fs.readFileSync(path.join(__dirname, "..", "consent.js"), "utf8");
+const AGREED = { dataConsent: { version: 1, at: "2026-12-01T00:00:00.000Z" } }; // the notice (AB#666)
 const REDACT = fs.readFileSync(path.join(__dirname, "..", "redact.js"), "utf8");
 
 // Opens the popup with `stored` as the contents of chrome.storage.local.
@@ -27,7 +29,7 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
     runScripts: "outside-only",
   });
   const { window } = dom;
-  const storage = { ...stored };
+  const storage = { ...AGREED, ...stored };
   const listeners = [];
   const storageListeners = [];
   const reads = { count: 0 }; // calls to chrome.storage.local.get
@@ -75,6 +77,7 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
   };
   window.eval(REDACT);
   window.eval(MESSAGES);
+  window.eval(CONSENT);
   window.eval(SIGN_IN);
   window.eval(SCRIPT);
   // jsdom fires DOMContentLoaded itself, just after this point, like Chrome does when the popup opens.
@@ -483,4 +486,40 @@ test("forgot password opens the npm run dev dashboard when that is the one runni
 test("the popup header shows the app's name", async () => {
   const p = await openPopup({});
   assert.equal(p.doc.querySelector(".header h1").textContent, "Smart Student Task Hub");
+});
+
+// Task AB#666: the notice about what is collected, before anything else.
+const views = (doc) => ({ notice: !doc.getElementById("consentView").hidden, main: !doc.getElementById("mainView").hidden });
+
+test("before the student agrees, the popup shows only the notice, with the privacy policy", async () => {
+  const p = await openPopup({ dataConsent: null });
+  assert.deepEqual(views(p.doc), { notice: true, main: false });
+  assert.match(p.doc.getElementById("privacyLink").href, /^https:\/\/.*privacy-policy\.md$/);
+});
+
+test("agreeing tells the background, then shows the rest of the popup", async () => {
+  const p = await openPopup({ dataConsent: null });
+  p.doc.getElementById("agreeBtn").click();
+  Object.assign(p.storage, AGREED); // the background worker saves it before it answers
+  await settle();
+  assert.ok(p.sent.some((m) => m.type === "GIVE_CONSENT"));
+  assert.deepEqual(views(p.doc), { notice: false, main: true });
+});
+
+test("an answer that could not be saved keeps the notice, and says so", async () => {
+  const p = await openPopup({ dataConsent: null }, { success: false });
+  p.doc.getElementById("agreeBtn").click();
+  await settle();
+  assert.deepEqual(views(p.doc), { notice: true, main: false });
+  assert.notEqual(p.doc.getElementById("consentError").textContent, "");
+});
+
+test("\"Not now\" closes the popup and agrees to nothing", async () => {
+  const p = await openPopup({ dataConsent: null });
+  let closed = false;
+  p.window.close = () => { closed = true; };
+  p.doc.getElementById("declineBtn").click();
+  await settle();
+  assert.equal(closed, true);
+  assert.ok(!p.sent.some((m) => m.type === "GIVE_CONSENT"));
 });

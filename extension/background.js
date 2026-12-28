@@ -8,6 +8,7 @@ import "./auth.js"; // signing in to Task Hub and refreshing the login (US 2.4.5
 import "./moodle_sites.js"; // which pages are Moodle, running content.js on them (US 2.2.2); sets globalThis.TaskHubSites
 import "./sync_queue.js"; // scraped tasks saved until the backend has them (US 2.2.4); sets globalThis.TaskHubQueue
 import "./assignment_checks.js"; // assignment pages read in the last 24 hours (AB#598); sets globalThis.TaskHubAssignmentChecks
+import "./consent.js"; // the student's consent to what is collected (AB#666); sets globalThis.TaskHubConsent
 
 // Service worker lifecycle (US 2.2.1, AB#474). Chrome stops this worker when it is idle and
 // starts it again for the next event, so:
@@ -34,10 +35,16 @@ const SSO_HOST = "login.microsoftonline.com";
 const Session = globalThis.TaskHubSession;
 // Runs the content scripts on a Moodle page, once per page, and on no other site (US 2.2.2, AB#475).
 const Sites = globalThis.TaskHubSites;
-const injectContentScripts = Sites.createInjector({
+const runOnMoodlePage = Sites.createInjector({
   scripting: chrome.scripting,
   log: (error) => Log.info("[TaskHub] Could not run on this Moodle page:", error),
 });
+// Nothing is read from Moodle, and nothing is sent, before the student agrees in the popup (AB#666).
+const Consent = globalThis.TaskHubConsent.createConsent({ storage: chrome.storage.local });
+const NO_CONSENT_MESSAGE = "יש לפתוח את התוסף ולאשר את איסוף הנתונים לפני הסנכרון.";
+async function injectContentScripts(page) {
+  return (await Consent.given()) ? runOnMoodlePage(page) : Sites.RESULT.NO_CONSENT;
+}
 const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThis.TaskHubMessages;
 // The dashboard's own pages (US 2.2.5, AB#634): `docker compose up` serves it on 3000, `npm run dev` on
 // 5173 (same hosts as host_permissions). Only these pages get dashboard_bridge.js and may ask for a sync.
@@ -71,6 +78,7 @@ const SESSION_MESSAGES = {
 // The badge on the extension's toolbar icon for each sync status, and its tooltip. Statuses not
 // listed here (NOT_SYNCED, NO_TASKS, SYNCING) clear it.
 const DEFAULT_TITLE = "Smart Student Task Hub";
+const NO_CONSENT = "NO_CONSENT";
 const BADGES = {
   CONNECTED: { text: "✓", color: "#10B981", title: "Smart Student Task Hub: synced" },
   [LOGGED_OUT]: {
@@ -85,6 +93,8 @@ const BADGES = {
   // No Task Hub login token yet (US 2.4.4): nothing is sent until the student signs in.
   NO_TOKEN: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: not logged in to Task Hub" },
   ERROR: { text: "!", color: "#EF4444", title: "Smart Student Task Hub: the last sync failed" },
+  // Only a badge, never a saved sync status: the student has not agreed to the notice yet (AB#666).
+  [NO_CONSENT]: { text: "!", color: "#4F46E5", title: "Smart Student Task Hub: click to start" },
 };
 
 // The sync status for a cookie that is not usable (session.js: MISSING or EXPIRED).
@@ -239,10 +249,13 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 // Fire an authentication state update whenever the MoodleSession cookie is added or removed (US 2.4.1).
 // Registered at the top level, as Manifest V3 service workers require.
-chrome.cookies.onChanged.addListener(Session.createCookieListener(chrome, MOODLE_URL, (state, change) =>
+const onMoodleCookie = Session.createCookieListener(chrome, MOODLE_URL, (state, change) =>
   // A new cookie is not a login yet: Moodle gives visitors one too, also right after signing out (AB#595).
   state.active ? refreshSessionState("cookie") : applySessionState(state, change)
-));
+);
+chrome.cookies.onChanged.addListener(async (change) => {
+  if (await Consent.given()) await onMoodleCookie(change);
+});
 
 // A Moodle page finished loading in a tab (top frame only): run the content scripts there, which sync
 // without the student doing anything (US 2.2.2; the scheduler still allows one per 15 minutes). Also read the login cookie again, so the
@@ -286,7 +299,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // content.js asks before every passive sync, so page loads don't each ask Moodle (US 2.2.3).
   if (message.type === MSG.SYNC_SLOT_REQUEST) {
     recoverStaleSyncing()
-      .then(() => Scheduler.requestSlot({ manual: false }))
+      .then(Consent.given)
+      .then((agreed) => (agreed ? Scheduler.requestSlot({ manual: false }) : { granted: false, reason: "NO_CONSENT" }))
       .then(sendResponse)
       .catch((err) => sendResponse({ granted: false, reason: "ERROR", error: err.message }));
     return true;
@@ -399,6 +413,7 @@ async function readCookie() {
 }
 
 async function checkSession(trigger) {
+  if (!(await Consent.given())) return;
   let cookie = await readCookie();
   let state = Session.describeSession(cookie);
   if (!state.active) {
@@ -526,7 +541,7 @@ async function showBadge(status) {
 async function restoreBadge() {
   try {
     const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
-    await showBadge(syncStatus);
+    await showBadge((await Consent.given()) ? syncStatus : NO_CONSENT);
   } catch (error) {
     Log.error("[TaskHub] Could not restore the toolbar badge:", error);
   }
@@ -555,7 +570,16 @@ async function checkMoodleSession(url) {
 const SIGN_IN_ACTIONS = {
   [MSG.GET_SIGN_IN_STATE]: () => Auth.state(),
 
+  // The student agreed in the popup (AB#666): start, also on the Moodle tabs that are already open.
+  [MSG.GIVE_CONSENT]: async () => {
+    await Consent.give();
+    await restoreBadge();
+    refreshSessionState().then(retryQueue).then(injectOpenTabs); // the popup doesn't wait for it
+    return {};
+  },
+
   [MSG.SIGN_IN]: async ({ email, password }) => {
+    if (!(await Consent.given())) throw new Error(NO_CONSENT_MESSAGE);
     const state = await Auth.signIn(email, password);
     const { syncStatus } = await chrome.storage.local.get(["syncStatus"]);
     const update = { [LAST_FETCH_KEY]: 0 }; // the next Moodle page syncs right away
@@ -573,7 +597,8 @@ const SIGN_IN_ACTIONS = {
     await chrome.storage.local.set({
       syncStatus: Api.STATUS.NO_TOKEN, lastSyncTime: null, dateReview: null, lastScrapeDiagnostics: null,
     });
-    await showBadge(Api.STATUS.NO_TOKEN);
+    await Consent.withdraw(); // the next student is asked again, and until then nothing is read
+    await showBadge(NO_CONSENT);
     return state;
   },
 };
@@ -779,6 +804,7 @@ async function queueAndSend(tasks) {
 // saves how it went. Never throws.
 async function retryQueue() {
   try {
+    if (!(await Consent.given())) return;
     if (!(await claimQueue())) return;
     let update = null;
     try {
@@ -812,6 +838,7 @@ async function sessionConfirmed(tabUrl) {
 
 // Trigger immediate DOM scrape on active Moodle tab (US 2.1.3)
 async function triggerManualSync() {
+  if (!(await Consent.given())) throw new Error(NO_CONSENT_MESSAGE);
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
   // The host, not the whole address: Microsoft's sign-in page has Moodle's address inside its own.
@@ -896,6 +923,8 @@ async function syncTab(activeTab) {
 //   BUSY           another sync is running (US 2.2.3)
 // Other problems are thrown, with the same messages as Sync Now.
 async function syncFromDashboard() {
+  // Not agreed yet (AB#666): the dashboard sends the student to the extension, as when not signed in.
+  if (!(await Consent.given())) return { status: "NOT_SIGNED_IN" };
   // Checked first, so Moodle is not opened for nothing. A token pasted before US 2.4.5 still counts.
   const { signedIn } = await Auth.state();
   if (!signedIn && (await Secrets.getSecret(TOKEN)) === null) return { status: "NOT_SIGNED_IN" };

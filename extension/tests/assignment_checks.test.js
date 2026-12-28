@@ -97,7 +97,11 @@ async function students(t, storage = fakeStorage()) {
   return {
     storage,
     signIn: (email) => popup({ type: MSG.SIGN_IN, email, password: "x" }),
-    signOut: () => popup({ type: MSG.SIGN_OUT }),
+    // The next student agrees to the notice again before signing in (AB#666).
+    signOut: async () => {
+      await popup({ type: MSG.SIGN_OUT });
+      await popup({ type: MSG.GIVE_CONSENT });
+    },
     save: (ids) => bg.send({ type: MSG.CHECKED_ASSIGNMENTS_SAVE, ids }),
     checked: async () => {
       const { data } = await bg.send({ type: MSG.CHECKED_ASSIGNMENTS_GET });

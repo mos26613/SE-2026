@@ -123,6 +123,14 @@
     .review li { margin-bottom: 4px; }
     .review a { color: #78350f; font-weight: 600; }
     .review .why { display: block; color: #a16207; font-size: 11px; }
+    /* What the extension collects, before anything else (AB#666) */
+    .consent { font-size: 13px; line-height: 1.45; }
+    .consent h2 { font-size: 14px; margin: 0 0 6px; }
+    .consent p { margin: 0 0 6px; }
+    .consent ul { margin: 0 0 8px; padding-inline-start: 18px; }
+    .consent li { margin-bottom: 4px; }
+    .consent a { color: #4338ca; }
+    .consent summary { cursor: pointer; color: #4338ca; margin-bottom: 8px; }
     input {
       width: 100%;
       box-sizing: border-box;
@@ -136,6 +144,38 @@
   </style>
 </head>
 <body>
+  <!-- What the extension collects (AB#666, consent.js). Shown alone until the student agrees; the Chrome Web
+       Store requires it. Keep it the same as docs/privacy-policy.md, and raise VERSION when it changes. -->
+  <div id="consentView" class="consent" hidden>
+    <h2>לפני שמתחילים: אילו נתונים נאספים</h2>
+    <p>כדי להציג את המטלות שלך ב-Task Hub, התוסף:</p>
+    <ul>
+      <li>קורא מ-Moodle את המטלות שלך: שם, קורס, תיאור, מועד הגשה וקישור. זה קורה גם אוטומטית, כשדף של Moodle נפתח.</li>
+      <li>בודק את עוגיית ההתחברות של Moodle כדי לדעת אם התחברת. העוגייה לא נשלחת אלינו.</li>
+      <li>שולח לשרת של Task Hub את המטלות, ואת האימייל והסיסמה של Task Hub כשמתחברים.</li>
+      <li>השרת שולח את פרטי המטלות ל-Google Gemini כדי למיין ולסכם אותן. מספרי זהות שזוהו מוסתרים קודם.</li>
+    </ul>
+    <p>התוסף לא אוסף את סיסמת Moodle, ציונים או מידע מאתרים אחרים. התנתקות מהתוסף עוצרת את האיסוף.</p>
+    <details>
+      <summary lang="en" dir="ltr">English</summary>
+      <div lang="en" dir="ltr">
+        <p>To show your assignments in Task Hub, this extension:</p>
+        <ul>
+          <li>Reads your assignments from Moodle: name, course, description, due date and link. This also happens automatically when a Moodle page opens.</li>
+          <li>Checks Moodle's login cookie to know whether you are logged in. The cookie is not sent to us.</li>
+          <li>Sends the assignments to the Task Hub server, and your Task Hub email and password when you sign in.</li>
+          <li>The server sends the assignment details to Google Gemini to sort and summarize them. ID numbers it detects are hidden first.</li>
+        </ul>
+        <p>It does not collect your Moodle password, grades or anything from other sites. Signing out of the extension stops the collection.</p>
+      </div>
+    </details>
+    <p><a id="privacyLink" href="https://github.com/mos26613/SE-2026/blob/main/docs/privacy-policy.md" target="_blank" rel="noopener">מדיניות הפרטיות (Privacy policy)</a></p>
+    <div id="consentError" class="form-error" role="alert"></div>
+    <button type="button" id="agreeBtn" class="btn-primary">אני מסכים/ה (I agree)</button>
+    <button type="button" id="declineBtn" class="btn-secondary">לא עכשיו (Not now)</button>
+  </div>
+
+  <div id="mainView" hidden>
   <div class="header">
     <h1>Smart Student Task Hub</h1>
     <span id="statusBadge" class="badge neutral">
@@ -184,7 +224,10 @@
     <button type="button" id="signOutBtn" class="btn-secondary">התנתק/י</button>
   </div>
 
+  </div>
+
   <script src="redact.js"></script>
+  <script src="consent.js"></script>
   <script src="messages.js"></script>
   <script src="popup_signin.js"></script>
   <script src="popup.js"></script>

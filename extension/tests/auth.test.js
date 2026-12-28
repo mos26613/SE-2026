@@ -250,6 +250,8 @@ test("signing out deletes the tokens and this student's data, and nothing is sen
   assert.equal(storage.data.lastSyncTime, null);
   assert.equal(storage.data.dateReview, null);
   assert.equal(bg.badge.text, "!");
+  assert.equal((await bg.sync()).success, false); // the consent went with the sign-out (AB#666)
+  await bg.popup({ type: MSG.GIVE_CONSENT });
   assert.equal((await bg.sync()).error, Api.MESSAGES.NO_TOKEN);
   assert.equal(bg.fetches.length, 0);
 });

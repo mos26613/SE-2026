@@ -21,6 +21,8 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 | `api.js` | Every call to the backend: HTTPS only (http just for localhost), the login token in the `Authorization` header, a timeout (15 seconds, 28 for a sync), and clear Hebrew messages for each failure (US 2.4.4). Tested in `tests/` |
 | `secure_storage.js` | Keeps secrets (the login token) encrypted in `chrome.storage.local`: AES-GCM, with a non-extractable key in the extension's IndexedDB (US 2.4.3). Loaded by the worker only. Tested in `tests/secure_storage.test.js` |
 | `auth.js` | The Task Hub login (US 2.4.5): signing in and out, the saved tokens, and refreshing an expired one. Loaded by the worker only. Tested in `tests/auth.test.js` |
+| `consent.js` | The student's consent to what is collected (AB#666). Tested in `tests/consent.test.js` |
+| `icons/` | The extension's icons. The 128 px one has the transparent margin the Chrome Web Store asks for |
 | `popup_signin.js` | The popup's sign-in form and sign-out button (US 2.4.5) |
 | `redact.js` | `Log.error / warn / info / log`: every log line of the extension, with tokens, cookies and sesskeys hidden (US 2.4.3). Tested in `tests/redact.test.js` |
 | `background.js` | Owns the scheduler, checks the Moodle session, sends tasks to the backend (through `api.js`), keeps the sync status and the toolbar badge |
@@ -149,6 +151,14 @@ At JCT, a student who is not signed in is sent from Moodle straight to `login.mi
 | Offline, a 10-second timeout, `5xx`, not a Moodle page | Unknown: nothing changes |
 
 It asks when the extension or Chrome starts, when the session cookie's value changes, when Microsoft's sign-in page opens in a tab, when the popup opens, on Sync Now away from Moodle, and on a Moodle page load while the login is not known to work. There is no timer: a login that expires while nothing is opened shows at the next of these. One check runs at a time, and the same cookie is asked about at most once in 30 seconds. The extension needs no new permission, and reads nothing on Microsoft's page.
+
+## Consent before collecting data (AB#666)
+
+The Chrome Web Store requires a clear notice inside the extension, and the student's agreement, before personal data is collected. Until the student clicks "I agree" in the popup, `background.js` does nothing: no script runs on Moodle, the login cookie is not read, and nothing is sent. The toolbar icon shows "!", and the dashboard's "Sync from Moodle" answers `NOT_SIGNED_IN`, which sends the student to the extension.
+
+- Saved as `dataConsent: { version, at }` in `chrome.storage.local`. A student who updates from an older version is asked once.
+- Signing out takes the consent back, so the next student on a shared computer is asked too.
+- **When what we collect changes:** change the notice in `popup.html` and [`docs/privacy-policy.md`](../docs/privacy-policy.md) together, and raise `VERSION` in `consent.js`. Every student is then asked again.
 
 ## Secure calls to the backend (US 2.4.4, AB#485)
 
