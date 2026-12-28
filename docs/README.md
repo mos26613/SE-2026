@@ -2,6 +2,7 @@
 
 | Document | Purpose |
 |---|---|
+| [user-guide/](user-guide/README.md) | מדריך למשתמש, בעברית: לסטודנט, עם צילומי מסך (AB#663) |
 | [requirements.md](requirements.md) | Functional and non-functional requirements |
 | [architecture.md](architecture.md) | System overview, components and deployment |
 | [adr/](adr/) | Architecture Decision Records: why key decisions were made |

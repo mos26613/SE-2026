@@ -218,6 +218,7 @@ Every push and pull request runs GitHub Actions CI ([`.github/workflows/ci.yml`]
 
 | Document | Purpose |
 |---|---|
+| [docs/user-guide/](docs/user-guide/README.md) | User guide for students, in Hebrew, with screenshots |
 | [docs/requirements.md](docs/requirements.md) | What the system must do: features, user scenarios, NFRs |
 | [docs/architecture.md](docs/architecture.md) | How the system is structured: components, data, security |
 | [docs/adr/](docs/adr/) | Why key technical decisions were made |
