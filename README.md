@@ -1,6 +1,6 @@
 # Smart Student Task Hub
 
-> **Status:** 🚧 Sprint 1 in progress. The backend sync API (FastAPI, Gemini filter, Supabase storage) is in [`backend/`](backend/README.md). The Chrome extension and the React dashboard are still to come.
+> **Status:** the backend ([`backend/`](backend/README.md)), the React dashboard ([`frontend/`](frontend/)) and the Chrome extension ([`extension/`](extension/README.md)) all work. To run the project on your own computer, follow [Installation](#installation).
 
 **Smart Student Task Hub** (Azure DevOps project: *Academic Task Manager & AI Assistant*) brings every assignment, quiz and deadline from a student's Moodle courses into one dashboard.
 
@@ -16,7 +16,8 @@ Developed by the **MASHAB** team as the Software Engineering course project (SE-
 - [Architecture at a glance](#architecture-at-a-glance)
 - [Project management](#project-management)
 - [Repository structure](#repository-structure)
-- [Getting started](#getting-started)
+- [Installation](#installation)
+- [Development setup](#development-setup)
 - [Development workflow](#development-workflow)
 - [Documentation](#documentation)
 - [Team](#team)
@@ -130,32 +131,153 @@ Planned folders, to be added as each subsystem starts:
 | `extension/` | Chrome extension (Manifest V3) | 2 |
 | `supabase/` | Database migrations and row-level security policies | 1 |
 
-## Getting started
+## Installation
 
-### Prerequisites
+<a id="getting-started"></a>
 
-- Git
-- Docker Desktop (includes Docker Compose)
-- Google Chrome, for loading the extension (once it exists)
+These steps take you from an empty computer to the running app and the Chrome extension, with your own (free) database. You need no programming tools: everything runs inside Docker. Plan for about 30 minutes, most of it the first build and the database setup.
 
-### Run locally
+| Step | What you do |
+|---|---|
+| [1. Install the tools](#1-install-the-tools) | Docker Desktop, Git and Chrome |
+| [2. Download the code](#2-download-the-code) | `git clone` |
+| [3. Create a Supabase project](#3-create-a-supabase-project) | The database and the sign-in, in your own free project |
+| [4. Create the `.env` file](#4-create-the-env-file) | Your settings and keys, which never go into Git |
+| [5. Start the app](#5-start-the-app) | `docker compose up`, then open http://localhost:3000 |
+| [6. Load the Chrome extension](#6-load-the-chrome-extension) | The extension that reads Moodle |
+| [7. Optional: AI and Google Calendar](#7-optional-ai-and-google-calendar) | The study assistant, the appeal assistant and calendar export |
+| [8. Troubleshooting](#8-troubleshooting) | Common problems and how to fix them |
+
+### 1. Install the tools
+
+| Tool | Why | Download |
+|---|---|---|
+| **Docker Desktop** | Runs the backend and the dashboard. Includes Docker Compose | https://www.docker.com/products/docker-desktop/ |
+| **Git** | Downloads the code | https://git-scm.com/downloads |
+| **Google Chrome** | Runs the extension | https://www.google.com/chrome/ |
+
+After installing Docker Desktop, open it once and wait until it says **Engine running**. On Windows it may ask to install WSL 2 and restart the computer: say yes.
+
+### 2. Download the code
+
+Open a terminal (on Windows: **PowerShell**, or **Git Bash** that comes with Git) and run:
 
 ```bash
 git clone https://github.com/mos26613/SE-2026.git
 cd SE-2026
-cp .env.example .env        # then fill in your own Supabase values; never commit .env
+```
+
+All the commands below are run from this `SE-2026` folder.
+
+### 3. Create a Supabase project
+
+Supabase holds the database (your tasks, notes and settings) and the sign-in. Each person creates a free project of their own. This takes about 10 minutes.
+
+1. **Create the project.** Sign up at https://supabase.com, choose **New project**, give it any name, choose a database password (keep it; the app itself does not need it) and the region closest to you, and wait until the project is ready.
+   <!-- 📷 screenshot: the New project form (docs/images/install/supabase-new-project.png) -->
+2. **Create the tables.** Open **SQL Editor** in the project's left menu. Run every file in [`supabase/migrations`](supabase/migrations) **in the order of their names** (they start with a date, so the alphabetical order is the right one), starting with `20261101000000_initial_schema.sql`: open the file, copy all of it, paste it into a new query in the SQL Editor and click **Run**. Wait for **Success** before you go on to the next file. Running a file twice by mistake does no harm. Do not run the files in `supabase/rollbacks` or `supabase/tests`.
+   <!-- 📷 screenshot: the SQL Editor after a successful Run (docs/images/install/supabase-sql-editor.png) -->
+3. **Copy the address and the key.** Open **Project Settings → API** (in newer versions of the dashboard: **Project Settings → Data API** for the URL and **API Keys** for the key). Copy the **Project URL** and the **anon / public** key into a text file for the next step. If the page shows **Publishable** and **Secret** keys instead, open the **Legacy API Keys** tab: the key you need is the one named `anon` `public`.
+   > ⚠️ Use only the **anon / public** key. Never the **service_role** key: it can read every user's data. It never goes in `.env`, in the README or in a screenshot.
+   <!-- 📷 screenshot: where the URL and the anon key are, with the key blurred (docs/images/install/supabase-api-keys.png) -->
+4. **Allow the links in the emails.** Open **Authentication → URL Configuration**. Under **Redirect URLs** choose **Add URL**, add `http://localhost:3000/**` and save. Without it, the link in the sign-up email and in the password reset email does not open the app.
+   <!-- 📷 screenshot: Redirect URLs with http://localhost:3000/** (docs/images/install/supabase-redirect-urls.png) -->
+
+### 4. Create the `.env` file
+
+All settings live in one file, `.env`, at the root of the project. Git ignores it, so your keys stay on your computer.
+
+1. Copy the example file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   (In PowerShell `cp` works too. Or copy the file in the file explorer and name the copy `.env`.)
+2. Open `.env` in any text editor (Notepad is fine) and fill in these values. Everything else can stay as it is.
+
+   | Variable | What to put there |
+   |---|---|
+   | `SUPABASE_URL` | The **Project URL** from step 3, e.g. `https://abcdefgh.supabase.co` |
+   | `SUPABASE_KEY` | The **anon / public** key from step 3 |
+   | `VITE_SUPABASE_URL` | The same value as `SUPABASE_URL` |
+   | `VITE_SUPABASE_ANON_KEY` | The same value as `SUPABASE_KEY` |
+   | `DATA_ENCRYPTION_KEYS` | A key you make with the command below. Without it, notes on tasks cannot be saved |
+   | `FRONTEND_URL` | `http://localhost:3000` (already there) |
+
+   To make the key for `DATA_ENCRYPTION_KEYS` (Docker Desktop must be running):
+
+   ```bash
+   docker run --rm python:3.12-slim python -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+   ```
+
+   Copy the line it prints (44 characters) after `DATA_ENCRYPTION_KEYS=`. Keep a copy: if you lose it, the notes you saved cannot be read again.
+
+Every other variable is explained in `.env.example` itself and in [Secrets and environment variables](#secrets-and-environment-variables).
+
+> 🔒 Real keys go only in `.env`. Never put them in a file that goes into Git, in a chat, or in a screenshot (blur them).
+
+### 5. Start the app
+
+With Docker Desktop running:
+
+```bash
 docker compose up --build
 ```
 
-| Service | URL |
+The first build takes a few minutes. When the log shows the frontend has started, open **http://localhost:3000**. Choose **Create account**, sign up with your email, click the link in the email Supabase sends you, and sign in.
+
+| Service | Address |
 |---|---|
+| Dashboard | http://localhost:3000 |
 | Backend API | http://localhost:8000 |
 | API documentation (Swagger) | http://localhost:8000/docs |
-| Frontend | http://localhost:3000 |
 
-The first build takes a few minutes. The frontend starts only after the backend answers on `/health`, so give it a few seconds. Without a filled-in `.env` the backend runs in **dev mode** (data kept in memory, no login needed), which is enough to try the API from `/docs`.
+To stop the app, press `Ctrl+C` in that terminal, or run `docker compose down`. Your data stays in Supabase. After you change `.env`, run `docker compose up --build` again: the dashboard reads its settings when it is built.
 
-The backend reloads automatically when you edit files in `backend/`. The frontend is built into static files, so after you change the code in `frontend/` or a `VITE_*` value in `.env`, run `docker compose up --build` again.
+### 6. Load the Chrome extension
+
+The extension is not installed by Docker: you load it into Chrome yourself, once.
+
+1. In Chrome, open `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the `extension` folder inside `SE-2026`.
+4. Pin the extension (the puzzle icon in the toolbar), open it and sign in with the same email and password as on the dashboard.
+5. Open Moodle (https://moodle.jct.ac.il) and sign in as usual. The extension reads your assignments and sends them to the app. You can also click **סנכרן מטלות עכשיו (Sync Now)** in the extension. **פתח לוח בקרה (Dashboard)** opens http://localhost:3000.
+
+<!-- 📷 screenshot: chrome://extensions with Developer mode on and Load unpacked (docs/images/install/chrome-load-unpacked.png) -->
+
+After you `git pull` a new version, click the reload icon on the extension's card in `chrome://extensions`, then press `F5` on any open Moodle tab.
+
+More about the extension: [extension/README.md](extension/README.md).
+
+### 7. Optional: AI and Google Calendar
+
+The app works without these. Add them when you want to.
+
+- **AI (Gemini).** Without a key, the study assistant's free questions, the AI filtering of Moodle tasks and the appeal assistant do not work; everything else does, including the quick questions in the chat. To turn it on, create a free key at https://aistudio.google.com/app/apikey, put it in `.env` as `GEMINI_API_KEY=...`, and run `docker compose up --build` again. Details: [backend/README.md](backend/README.md#getting-a-gemini-api-key).
+- **Google Calendar.** Adding deadlines straight to Google Calendar needs a Google Cloud project: follow [docs/security/google-oauth.md](docs/security/google-oauth.md). Without it, you can still export your deadlines as an ICS or CSV file (Calendar → Export) and import them into any calendar.
+
+### 8. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| **Docker is not running**: `failed to connect to the docker API` or `Cannot connect to the Docker daemon` | Open Docker Desktop, wait for **Engine running**, and run the command again |
+| **A port is already in use**: `port is already allocated` (3000 or 8000) | Another program, or an old container of this project, uses the port. Run `docker ps` to see the containers and `docker compose down` to stop this project's. Otherwise close the program that uses the port, or restart the computer |
+| **The sign-in page says "Sign-in is not configured"** (in Hebrew: "ההתחברות לא מוגדרת") | The `VITE_*` values in `.env` are empty, or the dashboard was built before you filled them in. Fill them in (step 4) and run `docker compose up --build` |
+| **The link in the sign-up or reset email does not open the app, or gives an error** | Add `http://localhost:3000/**` to Redirect URLs (step 3.4), check `FRONTEND_URL=http://localhost:3000` in `.env`, and ask for a new email |
+| **Sync fails after you updated or reloaded the extension** | The open Moodle tab still runs the old version. Press `F5` on the Moodle tab and sync again |
+| **Notes on a task cannot be saved** | `DATA_ENCRYPTION_KEYS` is empty. Make a key (step 4), then `docker compose up --build` |
+| **The assistant says it is not available right now** | There is no `GEMINI_API_KEY`, or Gemini's free tier is busy. See step 7, or try again in a minute |
+| **Something else** | `docker compose ps` shows whether the backend is `healthy`, and `docker compose logs -f backend` shows its log |
+
+## Development setup
+
+The rest of this part is for people who work on the code.
+
+Without a filled-in `.env` (`SUPABASE_URL` left as the placeholder) the backend runs in **dev mode**: the data is kept in memory and no login is needed, which is enough to try the API from http://localhost:8000/docs. The dashboard's sign-in needs the real Supabase values.
+
+The backend reloads automatically when you edit files in `backend/`. The frontend is built into static files, so after you change the code in `frontend/` or a `VITE_*` value in `.env`, run `docker compose up --build` again. For quick work on the dashboard you can also run it with `npm run dev` in `frontend/` (port 5173).
 
 #### Docker commands
 
