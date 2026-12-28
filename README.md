@@ -252,7 +252,7 @@ The extension is not installed by Docker: you load it into Chrome yourself, once
 4. Pin the extension (the puzzle icon in the toolbar), open it and sign in with the same email and password as on the dashboard.
 5. Open Moodle (https://moodle.jct.ac.il) and sign in as usual. The extension reads your assignments and sends them to the app. You can also click **סנכרן מטלות עכשיו (Sync Now)** in the extension. **פתח לוח בקרה (Dashboard)** opens http://localhost:3000.
 
-<!-- 📷 screenshot: chrome://extensions with Developer mode on and Load unpacked (docs/images/install/chrome-load-unpacked.png) -->
+![chrome://extensions: Developer mode on (top right), the Load unpacked button (top left) and the loaded Task Hub extension](docs/images/install/chrome-load-unpacked.png)
 
 After you `git pull` a new version, click the reload icon on the extension's card in `chrome://extensions`, then press `F5` on any open Moodle tab.
 
