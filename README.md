@@ -176,12 +176,19 @@ Supabase holds the database (your tasks, notes and settings) and the sign-in. Ea
 1. **Create the project.** Sign up at https://supabase.com, choose **New project**, give it any name, choose a database password (keep it; the app itself does not need it) and the region closest to you, and wait until the project is ready.
    <!-- 📷 screenshot: the New project form (docs/images/install/supabase-new-project.png) -->
 2. **Create the tables.** Open **SQL Editor** in the project's left menu. Run every file in [`supabase/migrations`](supabase/migrations) **in the order of their names** (they start with a date, so the alphabetical order is the right one), starting with `20261101000000_initial_schema.sql`: open the file, copy all of it, paste it into a new query in the SQL Editor and click **Run**. Wait for **Success** before you go on to the next file. Running a file twice by mistake does no harm. Do not run the files in `supabase/rollbacks` or `supabase/tests`.
-   <!-- 📷 screenshot: the SQL Editor after a successful Run (docs/images/install/supabase-sql-editor.png) -->
-3. **Copy the address and the key.** Open **Project Settings → API** (in newer versions of the dashboard: **Project Settings → Data API** for the URL and **API Keys** for the key). Copy the **Project URL** and the **anon / public** key into a text file for the next step. If the page shows **Publishable** and **Secret** keys instead, open the **Legacy API Keys** tab: the key you need is the one named `anon` `public`.
+
+   ![The SQL Editor after a successful Run: the query, the Run button and the Results below](docs/images/install/supabase-sql-editor.png)
+
+3. **Copy the address and the key.** The **Project URL** is under **Integrations → Data API** (the **API URL** field; in older dashboards **Project Settings → API**). For the key open **Project Settings → API Keys**. If the page shows **Publishable** and **Secret** keys, choose **View legacy API keys**: the key you need is the one named `anon` `public`. Copy both into a text file for the next step.
    > ⚠️ Use only the **anon / public** key. Never the **service_role** key: it can read every user's data. It never goes in `.env`, in the README or in a screenshot.
-   <!-- 📷 screenshot: where the URL and the anon key are, with the key blurred (docs/images/install/supabase-api-keys.png) -->
+
+   ![Project Settings → API Keys → legacy keys: the anon public key (marked in red, hidden in this picture) and the service_role key, which you never copy](docs/images/install/supabase-api-keys.png)
+
 4. **Allow the links in the emails.** Open **Authentication → URL Configuration**. Under **Redirect URLs** choose **Add URL**, add `http://localhost:3000/**` and save. Without it, the link in the sign-up email and in the password reset email does not open the app.
-   <!-- 📷 screenshot: Redirect URLs with http://localhost:3000/** (docs/images/install/supabase-redirect-urls.png) -->
+
+   ![Authentication → URL Configuration: the Redirect URLs list and the Add URL button](docs/images/install/supabase-redirect-urls.png)
+
+   The picture is from the team's project, whose list has `http://localhost:3000/reset-password`. In your own project add `http://localhost:3000/**`: it covers that page and every other one.
 
 ### 4. Create the `.env` file
 
