@@ -2,6 +2,8 @@
 
 > **Status:** the backend ([`backend/`](backend/README.md)), the React dashboard ([`frontend/`](frontend/)) and the Chrome extension ([`extension/`](extension/README.md)) all work. To run the project on your own computer, follow [Installation](#installation).
 
+> **Want to just use the app?** Visit the deployed site *(the address will be added soon)* and read the User Guide *(the link will be added soon)*. The [Installation](#installation) steps below are for developers and testers who run the app on their own computer.
+
 **Smart Student Task Hub** (Azure DevOps project: *Academic Task Manager & AI Assistant*) brings every assignment, quiz and deadline from a student's Moodle courses into one dashboard.
 
 A Chrome extension quietly collects tasks while the student browses Moodle. A FastAPI backend stores them in Supabase. A React dashboard shows them in date order with countdown timers and flags deadlines the lecturer has changed. An AI assistant built on Google Gemini answers questions about the student's tasks, creates reminders, and drafts formal grade appeals. Personal details are removed on the server before anything is sent to the AI.
@@ -18,6 +20,7 @@ Developed by the **MASHAB** team as the Software Engineering course project (SE-
 - [Repository structure](#repository-structure)
 - [Installation](#installation)
 - [Development setup](#development-setup)
+- [Running the tests](#running-the-tests)
 - [Development workflow](#development-workflow)
 - [Documentation](#documentation)
 - [Team](#team)
@@ -336,6 +339,47 @@ docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest git /repo
 ```
 
 If a real secret was ever committed, deleting it in a new commit is not enough: it stays in the history. Create a new key in the provider's dashboard (Supabase or Google), put it in `.env`, and tell the team lead.
+
+## Running the tests
+
+The tests run on your computer, not in Docker, so first install **Python 3.12** (https://www.python.org/downloads/, on Windows tick *Add python.exe to PATH*) and **Node.js 22** (https://nodejs.org). These are the same commands and versions that CI runs on every pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). None of them needs a `.env` or a Supabase project.
+
+**Backend** (pytest and the `flake8` style check), from `backend/`:
+
+```bash
+cd backend
+python -m venv venv
+venv\Scripts\activate          # macOS/Linux: source venv/bin/activate
+pip install -r requirements-dev.txt flake8
+flake8
+pytest
+```
+
+**Frontend** (Vitest), from `frontend/`:
+
+```bash
+cd frontend
+npm ci
+npm test
+```
+
+**Extension** (Node's own test runner), from `extension/`:
+
+```bash
+cd extension
+npm ci
+npm test
+```
+
+**End-to-end system tests** (Playwright, a real Chromium against the real dashboard and backend), from `frontend/`. They need the backend's packages in `backend/venv` (the backend step above) and the frontend's (`npm ci`). Playwright starts both servers itself, in dev mode, on their own ports, so the app in Docker can keep running:
+
+```bash
+cd frontend
+npx playwright install chromium   # once
+npm run test:e2e
+```
+
+The report with a screenshot of every test opens with `npm run test:e2e:report`. More about the system tests: [`docs/testing/system-tests.md`](docs/testing/system-tests.md).
 
 ## Development workflow
 
