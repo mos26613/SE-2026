@@ -4,8 +4,8 @@
 // The real extension (../extension) is loaded into a real Chromium, and its popup is opened as the
 // toolbar button opens it. The extension's background worker signs in with the real backend
 // (POST /api/auth/login, dev mode). The extension has the addresses of a developer's machine built in
-// (the API on localhost:8000, and the dashboard's address), so the test loads a copy of it that points at
-// this run's backend and dashboard instead; nothing else in the copy changes.
+// (config.js: the API on localhost:8000, and the dashboard's address), so the test loads a copy of it that
+// points at this run's backend and dashboard instead; nothing else in the copy changes.
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,7 +15,7 @@ import { registerStudent } from './auth.js'
 import { API_URL, DASHBOARD_URL } from './env.js'
 
 const EXTENSION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../extension')
-const SKIP = new Set(['node_modules', 'tests', 'package.json', 'package-lock.json', 'README.md'])
+const SKIP = new Set(['node_modules', 'tests', 'scripts', 'package.json', 'package-lock.json', 'README.md'])
 
 /** A copy of the extension that talks to this run's backend and dashboard. */
 async function extensionForThisRun(dir) {
@@ -26,9 +26,11 @@ async function extensionForThisRun(dir) {
     if (!found) throw new Error(`${file} no longer has ${from}: update extension-popup-signin.e2e.js`)
     await writeFile(path.join(dir, file), text.replace(from, to))
   }
-  await edit('api.js', '"http://localhost:8000/api"', `"${API_URL}/api"`)
-  // Whatever address the popup has built in (5173 for npm run dev, 3000 for Docker), it opens this run's dashboard.
-  await edit('popup.js', /const DASHBOARD_URL = "[^"]*"/, `const DASHBOARD_URL = "${DASHBOARD_URL}"`)
+  // config.js has the addresses (AB#666), as extension/scripts/package.mjs writes them for the site's zip.
+  await edit('config.js', 'apiUrl: "http://localhost:8000/api"', `apiUrl: "${API_URL}/api"`)
+  // Whatever addresses it has built in (3000 for Docker, 5173 for npm run dev), it opens this run's dashboard.
+  await edit('config.js', /dashboardUrl: "[^"]*"/, `dashboardUrl: "${DASHBOARD_URL}"`)
+  await edit('config.js', /devDashboardUrl: "[^"]*"/, 'devDashboardUrl: ""')
   await edit('manifest.json', '"http://localhost:8000/*"', `"http://localhost:8000/*", "${API_URL}/*"`)
 }
 

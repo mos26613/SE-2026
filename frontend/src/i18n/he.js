@@ -159,6 +159,7 @@ export default {
   'The sync failed. Try again.': 'הסנכרון נכשל. אפשר לנסות שוב.',
   'The extension did not answer. Refresh the page.': 'התוסף לא ענה. אפשר לרענן את הדף.',
   'Install the Task Hub extension to sync from here': 'כדי לסנכרן מכאן צריך את התוסף של Task Hub',
+  'Download the extension': 'הורדת התוסף',
   'Loading your tasks…': 'טוען את המטלות שלך…',
   'Updating your tasks…': 'מעדכן את המטלות שלך…',
   'Showing your tasks from {time}.': 'מוצגות המטלות שלך מהשעה {time}.',

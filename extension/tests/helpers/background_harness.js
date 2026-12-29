@@ -9,7 +9,7 @@ const { pathToFileURL } = require("node:url");
 const EXTENSION_DIR = path.join(__dirname, "..", "..");
 // background.js and every file it imports.
 const BACKGROUND_FILES = [
-  "background.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js", "auth.js",
+  "background.js", "config.js", "session.js", "sync_scheduler.js", "messages.js", "api.js", "redact.js", "secure_storage.js", "auth.js",
   "moodle_sites.js",
   "sync_queue.js", "assignment_checks.js", "consent.js",
 ];

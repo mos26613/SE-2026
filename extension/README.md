@@ -6,6 +6,8 @@ Manifest V3 extension that reads the student's assignments from Moodle (read-onl
 
 | File | What it does |
 |---|---|
+| `config.js` | Which server: the API's address and the dashboard's (AB#666). A developer's computer in the repository; the site's in the downloaded zip. Tested in `tests/package.test.js` |
+| `scripts/package.mjs` | Makes the zip a student downloads from the site, with the site's addresses (AB#666). Not loaded by Chrome. Tested in `tests/package.test.js` |
 | `manifest.json` | Permissions and the Moodle host. Checked against the Manifest V3 rules by `tests/manifest.test.js` (no MV2 keys, a permission for every `chrome.*` API the code uses, every referenced file exists, no remote or inline scripts) |
 | `moodle.js` | Pure helpers: asks Moodle's calendar service for deadlines and converts them to the backend's task format; text cleanup. Tested in `tests/` |
 | `date_parser.js` | Reads Moodle's date text (numeric, Hebrew, English, Today / מחר, ISO) as Israel time, whatever the browser's time zone, and says how sure it is (US 2.3.3). Loaded before `dom_scraper.js`. Tested in `tests/date_parser.test.js` |
@@ -164,7 +166,7 @@ The Chrome Web Store requires a clear notice inside the extension, and the stude
 
 Every request to our backend goes through `authorizedFetch()` in `api.js`:
 
-- **HTTPS only (Task 498):** the address must be `https://`. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`, while developing. Any other `http://` address is refused **before** anything is sent, so the token never travels in the clear. The request also uses `credentials: "omit"` (no cookies go to the API) and `redirect: "error"` (a redirect could carry the token to another address). The backend's address is `API_BASE_URL` in `api.js`; for production, change it to the `https://` address and add that address to `host_permissions` in `manifest.json`.
+- **HTTPS only (Task 498):** the address must be `https://`. Plain `http://` is allowed only for `localhost`, `127.0.0.1` and `[::1]`, while developing. Any other `http://` address is refused **before** anything is sent, so the token never travels in the clear. The request also uses `credentials: "omit"` (no cookies go to the API) and `redirect: "error"` (a redirect could carry the token to another address). The backend's address is `apiUrl` in `config.js` (see "The server it talks to" below).
 - **The login token (Task 499):** the student's access token (US 2.4.5) goes in `Authorization: Bearer <token>`. Without a token, or with something that is not shaped like a JWT (three base64url parts), **nothing is sent**: the status becomes `NO_TOKEN` ("לא מחובר/ת ל-Task Hub" in the popup, a red `!` on the icon), and the 15-minute window is given back, so the first page after signing in syncs right away. One exception: a `dev-access-…` token, which the backend gives out when it runs without Supabase, is sent to a backend on this computer. The token is never written to the console.
 - **Timeouts and connection errors (Task 501):** an `AbortController` stops a request that has no answer after 15 seconds, or 28 for a sync (the backend waits up to 20 for the AI, and Chrome stops the extension at 30, AB#657). Each failure has its own message in Hebrew, shown in the popup after Sync Now, and the sync lock is always freed:
 
@@ -287,11 +289,29 @@ Scraped tasks are saved in `chrome.storage.local` (`syncQueue`) **before** they 
 
 The dashboard has a **Sync from Moodle** button: the refresh icon in the "Last update from Moodle" badge, with a short answer next to the time (a success goes away after 5 seconds). The dashboard cannot read Moodle itself, so it asks the extension:
 
-- `background.js` runs `messages.js` and `dashboard_bridge.js` on the dashboard's own pages (http://localhost:3000 and http://localhost:5173), the same way it runs `content.js` on Moodle's: when a page loads, and on tabs that are open when the extension is installed or updated. They are not in the manifest's `content_scripts`.
+- `background.js` runs `messages.js` and `dashboard_bridge.js` on the dashboard's own pages (`config.js`: http://localhost:3000 and http://localhost:5173 in the repository, the site in the downloaded zip), the same way it runs `content.js` on Moodle's: when a page loads, and on tabs that are open when the extension is installed or updated. They are not in the manifest's `content_scripts`.
 - The page and the bridge talk with `window.postMessage`, same origin only (`SYNC_NOW` → `SYNC_RESULT`). The bridge sets `data-taskhub-extension="ready"` on `<html>`, so the page knows the extension is there without its id.
 - The bridge sends `DASHBOARD_SYNC` to the background, which accepts it only from those two origins. It reads an open Moodle tab; with none open, it opens Moodle in a background tab, reads it and closes it (30 seconds at most). A tab that has just loaded may still be getting its content scripts when it is asked; the background then asks it again every 250 ms, for up to 5 seconds, instead of failing (found in the review of PR 147).
 - The answer is `SYNCED` (with how many tasks were read, how many are new and how many changed on Moodle), `NOT_SIGNED_IN` (sign in to the extension first), `MOODLE_LOGIN` (log in to Moodle first) or `BUSY` (another sync is running). Like **Sync Now**, it skips the 15-minute wait but never runs next to another sync.
 - This is why the manifest has `http://localhost:3000/*` and `http://localhost:5173/*` in `host_permissions`.
+
+## The server it talks to (AB#666)
+
+`config.js` holds the API's address and the dashboard's. In the repository they are a developer's computer: the API on `localhost:8000`, the dashboard on 3000 (`docker compose up`) or 5173 (`npm run dev`). So **Load unpacked** of this folder works locally, as before.
+
+A student does not load this folder. They download the extension from the site: **`https://<site>/task-hub-extension.zip`**, also linked from the dashboard when the extension is missing ("Sync from Moodle"). The dashboard's Docker image makes that zip at build time with `scripts/package.mjs`, which:
+
+- writes the site's addresses into `config.js` (no second dashboard address);
+- sets `host_permissions` to Moodle and the site only (no `localhost`). With the site in `host_permissions`, the extension's calls need no CORS, so the server needs no `EXTENSION_ORIGINS`, and the extension's id does not matter;
+- leaves out what Chrome does not load: `tests/`, `scripts/`, `node_modules/`, `package.json`, this README.
+
+So the zip always matches the site it came from: `docker compose up` serves one for `localhost`, the production server one for its own address. To make one by hand, from `extension/`:
+
+```bash
+node scripts/package.mjs --api https://<site>/api --dashboard https://<site> --out task-hub-extension.zip
+```
+
+**Installing the zip** (for the user guide): unzip it to a folder that stays (not Downloads, which people empty) → Chrome → `chrome://extensions` → **Developer mode** on → **Load unpacked** → that folder. An update is a new zip unzipped over the same folder, then the reload arrow on the extension. The Chrome Web Store copy (AB#666) is made with the same command and the production address.
 
 ## Trying it
 

@@ -1,3 +1,4 @@
+import "./config.js"; // which server: the API and the dashboard's address (AB#666); sets globalThis.TaskHubConfig
 import "./session.js"; // Moodle session cookie detection (US 2.4.1); sets globalThis.TaskHubSession
 import "./sync_scheduler.js"; // throttle + in-progress lock (US 2.2.3); sets globalThis.TaskHubScheduler
 import "./messages.js"; // message types and their validation (US 2.1.4); sets globalThis.TaskHubMessages
@@ -46,10 +47,10 @@ async function injectContentScripts(page) {
   return (await Consent.given()) ? runOnMoodlePage(page) : Sites.RESULT.NO_CONSENT;
 }
 const { MSG, validate, checkSessionProblem, checkScrapeDiagnostics } = globalThis.TaskHubMessages;
-// The dashboard's own pages (US 2.2.5, AB#634): `docker compose up` serves it on 3000, `npm run dev` on
-// 5173 (same hosts as host_permissions). Only these pages get dashboard_bridge.js and may ask for a sync.
-const DASHBOARD_ORIGINS = ["http://localhost:3000", "http://localhost:5173"];
-const DASHBOARD_PORTS = DASHBOARD_ORIGINS.map((origin) => Number(new URL(origin).port));
+// The dashboard's own pages (US 2.2.5, AB#634), from config.js (AB#666): on a developer's computer
+// `docker compose up` serves it on 3000 and `npm run dev` on 5173; in the downloaded extension, the site.
+// Same hosts as host_permissions. Only these pages get dashboard_bridge.js and may ask for a sync.
+const DASHBOARD_ORIGINS = globalThis.TaskHubConfig.dashboardOrigins;
 const DASHBOARD_SCRIPTS = ["messages.js", "dashboard_bridge.js"];
 // A Moodle tab that has just loaded may still be getting its content scripts from the navigation listener
 // (claimPage answers PRESENT): ask it again every PAGE_READY_WAIT_MS, up to PAGE_READY_TRIES times. 5 s in
@@ -179,7 +180,7 @@ async function injectOpenTabs() {
   }
 }
 
-// The dashboard's own page, by its origin: http://localhost:3000 or :5173 (US 2.2.5).
+// The dashboard's own page, by its origin (US 2.2.5): one of DASHBOARD_ORIGINS.
 function isDashboardUrl(url) {
   try {
     return DASHBOARD_ORIGINS.includes(new URL(url).origin);
@@ -272,7 +273,7 @@ chrome.webNavigation.onCompleted.addListener(
     refreshSessionState(hostOf(details.url) === SSO_HOST ? "sso" : "page");
     injectContentScripts(details); // does nothing on Microsoft's page
   },
-  { url: [{ hostEquals: MOODLE_HOST }, { hostEquals: SSO_HOST }, { hostEquals: "localhost", ports: DASHBOARD_PORTS }] }
+  { url: [{ hostEquals: MOODLE_HOST }, { hostEquals: SSO_HOST }, ...DASHBOARD_ORIGINS.map((origin) => ({ urlPrefix: `${origin}/` }))] }
 );
 
 // Last line of defence: a promise that nobody awaited is logged instead of failing silently.

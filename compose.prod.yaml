@@ -64,9 +64,13 @@ services:
   frontend:
     build:
       context: ./frontend
+      # The extension's files: the image makes /task-hub-extension.zip with this site's address (AB#666).
+      additional_contexts:
+        extension: ./extension
       # Built into the public bundle, so changing one needs --build. Never a secret.
       args:
         VITE_API_URL: https://${SITE_DOMAIN}
+        DASHBOARD_URL: https://${SITE_DOMAIN}
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?set it in .env, same as SUPABASE_URL}
         VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?set the anon key in .env}
     restart: unless-stopped

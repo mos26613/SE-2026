@@ -12,8 +12,10 @@
 // No chrome.* calls here: the token and fetch are passed in, so tests/api.test.js runs this file
 // in Node. background.js loads it with  import "./api.js"  (sets globalThis.TaskHubApi).
 (function (root) {
-  // Update for production, to the backend's https:// address (and add it to host_permissions).
-  const API_BASE_URL = "http://localhost:8000/api";
+  // The server's API, from config.js (AB#666): localhost in the repository, the site's address in the
+  // extension downloaded from the site (scripts/package.mjs). Loaded before this file; in Node, required.
+  const Config = root.TaskHubConfig || (typeof require === "function" ? require("./config.js") : null);
+  const API_BASE_URL = Config ? Config.apiUrl : "http://localhost:8000/api";
   const REQUEST_TIMEOUT_MS = 15000;
   // A sync takes longer: the backend waits up to 20 seconds for the AI (SYNC_AI_SECONDS), then saves the
   // tasks (Bug AB#657). Not more than this: Chrome stops a worker whose request has no answer after 30 s.

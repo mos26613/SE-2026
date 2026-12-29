@@ -17,13 +17,15 @@ const SIGN_IN = fs.readFileSync(path.join(__dirname, "..", "popup_signin.js"), "
 const CONSENT = fs.readFileSync(path.join(__dirname, "..", "consent.js"), "utf8");
 const AGREED = { dataConsent: { version: 1, at: "2026-12-01T00:00:00.000Z" } }; // the notice (AB#666)
 const REDACT = fs.readFileSync(path.join(__dirname, "..", "redact.js"), "utf8");
+const CONFIG = fs.readFileSync(path.join(__dirname, "..", "config.js"), "utf8");
 
 // Opens the popup with `stored` as the contents of chrome.storage.local.
 // `syncResponse` is what the background worker answers to Sync Now. `lastError`, when set,
 // plays a message that never reached the background worker (Chrome sets runtime.lastError).
 // `auth` plays the background worker's Task Hub login (US 2.4.5): { state, signIn }. Those messages are
 // in authSent, the others in sent. `running` are the dashboard addresses that answer (bug AB#641).
-async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null, auth = {}, running = [] } = {}) {
+// `config` replaces config.js's text (AB#666), to play the extension downloaded from the site.
+async function openPopup(stored = {}, syncResponse = { success: true }, { lastError = null, auth = {}, running = [], config = CONFIG } = {}) {
   // popup.html loads messages.js, popup_signin.js and popup.js with <script> tags; we run them ourselves below instead.
   const dom = new JSDOM(HTML.replace(/<script[^>]*src="(messages|popup)\.js"[^>]*><\/script>/g, ""), {
     runScripts: "outside-only",
@@ -75,6 +77,7 @@ async function openPopup(stored = {}, syncResponse = { success: true }, { lastEr
     if (!running.includes(url)) throw new TypeError("Failed to fetch");
     return {};
   };
+  window.eval(config);
   window.eval(REDACT);
   window.eval(MESSAGES);
   window.eval(CONSENT);
@@ -291,6 +294,21 @@ for (const [name, running, expected] of [
     assert.deepEqual(p.opened, [expected]);
   });
 }
+
+// The extension downloaded from the site (AB#666): config.js has only the site, so the popup opens it
+// at once, without asking localhost.
+const SITE_CONFIG = CONFIG
+  .replace(/apiUrl: "[^"]*"/, 'apiUrl: "https://hub.example.com/api"')
+  .replace(/dashboardUrl: "[^"]*"/, 'dashboardUrl: "https://hub.example.com"')
+  .replace(/devDashboardUrl: "[^"]*"/, 'devDashboardUrl: ""');
+
+test("the downloaded extension opens the site's dashboard and forgot-password page (AB#666)", async () => {
+  const p = await openPopup({}, undefined, { ...SIGNED_OUT, running: [DOCKER, DEV], config: SITE_CONFIG });
+  el(p, "forgotPasswordLink").click();
+  await settle();
+  assert.equal(el(p, "forgotPasswordLink").href, "https://hub.example.com/forgot-password");
+  assert.deepEqual(p.opened, ["https://hub.example.com/forgot-password"]);
+});
 
 // --- Due dates to check on Moodle (US 2.3.3, AB#480) -------------------------------------------
 
