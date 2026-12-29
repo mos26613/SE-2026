@@ -355,6 +355,8 @@ flake8
 pytest
 ```
 
+If PowerShell stops at `activate` with *running scripts is disabled on this system*, allow scripts for your user once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` and run `venv\Scripts\activate` again. If `python` opens the Microsoft Store or is not found, Python is not on the PATH: install it again with *Add python.exe to PATH* ticked, or use `py` instead of `python`.
+
 **Frontend** (Vitest), from `frontend/`:
 
 ```bash
