@@ -27,9 +27,9 @@ In `.env` next to `compose.prod.yaml`, starting from `.env.example`. Run `chmod 
 | `ACME_EMAIL` | Yes | An email of the team, given to the certificate authorities |
 | `SUPABASE_URL`, `SUPABASE_KEY` | Yes | The project's URL and its **anon** key |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Yes | The same two values. They end up in the public page, so never the `service_role` key |
-| `DATA_ENCRYPTION_KEYS` | Yes | **The key the team already uses** with this database. With another one, the notes saved so far can't be read |
+| `DATA_ENCRYPTION_KEYS` | Yes | The key that belongs to **this database**. A new, empty database gets a new key ([how to make one](../security/data-at-rest.md)). A database that already holds notes needs the key they were saved with, or they can't be read |
 | `GEMINI_API_KEY` | For the AI | |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_ENCRYPTION_KEY` | For Google Calendar | The encryption key: again the one already in use, or every student has to connect again |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_ENCRYPTION_KEY` | For Google Calendar | The encryption key follows the same rule: a new one for a new database. With another key on a database already in use, every student has to connect again |
 | `EXTENSION_ORIGINS` | No | Needed only if the extension calls the API without having the address in its `host_permissions` |
 | `API_RATE_LIMIT_PER_MINUTE` | No | Requests per minute from one IP address, 1000 here. A class on the campus Wi-Fi shares one address |
 | `WEB_CONCURRENCY` | No | Backend processes, 1 here. More of them split the rate limits between them (`backend/app/rate_limit.py`) |
