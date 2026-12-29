@@ -2,7 +2,7 @@
 
 > **Status:** the backend ([`backend/`](backend/README.md)), the React dashboard ([`frontend/`](frontend/)) and the Chrome extension ([`extension/`](extension/README.md)) all work. To run the project on your own computer, follow [Installation](#installation).
 
-> **Want to just use the app?** Visit the deployed site *(the address will be added soon)* and read the User Guide *(the link will be added soon)*. The [Installation](#installation) steps below are for developers and testers who run the app on their own computer.
+> **Want to just use the app?** Visit the deployed site at https://taskhub-jct.israelcentral.cloudapp.azure.com/ and read the User Guide *(the link will be added soon)*. The [Installation](#installation) steps below are for developers and testers who run the app on their own computer.
 
 **Smart Student Task Hub** (Azure DevOps project: *Academic Task Manager & AI Assistant*) brings every assignment, quiz and deadline from a student's Moodle courses into one dashboard.
 
