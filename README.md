@@ -176,8 +176,16 @@ All the commands below are run from this `SE-2026` folder.
 
 Supabase holds the database (your tasks, notes and settings) and the sign-in. Each person creates a free project of their own. This takes about 10 minutes.
 
-1. **Create the project.** Sign up at https://supabase.com, choose **New project**, give it any name, choose a database password (keep it; the app itself does not need it) and the region closest to you, and wait until the project is ready.
-   <!-- 📷 screenshot: the New project form (docs/images/install/supabase-new-project.png) -->
+1. **Create the project.** Sign up at https://supabase.com and choose **New project**. Fill in the form:
+   - **Project name:** any name.
+   - **Database password:** any strong password (keep it; the app itself does not need it).
+   - **Region:** **Frankfurt** (Central EU), the closest to Israel. If the field shows **Auto**, choose **Need a specific region?** under it to pick one.
+   - **Data access:** leave **Enable Data API** on, and also turn on **Grant API access to new tables automatically**. It is off by default; the team's project has it on, so turning it on makes yours work the same way.
+
+   Choose **Create new project** and wait until the project is ready.
+
+   ![The New project form: organization, project name, database password, region and the Data access options](docs/images/install/supabase-new-project.png)
+
 2. **Create the tables.** Open **SQL Editor** in the project's left menu. Run every file in [`supabase/migrations`](supabase/migrations) **in the order of their names** (they start with a date, so the alphabetical order is the right one), starting with `20261101000000_initial_schema.sql`: open the file, copy all of it, paste it into a new query in the SQL Editor and click **Run**. Wait for **Success** before you go on to the next file. Running a file twice by mistake does no harm. Do not run the files in `supabase/rollbacks` or `supabase/tests`.
 
    ![The SQL Editor after a successful Run: the query, the Run button and the Results below](docs/images/install/supabase-sql-editor.png)
