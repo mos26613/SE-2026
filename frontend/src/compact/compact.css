@@ -23,10 +23,14 @@
   [data-compact] :is(.dashboard, .calendar-hub) { max-width: none; margin: 0; margin-inline-start: 92px; padding: 0 22px 3rem; }
   [data-compact] .chat-panel { inset-block: 0; inset-inline: 92px 0; width: auto; height: auto; border-width: 0; border-inline-start-width: 1px; border-radius: 0; box-shadow: none; z-index: 9; }
 }
-/* Room for both: the assistant beside the page. */
-@media (min-width: 768px) {
-  [data-compact] .chat-panel { inset-inline-start: auto; width: clamp(320px, 36vw, 420px); }
-  [data-compact="chat"] :is(.dashboard, .calendar-hub) { padding-inline-end: calc(clamp(320px, 36vw, 420px) + 18px); }
+/* The open assistant fills the screen beside the menu bar. The page keeps its place under it, out of the reach of the
+   keyboard, so the student returns to the same spot. On a tablet the conversation is a column in the middle. */
+html[data-compact="chat"] { overflow: hidden; }
+[data-compact="chat"] :is(.dashboard, .calendar-hub) { visibility: hidden; }
+@media (min-width: 600px) {
+  [data-compact] :is(.chat-messages, .chat-quick, .chat-form, .chat-error, .chat-quota) { padding-inline: max(1.1rem, calc(50% - 360px)); }
+  [data-compact] .chat-messages { padding-block: 1.2rem; }
+  [data-compact] .chat-quick { grid-template-columns: repeat(4, 1fr); }
 }
 
 /* --- The top of the dashboard ------------------------------------------------------------------ */
@@ -68,7 +72,6 @@ html:has(.sheet[open]) { overflow: hidden; }
 }
 @media (min-width: 600px) {
   .sheet { position: fixed; inset: var(--sheet-top) auto auto; inset-inline-end: 22px; width: 400px; }
-  [data-compact="chat"] .sheet { inset-inline-end: calc(clamp(320px, 36vw, 420px) + 18px); max-width: calc(100vw - 92px - 18px - clamp(320px, 36vw, 420px)); }
   .sheet::backdrop { background: rgb(14 17 32 / 0.22); }
   .sheet-body { max-height: calc(100dvh - var(--sheet-top) - 16px); border-radius: 20px; box-shadow: 0 18px 50px rgb(16 24 64 / 0.3); }
 }
@@ -109,9 +112,8 @@ html:has(.sheet[open]) { overflow: hidden; }
 [data-compact] .task-deadline { grid-column: 1 / -1; }
 [data-compact] .countdown { display: inline-block; } /* the time left moves to the next line whole */
 @media (min-width: 600px) {
-  [data-compact="page"] .task-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  [data-compact="page"] .task-list > li:only-child { grid-column: 1 / -1; }
-  [data-compact="chat"] .task-list { grid-template-columns: minmax(0, 1fr); }
+  [data-compact] .task-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-compact] .task-list > li:only-child { grid-column: 1 / -1; }
 }
 
 /* --- The other pages ---------------------------------------------------------------------------- */

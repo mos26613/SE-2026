@@ -16,7 +16,7 @@ const PAGES = { '/': 'tasks', '/calendar': 'calendar', '/google': 'calendar', '/
 /**
  * The menu bar of the phone and tablet layout (User Story 4.1.7, AB#672): at the bottom of a phone, at
  * the side of a tablet, on every page of a signed-in student. The study assistant opens from it, on any
- * page: full screen above the bar on a phone, beside the page on a tablet.
+ * page, and fills the screen next to the bar.
  *
  * App.jsx shows it only on small screens (useCompact.js). It marks <html data-compact>, and compact.css
  * arranges the pages by that mark, so nothing here touches the desktop layout.

@@ -11,7 +11,7 @@ User Story 4.1.7 (AB#672) added the app-style layout of phones and tablets: `fro
 | Screen | Width | Layout |
 |---|---|---|
 | Phone | up to 599px | The app-style layout, with the menu bar at the bottom. One column of task cards, 12px side margins. The assistant opens full screen above the bar. In the calendar, cells are shorter and only titles are shown (no times) |
-| Tablet | 600px to 1023px, and touch screens up to 1400px | The app-style layout, with the menu bar at the side. Task cards in two columns. From 768px the assistant opens beside the page |
+| Tablet | 600px to 1023px, and touch screens up to 1400px | The app-style layout, with the menu bar at the side. Task cards in two columns. The assistant fills the screen beside the bar |
 | Desktop | 1024px and wider | Page up to 1120px wide, task cards in two columns (`repeat(auto-fill, minmax(26rem, 1fr))`) |
 
 A tablet held sideways is as wide as a small laptop, so `pointer: coarse` (a finger is the main pointer) tells
@@ -66,7 +66,7 @@ layout itself is checked by hand in the browser's device toolbar (Chrome DevTool
 |---|---|---|
 | 360 × 800 | Android phone | No horizontal scroll; the menu bar at the bottom; the filter and settings panels rise from the bottom; long Hebrew titles wrap; the assistant opens full screen |
 | 390 × 844 | iPhone 14 | As above |
-| 768 × 1024 | iPad portrait | The menu bar at the side, two columns of cards, the assistant beside the tasks |
+| 768 × 1024 | iPad portrait | The menu bar at the side, two columns of cards, the assistant fills the screen beside the menu bar |
 | 1024 × 768 | iPad landscape (touch on) | As above |
 | 1440 × 900 | Laptop | Two columns, page 1120px wide |
 
