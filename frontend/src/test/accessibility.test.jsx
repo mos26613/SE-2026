@@ -196,6 +196,14 @@ describe('responsive layout (tasks 55, 56, 57)', () => {
     expect(mediaFor('(pointer: coarse)').some((b) => /min-height:\s*44px/.test(b.body))).toBe(true)
   })
 
+  it("lines a task's texts up on the side of the app's language (Bug AB#671)", () => {
+    const side = (dir) => BLOCKS
+      .filter((b) => b.selector.startsWith(`[dir="${dir}"]`) && b.selector.includes('.task-card') && b.selector.endsWith('[dir="auto"]'))
+      .map((b) => declarations(b.body)['text-align'])
+    expect(side('ltr')).toEqual(['left'])
+    expect(side('rtl')).toEqual(['right'])
+  })
+
   it('respects "reduce motion"', () => {
     expect(mediaFor('prefers-reduced-motion: reduce').some((b) => b.selector.includes('*'))).toBe(true)
   })
