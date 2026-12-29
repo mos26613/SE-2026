@@ -478,3 +478,9 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 :where([dir="rtl"]) .section-toggle[aria-expanded="false"] .section-chevron { transform: scaleX(-1); }
 .section-toggle-hint { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent); font-size: 0.78rem; }
 .task-list[hidden] { display: none; }
+
+/* ---------- Bug AB#671: every text of a task lines up on the side of the app's language ---------- */
+/* dir="auto" keeps each text's own reading direction (an English title reads left to right in Hebrew too);
+   only the side it sits on follows the page. Left out on purpose: the chat's messages and the letters. */
+[dir="ltr"] :is(.task-card, .sync-hidden, .task-dialog) [dir="auto"] { text-align: left; }
+[dir="rtl"] :is(.task-card, .sync-hidden, .task-dialog) [dir="auto"] { text-align: right; }
