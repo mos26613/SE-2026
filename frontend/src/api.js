@@ -808,8 +808,11 @@ export function fetchReminders(accessToken) {
 }
 
 /** POST /api/reminders: save a reminder or event the student confirmed in the chat. */
-export function createReminder(accessToken, { kind, title, starts_at: startsAt, ends_at: endsAt = null }) {
-  return remindersRequest(accessToken, '', { method: 'POST', body: { kind, title, starts_at: startsAt, ends_at: endsAt } })
+// `moodle_id` (US 4.4.5): the task the reminder is about, when it is set from the task's card.
+export function createReminder(accessToken, { kind, title, starts_at: startsAt, ends_at: endsAt = null, moodle_id: moodleId = null }) {
+  const body = { kind, title, starts_at: startsAt, ends_at: endsAt }
+  if (moodleId) body.moodle_id = moodleId
+  return remindersRequest(accessToken, '', { method: 'POST', body })
 }
 
 /**

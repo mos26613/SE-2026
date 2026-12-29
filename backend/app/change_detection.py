@@ -98,16 +98,17 @@ def refreshed_fields(stored: dict, incoming: dict) -> list[str]:
     return refreshed
 
 
-def deadline_change_fields(stored: dict, incoming: dict) -> dict:
+def deadline_change_fields(stored: dict, incoming: dict, has_reminder: bool = False) -> dict:
     """The deadline-change notice of US 3.3.3, for a task whose deadline may have moved on Moodle.
 
     The sync always saves Moodle's deadline: the official deadline wins. The student's notes are
     never touched. What this adds is the notice "the deadline changed from X to Y", shown until the
-    student acknowledges it, and only on tasks with notes (the student planned around the old date).
-    Tasks without notes get the usual "Recently Modified" badge only.
+    student acknowledges it, and only on tasks with notes or a reminder the student set from the task
+    (`has_reminder`, US 4.4.5): the student planned around the old date, and the dashboard offers to move
+    the reminder by as much as the deadline moved. Other tasks get the usual "Recently Modified" badge only.
 
     Returns the extra columns to save with the row (empty: nothing to add):
-    - the deadline moved on a task with notes -> the notice, with the old deadline;
+    - the deadline moved on a task with notes or a reminder -> the notice, with the old deadline;
     - it moves again before the student acknowledged -> nothing: X stays the deadline they last saw;
     - it moves back to that deadline before they acknowledged -> the notice is withdrawn.
     """
@@ -118,7 +119,7 @@ def deadline_change_fields(stored: dict, incoming: dict) -> dict:
         if _normalize_date(stored.get("previous_due_date")) == new:
             return {"deadline_change_pending": False, "previous_due_date": None}
         return {}
-    if _normalize_text(stored.get("notes")) is None:
+    if _normalize_text(stored.get("notes")) is None and not has_reminder:
         return {}
     return {"deadline_change_pending": True, "previous_due_date": stored.get("due_date")}
 
