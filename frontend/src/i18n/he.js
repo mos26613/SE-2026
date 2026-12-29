@@ -188,8 +188,10 @@ export default {
   'Remove the filter: {name}': 'הסרת הסינון: {name}',
   'When': 'מתי',
   'Clear': 'ניקוי',
-  'Show 1 task': 'הצגת מטלה אחת',
-  'Show {n} tasks': 'הצגת {n} מטלות',
+  '1 open': 'אחת פתוחה',
+  '{n} open': '{n} פתוחות',
+  'Show 1 open task': 'הצגת מטלה פתוחה אחת',
+  'Show {n} open tasks': 'הצגת {n} מטלות פתוחות',
   'Close the search': 'סגירת החיפוש',
 
   // Summary widgets

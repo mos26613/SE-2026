@@ -69,6 +69,7 @@ export default function CompactTop({ ready, tasks, now, syncedAt, onSynced, onSi
   if (course !== ALL_COURSES) {
     tags.push({ key: 'course', name: displayCourseName(courses.find((c) => c.key === course)?.name ?? ''), remove: () => onCourse(ALL_COURSES) })
   }
+  // Finished tasks stay in the list, in their own section, but the counts are of what is left to do: the texts say "open".
   const openTasks = tasks.filter((task) => task.status !== 'done')
   const shown = filterByCourse(filterTasks(openTasks, filter, now), course).length
 
@@ -119,7 +120,7 @@ export default function CompactTop({ ready, tasks, now, syncedAt, onSynced, onSi
                     aria-pressed={range === f.key}
                     onClick={() => onFilter({ ...NO_FILTER, range: f.key })}
                   >
-                    {t(f.label)} <b>{count}</b>
+                    {t(f.label)} <b>{f.key === 'all' ? plural(count, '1 open', '{n} open') : count}</b>
                   </button>
                 )
               })}
@@ -135,7 +136,7 @@ export default function CompactTop({ ready, tasks, now, syncedAt, onSynced, onSi
           {(close) => (
             <>
               <h3>{t('When')}</h3>
-              <DeadlineFilter filter={filter} onChange={onFilter} />
+              <DeadlineFilter filter={filter} onChange={onFilter} everyRange />
               {courses.length > 1 && (
                 <>
                   <h3 id="sheet-course">{t('Course')}</h3>
@@ -152,7 +153,7 @@ export default function CompactTop({ ready, tasks, now, syncedAt, onSynced, onSi
                 <button type="button" className="sheet-clear" disabled={range === 'all' && course === ALL_COURSES && filter.range !== 'custom'} onClick={() => { onFilter(NO_FILTER); onCourse(ALL_COURSES) }}>
                   {t('Clear')}
                 </button>
-                <button type="button" className="sheet-done" onClick={close}>{plural(shown, 'Show 1 task', 'Show {n} tasks')}</button>
+                <button type="button" className="sheet-done" onClick={close}>{plural(shown, 'Show 1 open task', 'Show {n} open tasks')}</button>
               </div>
             </>
           )}

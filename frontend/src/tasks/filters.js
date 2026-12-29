@@ -27,7 +27,18 @@ export const RANGES = [
   { key: 'custom', label: 'Custom' },
 ]
 
-const KEYS = new Set([...RANGES.map((r) => r.key), 'overdue', 'day'])
+// The two that the desktop's widgets count: buttons in the phone and tablet layout only (US 4.1.7).
+export const WIDGET_RANGES = [
+  { key: 'overdue', label: 'Overdue' },
+  { key: 'day', label: '24 hours' },
+]
+const [ALL, ...DATES] = RANGES
+
+/** The buttons of the filter. The desktop shows a widget range only while it is on, from a link such as /?due=overdue. */
+export const rangeButtons = (current, everyRange) =>
+  [ALL, ...WIDGET_RANGES.filter((r) => everyRange || r.key === current), ...DATES]
+
+const KEYS = new Set([...RANGES, ...WIDGET_RANGES].map((r) => r.key))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 const WEEK_MS = 7 * DAY_MS

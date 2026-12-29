@@ -26,8 +26,8 @@ The login, sign-up and password pages have no menu bar. They use the same layout
 | Part | Where | What it holds |
 |---|---|---|
 | Menu bar | `CompactShell.jsx` | Tasks, Calendar, AI Assistant, Appeal, Trash, on every page of a signed-in student |
-| Top of the dashboard | `CompactTop.jsx` | Title and last update, search, settings; under them the counts, which are also filters: All, Overdue, 24 hours, This week, This month (open tasks only) |
-| Filter panel | `CompactTop.jsx`, `Sheet.jsx` | Every date range and the courses. A filter chosen there replaces the counts with a tag; a tap on it removes it |
+| Top of the dashboard | `CompactTop.jsx` | Title and last update, search, settings; under them the counts, which are also filters: All, Overdue, 24 hours, This week, This month (open tasks only, and the text says so: finished tasks are listed too, in their own section) |
+| Filter panel | `CompactTop.jsx`, `Sheet.jsx` | Every date range, Overdue and 24 hours included, and the courses. On a computer those two are buttons only while a link such as `/?due=overdue` turns one on. A filter chosen there replaces the counts with a tag; a tap on it removes it |
 | Settings panel | `CompactTop.jsx`, `Sheet.jsx` | Sync from Moodle, language, colour theme, sign out |
 
 The search, the filters and the counts are the desktop's own code; only the arrangement is different. `CompactShell`

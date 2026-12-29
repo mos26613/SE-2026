@@ -110,7 +110,7 @@ describe('the filters', () => {
     await screen.findByText('Late quiz')
     const row = screen.getByRole('group', { name: 'Filter' })
     expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'All 4', 'Overdue 1', '24 hours 1', 'This week 2', 'This month 3',
+      'All 4 open', 'Overdue 1', '24 hours 1', 'This week 2', 'This month 3',
     ])
     await userEvent.click(chip('Overdue 1'))
     expect(chip('Overdue 1')).toHaveAttribute('aria-pressed', 'true')
@@ -125,12 +125,12 @@ describe('the filters', () => {
     await userEvent.click(chip('All filters'))
     const panel = screen.getByRole('dialog', { name: 'Filter' })
     await userEvent.click(within(panel).getByRole('button', { name: 'Algorithms' }))
-    await userEvent.click(within(panel).getByRole('button', { name: 'Show 2 tasks' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Show 2 open tasks' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('Late quiz')).not.toBeInTheDocument()
     await userEvent.click(chip('Remove the filter: Algorithms'))
     expect(screen.getByText('Late quiz')).toBeInTheDocument()
-    expect(chip('All 4')).toHaveAttribute('aria-pressed', 'true')
+    expect(chip('All 4 open')).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('clears everything from the panel', async () => {
@@ -138,8 +138,31 @@ describe('the filters', () => {
     await screen.findByRole('button', { name: 'Remove the filter: Today' })
     await userEvent.click(chip('All filters'))
     await userEvent.click(chip('Clear'))
-    expect(chip('Show 4 tasks')).toBeInTheDocument()
-    expect(chip('All 4')).toBeInTheDocument()
+    expect(chip('Show 4 open tasks')).toBeInTheDocument()
+    expect(chip('All 4 open')).toBeInTheDocument()
+  })
+})
+
+describe('Overdue and 24 hours in the filter buttons', () => {
+  const when = () => within(screen.getByRole('group', { name: 'Filter by deadline' })).getAllByRole('button')
+  const pressed = () => when().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)
+
+  it('are in the panel, with the chosen one marked', async () => {
+    open()
+    await screen.findByText('Late quiz')
+    await userEvent.click(chip('24 hours 1'))
+    await userEvent.click(chip('All filters'))
+    expect(when().map((b) => b.textContent)).toEqual(['All', 'Overdue', '24 hours', 'Today', 'This week', 'This month', 'Custom'])
+    expect(pressed()).toEqual(['24 hours'])
+  })
+
+  it('are on a computer only while a link turns one on', async () => {
+    screenIs(false)
+    open('/?due=overdue')
+    await screen.findByText('Late quiz')
+    expect(pressed()).toEqual(['Overdue'])
+    await userEvent.click(when()[0])
+    expect(when().map((b) => b.textContent)).toEqual(['All', 'Today', 'This week', 'This month', 'Custom'])
   })
 })
 
