@@ -79,8 +79,12 @@ Google reorganises its console from time to time; if a menu name below differs, 
    - **Data Access:** add the scopes `openid`, `.../auth/userinfo.email` and
      `https://www.googleapis.com/auth/calendar.app.created`.
 4. **OAuth client.** Clients → Create client → Application type **Web application**.
-   - Authorized redirect URIs: `http://localhost:5173/google/callback` (and the deployed dashboard's
-     `/google/callback` later). It must match `GOOGLE_REDIRECT_URI` exactly.
+   - Authorized redirect URIs: `http://localhost:3000/google/callback` (docker compose, the default
+     there), `http://localhost:5173/google/callback` (`npm run dev`), and the deployed site's
+     `https://<address>/google/callback`. Each must match `GOOGLE_REDIRECT_URI` exactly.
+   - If Google sends you to a page that does not open (`localhost:5173/google/callback` while the app
+     runs in Docker on port 3000), set `GOOGLE_REDIRECT_URI=http://localhost:3000/google/callback` in
+     `.env`, add that address here, and restart: `docker compose up -d`.
    - Copy the **Client ID** and **Client secret**.
 5. **The root `.env`** (never commit it, never paste the values in chats or PRs):
    ```

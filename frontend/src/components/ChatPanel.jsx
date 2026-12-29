@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { askQuickQuestion, createReminder, sendChat } from '../api'
+import { addReminderToCalendar, askQuickQuestion, createReminder, downloadExport, sendChat } from '../api'
 import ProposalCard from './ProposalCard'
 import Icon from './Icon'
 import { getLanguage, plural, t, useT } from '../i18n'
@@ -164,10 +164,50 @@ export default function ChatPanel({ token, onUnauthorized }) {
   async function confirmProposal(messageIndex, proposal) {
     setProposal(messageIndex, proposal.id, { state: 'saving' })
     try {
-      await createReminder(token, proposal)
-      setProposal(messageIndex, proposal.id, { state: 'added' })
+      const saved = await createReminder(token, proposal)
+      setProposal(messageIndex, proposal.id, { state: 'added', reminderId: saved?.id })
     } catch (err) {
       setProposal(messageIndex, proposal.id, { state: 'pending' })
+      if (err.status === 401 && onUnauthorized) {
+        onUnauthorized()
+        return
+      }
+      throw err
+    }
+  }
+
+  // US 4.4.5 (AB#668): the student chose to add the saved reminder to Google Calendar.
+  async function addProposalToCalendar(messageIndex, proposal) {
+    setProposal(messageIndex, proposal.id, { calendar: 'adding', calendarError: '' })
+    try {
+      await addReminderToCalendar(token, proposal.reminderId)
+      setProposal(messageIndex, proposal.id, { calendar: 'added' })
+    } catch (err) {
+      if (err.status === 401 && onUnauthorized) {
+        onUnauthorized()
+        return
+      }
+      // 409: no Google account, or its access expired. The card offers to connect, or the file.
+      setProposal(messageIndex, proposal.id, {
+        calendar: err.status === 409 ? 'not-connected' : 'error',
+        calendarError: err.message,
+      })
+    }
+  }
+
+  // The calendar file (all upcoming deadlines and reminders), for a student without Google Calendar.
+  async function downloadCalendarFile() {
+    try {
+      const { blob, filename } = await downloadExport(token, 'ics')
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
       if (err.status === 401 && onUnauthorized) {
         onUnauthorized()
         return
@@ -236,6 +276,8 @@ export default function ChatPanel({ token, onUnauthorized }) {
                 proposal={p}
                 onConfirm={() => confirmProposal(i, p)}
                 onCancel={() => setProposal(i, p.id, { state: 'cancelled' })}
+                onAddToCalendar={() => addProposalToCalendar(i, p)}
+                onDownload={downloadCalendarFile}
               />
             ))}
           </li>

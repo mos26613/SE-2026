@@ -8,6 +8,9 @@ filtered out by the AI, not done) as one file:
   duplicating.
 - CSV: one row per task, UTF-8 with a BOM so Excel shows Hebrew correctly.
 
+US 4.4.5 (AB#668): the ICS file also holds the student's own upcoming reminders and events, each with
+an alert at its time (an event: half an hour before), for a student whose calendar is not Google.
+
 Both formats are produced by generators that yield the file piece by piece, and the endpoint
 streams them (StreamingResponse), so the file is never built as one big string in memory. The task
 list itself is still read in one query (store.list_tasks), as for the dashboard; at our size (at most
@@ -78,8 +81,38 @@ def _ics_time(value: datetime) -> str:
     return value.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def ics_lines(tasks: Iterable[TaskOut], now: datetime | None = None) -> Iterator[str]:
-    """The calendar file, one (folded) line at a time."""
+REMINDER_LENGTH = timedelta(minutes=15)
+EVENT_ALERT = "-PT30M"
+
+
+def upcoming_reminders(reminders: Iterable, now: datetime | None = None) -> Iterator:
+    """The reminders and events (ReminderOut) that have not happened yet, soonest first."""
+    now = now or datetime.now(timezone.utc)
+
+    def start(r):
+        return r.starts_at if r.starts_at.tzinfo else r.starts_at.replace(tzinfo=timezone.utc)
+
+    yield from sorted((r for r in reminders if start(r) >= now), key=start)
+
+
+def _reminder_lines(reminder, stamp: str) -> list[str]:
+    end = reminder.ends_at or reminder.starts_at + REMINDER_LENGTH
+    alert = "PT0M" if reminder.kind == "reminder" else EVENT_ALERT
+    return [
+        "BEGIN:VEVENT",
+        f"UID:reminder-{_ics_escape(reminder.id)}@{UID_DOMAIN}",
+        f"DTSTAMP:{stamp}",
+        f"DTSTART:{_ics_time(reminder.starts_at)}",
+        f"DTEND:{_ics_time(end)}",
+        f"SUMMARY:{_ics_escape(reminder.title)}",
+        "BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_ics_escape(reminder.title)}", f"TRIGGER:{alert}",
+        "END:VALARM",
+        "END:VEVENT",
+    ]
+
+
+def ics_lines(tasks: Iterable[TaskOut], now: datetime | None = None, reminders: Iterable = ()) -> Iterator[str]:
+    """The calendar file, one (folded) line at a time: the deadlines, then the reminders (US 4.4.5)."""
     stamp = _ics_time(now or datetime.now(timezone.utc))
     yield "BEGIN:VCALENDAR\r\n"
     yield "VERSION:2.0\r\n"
@@ -108,6 +141,9 @@ def ics_lines(tasks: Iterable[TaskOut], now: datetime | None = None) -> Iterator
         lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_ics_escape(title)}", "TRIGGER:-PT24H", "END:VALARM"]
         lines.append("END:VEVENT")
         for line in lines:
+            yield _ics_fold(line)
+    for reminder in reminders:
+        for line in _reminder_lines(reminder, stamp):
             yield _ics_fold(line)
     yield "END:VCALENDAR\r\n"
 
