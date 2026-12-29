@@ -1,0 +1,30 @@
+# The production web server: https in front of the dashboard and the API (compose.prod.yaml).
+# How it works and how to run it: docs/infrastructure/production.md.
+{
+	# For the certificate authorities. With an email, Caddy also has a second one (ZeroSSL) to fall back
+	# on when Let's Encrypt refuses, which matters on a free Azure name: all of azure.com shares one limit.
+	email {$ACME_EMAIL}
+	servers {
+		# No HTTP/3, so only TCP ports 80 and 443 have to be open.
+		protocols h1 h2
+	}
+}
+
+# Caddy gets and renews the certificate for this name by itself, and sends http:// visitors to https://.
+{$SITE_DOMAIN} {
+	# The API. One address for both means the browser needs no CORS and the dashboard's
+	# Content-Security-Policy ('self') already allows it. The backend adds its own HSTS header.
+	@api path /api/* /health /health/*
+	handle @api {
+		reverse_proxy backend:8000 {
+			# Send the appeal letter on as it is written, not when it is finished.
+			flush_interval -1
+		}
+	}
+
+	# Everything else is the dashboard. /docs is not published.
+	handle {
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		reverse_proxy frontend:3000
+	}
+}

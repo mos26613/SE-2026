@@ -41,7 +41,8 @@ node -e "const s=require('fs').readFileSync('frontend/index.html','utf8').match(
 ```
 
 **With another backend address** (`VITE_API_URL` other than `http://localhost:8000`), add it to
-`connect-src`, or the dashboard can't reach the API.
+`connect-src`, or the dashboard can't reach the API. The production server needs no change: there the API has
+the dashboard's own address, which is `'self'` ([infrastructure/production.md](../infrastructure/production.md)).
 
 The headers come from nginx, so `npm run dev` (Vite, port 5173) does not send them; the e2e tests run
 there too. They were checked against the built dashboard behind this nginx config in Chromium: sign-in,
