@@ -12,6 +12,7 @@ vi.mock('../supabase', () => ({
 
 import { askQuickQuestion } from '../api'
 import { TONES } from '../components/AppealLetter'
+import { QUICK_FILTERS } from '../compact/CompactTop'
 import { CALENDAR_TABS } from '../components/CalendarTabs'
 import { QUICK_QUESTIONS } from '../components/ChatPanel'
 import { RESPONSIBILITY_STATEMENT } from '../components/ConfirmSend'
@@ -62,6 +63,7 @@ function textsInSource() {
 const LISTED = [
   ...SECTIONS.map((s) => s.label),
   ...RANGES.map((r) => r.label),
+  ...QUICK_FILTERS.map((f) => f.label),
   ...Object.values(URGENCY).map((u) => u.label).filter(Boolean),
   ...QUICK_QUESTIONS.map((q) => q.label),
   ...CALENDAR_TABS.map((tab) => tab.label),

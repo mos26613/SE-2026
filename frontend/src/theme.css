@@ -280,7 +280,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 
 .last-synced { margin: 0; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.8rem; border-radius: 999px; background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow-sm); color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
 .last-synced time { color: var(--text); font-weight: 600; }
-.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgb(34 197 94 / 0.2); animation: sync-pulse 2.4s ease-in-out infinite; }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgb(34 197 94 / 0.2); }
 @keyframes sync-pulse { 50% { box-shadow: 0 0 0 5px rgb(34 197 94 / 0.08); } }
 @media (max-width: 599px) {
 }
@@ -478,3 +478,9 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; marg
 :where([dir="rtl"]) .section-toggle[aria-expanded="false"] .section-chevron { transform: scaleX(-1); }
 .section-toggle-hint { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent); font-size: 0.78rem; }
 .task-list[hidden] { display: none; }
+
+/* ---------- Bug AB#671: every text of a task lines up on the side of the app's language ---------- */
+/* dir="auto" keeps each text's own reading direction (an English title reads left to right in Hebrew too);
+   only the side it sits on follows the page. Left out on purpose: the chat's messages and the letters. */
+[dir="ltr"] :is(.task-card, .sync-hidden, .task-dialog) [dir="auto"] { text-align: left; }
+[dir="rtl"] :is(.task-card, .sync-hidden, .task-dialog) [dir="auto"] { text-align: right; }

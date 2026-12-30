@@ -1,0 +1,127 @@
+/* The phone and tablet layout (US 4.1.7, AB#672). Loaded only on small screens, with the menu bar
+   (CompactShell.jsx), which marks <html data-compact>: every rule on the existing pages starts with that
+   mark, so the desktop layout never changes. Phone: up to 599px. Tablet: from 600px. */
+
+/* --- The menu bar ------------------------------------------------------------------------------ */
+.compact-nav { position: fixed; z-index: 10; display: flex; background: var(--card); }
+.compact-nav > * { display: grid; justify-items: center; align-content: center; gap: 0.2rem; padding: 0.3rem 0; border: 0; border-radius: 12px; background: none; box-shadow: none; color: var(--muted); font-size: 0.74rem; font-weight: 600; line-height: 1.15; text-align: center; text-decoration: none; }
+.nav-icon { display: grid; place-items: center; width: 3.25rem; height: 2rem; border-radius: 999px; font-size: 1.35rem; }
+.compact-nav [aria-current] { color: var(--accent); }
+.compact-nav [aria-current] .nav-icon { background: var(--accent-soft); }
+.compact-nav .nav-assistant { color: var(--accent); }
+.nav-assistant .nav-icon { background: var(--brand); color: #ffffff; }
+.nav-assistant[aria-expanded="true"] .nav-icon { outline: 3px solid var(--accent-soft); }
+
+@media (max-width: 599px) {
+  .compact-nav { inset: auto 0 0; padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgb(16 24 64 / 0.07); }
+  .compact-nav > * { flex: 1 1 0; min-width: 0; }
+  [data-compact] :is(.dashboard, .calendar-hub) { padding: 0 12px 7rem; }
+  [data-compact] .chat-panel { inset: 0 0 calc(4.35rem + env(safe-area-inset-bottom)); width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; z-index: 9; }
+}
+@media (min-width: 600px) {
+  .compact-nav { inset-block: 0; inset-inline-start: 0; width: 92px; flex-direction: column; gap: 0.5rem; padding: 1rem 0.4rem; border-inline-end: 1px solid var(--border); overflow-y: auto; }
+  [data-compact] :is(.dashboard, .calendar-hub) { max-width: none; margin: 0; margin-inline-start: 92px; padding: 0 22px 3rem; }
+  [data-compact] .chat-panel { inset-block: 0; inset-inline: 92px 0; width: auto; height: auto; border-width: 0; border-inline-start-width: 1px; border-radius: 0; box-shadow: none; z-index: 9; }
+}
+/* The open assistant fills the screen beside the menu bar. The page keeps its place under it, out of the reach of the
+   keyboard, so the student returns to the same spot. On a tablet the conversation is a column in the middle. */
+html[data-compact="chat"] { overflow: hidden; }
+[data-compact="chat"] :is(.dashboard, .calendar-hub) { visibility: hidden; }
+@media (min-width: 600px) {
+  [data-compact] :is(.chat-messages, .chat-quick, .chat-form, .chat-error, .chat-quota) { padding-inline: max(1.1rem, calc(50% - 360px)); }
+  [data-compact] .chat-messages { padding-block: 1.2rem; }
+  [data-compact] .chat-quick { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* --- The top of the dashboard ------------------------------------------------------------------ */
+.compact-title { display: flex; align-items: center; gap: 0.45rem; padding: 0.9rem 0 0.7rem; }
+.compact-title .brand-mark { width: 40px; height: 40px; margin-inline-end: 0.25rem; font-size: 1.3rem; }
+.compact-title > div { flex: 1; min-width: 0; }
+.compact-title h1 { margin: 0; font-size: 1.4rem; line-height: 1.15; }
+.compact-title p { margin: 0; color: var(--muted); font-size: 0.78rem; }
+.compact-title .sync-dot { display: inline-block; margin-inline: 3px 0.45rem; width: 7px; height: 7px; box-shadow: none; }
+.round-button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--card); color: var(--accent); font-size: 1.2rem; }
+.round-button.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+.quick-filters { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+.quick-filter-row { flex: 1; min-width: 0; display: flex; gap: 0.45rem; padding: 3px; margin: -3px; overflow-x: auto; scrollbar-width: none; }
+.quick-filter-row::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; min-height: 42px; padding: 0 0.9rem; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--text); font-size: 0.92rem; text-align: start; }
+.chip-alert { border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.quick-filter-row .chip > span { max-width: 9.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.compact-search { display: flex; align-items: center; gap: 0.5rem; padding: 0.9rem 0 0.7rem; }
+.compact-search .search-bar { flex: 1; margin: 0; }
+.compact-search .search-bar input#task-search:is(input) { width: 100%; height: 48px; border-radius: 16px; cursor: text; }
+.compact-search .search-bar input::placeholder { color: var(--muted); }
+
+/* --- The panels: filters and settings ---------------------------------------------------------- */
+html:has(.sheet[open]) { overflow: hidden; }
+.sheet { width: auto; max-width: none; height: auto; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--text); overflow: visible; }
+.sheet::backdrop { background: rgb(14 17 32 / 0.5); }
+.sheet-body { max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; padding: 0.9rem 1.1rem 0; background: var(--card); }
+.sheet-body::after { content: ""; display: block; height: calc(0.6rem + env(safe-area-inset-bottom)); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet h2 { margin: 0; font-size: 1.2rem; }
+.sheet h3 { margin: 1rem 0 0.5rem; color: var(--muted); font-size: 0.86rem; }
+.sheet-close { display: grid; place-items: center; width: 44px; height: 44px; margin-inline-end: -0.6rem; padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: 1.2rem; }
+@media (max-width: 599px) {
+  .sheet { position: fixed; inset: auto 0 0; }
+  .sheet-body { border-radius: 22px 22px 0 0; }
+}
+@media (min-width: 600px) {
+  .sheet { position: fixed; inset: var(--sheet-top) auto auto; inset-inline-end: 22px; width: 400px; }
+  .sheet::backdrop { background: rgb(14 17 32 / 0.22); }
+  .sheet-body { max-height: calc(100dvh - var(--sheet-top) - 16px); border-radius: 20px; box-shadow: 0 18px 50px rgb(16 24 64 / 0.3); }
+}
+
+.chip-list, .sheet .filter-ranges { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.sheet .deadline-filter { display: block; margin: 0; }
+.sheet .filter-ranges { width: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+.sheet .filter-range { flex: none; min-height: 42px; padding: 0 0.95rem; border: 1px solid var(--border); border-radius: 999px; font-size: 0.92rem; font-weight: 600; }
+.sheet .filter-range[aria-pressed="true"] { border-color: var(--accent); }
+.sheet .filter-custom { display: flex; width: 100%; margin-top: 1.1rem; }
+.sheet .date-field { flex: 1; min-width: 0; }
+.sheet .date-field-label { background: var(--card); }
+.sheet .filter-custom input { width: 100%; }
+.sheet-actions { position: sticky; bottom: 0; display: flex; gap: 0.6rem; margin-top: 0.8rem; padding: 0.6rem 0; background: var(--card); }
+.sheet-actions button { min-height: 50px; border-radius: 14px; }
+.sheet-clear { border-color: var(--border); background: var(--card); color: var(--accent); }
+.sheet-done { flex: 1; }
+
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.8rem; width: 100%; min-height: 60px; padding: 0.5rem 0; border-top: 1px solid var(--border); }
+.setting p { margin: 0; }
+.setting small { display: block; color: var(--muted); font-size: 0.8rem; }
+.setting-out { justify-content: flex-start; border-width: 1px 0 0; border-color: var(--border); border-radius: 0; background: none; box-shadow: none; color: var(--danger); }
+.choice { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--bg); }
+.choice-option { padding: 0 0.75rem; border: 0; border-radius: 9px; background: none; box-shadow: none; color: var(--text); font-size: 0.88rem; }
+.choice-option[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.setting-sync .sync-now { display: contents; }
+.setting-sync .sync-now-button { width: 44px; height: 44px; margin: 0; background: var(--accent-soft); }
+.setting-sync .sync-now-button .icon { width: 1.25rem; height: 1.25rem; }
+.setting-sync .sync-now-message { position: static; flex-basis: 100%; }
+
+/* --- Task cards -------------------------------------------------------------------------------- */
+/* The title takes the whole first line. "Open" says nothing here (a done task is in its own section), so only
+   the urgency badge stays, across from the course. Every task keeps "Done" for screen readers in its section. */
+[data-compact] .task-card { padding: 0.85rem 1rem 0.55rem; }
+[data-compact] .task-title { grid-column: 1 / -1; }
+[data-compact] .task-main .task-status { display: none; }
+[data-compact] .urgency-badge { grid-row: 2; align-self: center; }
+[data-compact] .task-deadline { grid-column: 1 / -1; }
+[data-compact] .countdown { display: inline-block; } /* the time left moves to the next line whole */
+@media (min-width: 600px) {
+  [data-compact] .task-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-compact] .task-list > li:only-child { grid-column: 1 / -1; }
+}
+
+/* --- The other pages ---------------------------------------------------------------------------- */
+/* The menu bar is the way back, and the language is in the settings. */
+[data-compact] .dashboard-header > :is(.back-link, .page-lang) { display: none; }
+[data-compact] .calendar-hub > .calendar-page, [data-compact] .calendar-hub .calendar-page { max-width: none; padding: 0; }
+@media (max-width: 599px) {
+  /* The three calendar tabs share one row. */
+  [data-compact] .calendar-tabs { flex-wrap: nowrap; gap: 0; }
+  [data-compact] .calendar-tab { flex: 1 1 auto; justify-content: center; padding-inline: 0.4rem; font-size: 0.88rem; }
+}

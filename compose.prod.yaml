@@ -1,0 +1,77 @@
+# The production server (Azure VM): the same images as local development, behind Caddy with https.
+#   docker compose -f compose.prod.yaml up -d --build
+# Settings come from .env next to this file, on the server only. Which ones, and why:
+# docs/infrastructure/production.md. A missing required one (":?") stops the start with its name.
+# Local development uses docker-compose.yml.
+name: task-hub-prod
+
+# Keep the logs from filling the VM's disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set the server address in .env, without https://}
+      ACME_EMAIL: ${ACME_EMAIL:?set an email for the https certificate in .env}
+    ports:
+      # The only open ports. 80 is needed too: for the certificate, and to send visitors on to https.
+      - "80:80"
+      - "443:443"
+    volumes:
+      # The folder, not the file: after a git pull, a mounted single file would still be the old one.
+      - ./deploy/caddy:/etc/caddy:ro
+      # The certificate. Don't delete this volume: the authorities limit how many they give out.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    restart: unless-stopped
+    logging: *logging
+
+  # No "ports" on the next two: only Caddy can reach them.
+  backend:
+    build: ./backend
+    env_file: .env
+    # These win over .env, so a .env copied from a developer's computer can't bring localhost along.
+    environment:
+      SUPABASE_URL: ${SUPABASE_URL:?set it in .env}
+      SUPABASE_KEY: ${SUPABASE_KEY:?set the anon key in .env}
+      # Without it, saving notes is refused.
+      DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:?set it in .env}
+      FRONTEND_URL: https://${SITE_DOMAIN}
+      CORS_ORIGINS: https://${SITE_DOMAIN}
+      GOOGLE_REDIRECT_URI: https://${SITE_DOMAIN}/google/callback
+      ENFORCE_HTTPS: "true"
+      # Believe the visitor's address that Caddy passes on. Without it all students share one rate limit.
+      # "*" is safe here: nothing outside can reach this container, and Caddy replaces a forged header.
+      FORWARDED_ALLOW_IPS: "*"
+      # One process: the rate limits are counted per process and divided between them, so with 4 a
+      # second sign-in in the same minute can already be refused (backend/app/rate_limit.py).
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      # Per IP address. A whole class on the campus Wi-Fi shares one address, so more than the default 100.
+      API_RATE_LIMIT_PER_MINUTE: ${API_RATE_LIMIT_PER_MINUTE:-1000}
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    build:
+      context: ./frontend
+      # Built into the public bundle, so changing one needs --build. Never a secret.
+      args:
+        VITE_API_URL: https://${SITE_DOMAIN}
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?set it in .env, same as SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?set the anon key in .env}
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

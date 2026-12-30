@@ -5,6 +5,9 @@
 //   /?due=week             due in the next 7 days: from now until the same time a week later, like
 //                          the "This week" widget and the assistant (Bug 602). Passed deadlines are out.
 //   /?due=month            due in the next 30 days, from now, like the assistant's "This month" (Bug 602)
+//   /?due=overdue         passed deadlines of tasks that are not done, like the "Overdue" widget
+//   /?due=day             due in the next 24 hours, like the "Next 24 hours" widget. Both are offered in the
+//                          phone and tablet layout (US 4.1.7), where the widgets and the filters are one row.
 //   /?due=custom&from=2026-12-01&to=2026-12-15   from / to are days, both included; either may be left out
 // No `due` (or an unknown value) means no filter.
 //
@@ -24,13 +27,24 @@ export const RANGES = [
   { key: 'custom', label: 'Custom' },
 ]
 
-const KEYS = new Set(RANGES.map((r) => r.key))
+// The two that the desktop's widgets count: buttons in the phone and tablet layout only (US 4.1.7).
+export const WIDGET_RANGES = [
+  { key: 'overdue', label: 'Overdue' },
+  { key: 'day', label: '24 hours' },
+]
+const [ALL, ...DATES] = RANGES
+
+/** The buttons of the filter. The desktop shows a widget range only while it is on, from a link such as /?due=overdue. */
+export const rangeButtons = (current, everyRange) =>
+  [ALL, ...WIDGET_RANGES.filter((r) => everyRange || r.key === current), ...DATES]
+
+const KEYS = new Set([...RANGES, ...WIDGET_RANGES].map((r) => r.key))
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 const WEEK_MS = 7 * DAY_MS
 const MONTH_MS = 30 * DAY_MS
 // "This week" and "This month" are time windows from now, not whole days (summary.py, quick_questions.py).
-const WINDOWS = { week: WEEK_MS, month: MONTH_MS }
+const WINDOWS = { day: DAY_MS, week: WEEK_MS, month: MONTH_MS }
 
 export const NO_FILTER = Object.freeze({ range: 'all', from: '', to: '' })
 
@@ -87,6 +101,9 @@ export function dayRange(filter, now = new Date()) {
   switch (filter?.range) {
     case 'today':
       return { from: today, to: today }
+    case 'overdue':
+      return { from: '', to: today } // matchesFilter() checks the exact time
+    case 'day':
     case 'week':
     case 'month':
       // The days the window touches; matchesFilter() checks the exact times (see WINDOWS).
@@ -108,7 +125,8 @@ export function matchesFilter(task, filter, now = new Date()) {
   if (!range) return true
   const deadline = deadlineOf(task)
   if (!deadline) return false
-  // A time window: now <= deadline < now + 7 or 30 days.
+  if (filter.range === 'overdue') return deadline < now && task.status !== 'done'
+  // A time window: now <= deadline < now + 1, 7 or 30 days.
   if (WINDOWS[filter.range]) return deadline >= now && deadline.getTime() < now.getTime() + WINDOWS[filter.range]
   const day = israelDay(deadline)
   return (!range.from || day >= range.from) && (!range.to || day <= range.to)
@@ -135,6 +153,8 @@ export function describeFilter(filter, now = new Date()) {
   const range = dayRange(filter, now)
   if (!range) return ''
   if (filter.range === 'today') return t('due today')
+  if (filter.range === 'overdue') return t('that are overdue')
+  if (filter.range === 'day') return t('due in the next 24 hours')
   if (filter.range === 'week') return t('due in the next 7 days')
   if (filter.range === 'month') return t('due in the next 30 days')
   if (range.from && range.to) {

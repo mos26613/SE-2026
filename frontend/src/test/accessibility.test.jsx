@@ -196,6 +196,14 @@ describe('responsive layout (tasks 55, 56, 57)', () => {
     expect(mediaFor('(pointer: coarse)').some((b) => /min-height:\s*44px/.test(b.body))).toBe(true)
   })
 
+  it("lines a task's texts up on the side of the app's language (Bug AB#671)", () => {
+    const side = (dir) => BLOCKS
+      .filter((b) => b.selector.startsWith(`[dir="${dir}"]`) && b.selector.includes('.task-card') && b.selector.endsWith('[dir="auto"]'))
+      .map((b) => declarations(b.body)['text-align'])
+    expect(side('ltr')).toEqual(['left'])
+    expect(side('rtl')).toEqual(['right'])
+  })
+
   it('respects "reduce motion"', () => {
     expect(mediaFor('prefers-reduced-motion: reduce').some((b) => b.selector.includes('*'))).toBe(true)
   })
@@ -208,6 +216,21 @@ describe('responsive layout (tasks 55, 56, 57)', () => {
 })
 
 // --- Task 58: keyboard navigation and ARIA labels on the dashboard ----------------------------
+
+// Bug AB#667: the sync dot is on the page all the time. An endless animation of its shadow made the browser repaint
+// every frame, also while idle, which is heavy on a tablet. Endless animations are only for passing states.
+describe('nothing on the idle dashboard animates forever (Bug AB#667)', () => {
+  it('only passing states (typing, syncing, adding) have endless animations', () => {
+    const endless = BLOCKS
+      .filter((b) => /animation(-iteration-count)?:[^;]*\binfinite\b/.test(b.body))
+      .map((b) => b.selector)
+    expect(endless.sort()).toEqual([
+      '.chat-message.typing .dot',
+      '.in-calendar-badge.adding',
+      '.sync-now-button.syncing .icon',
+    ])
+  })
+})
 
 const TASKS = [
   { moodle_id: '1', title: 'Homework 3', course_name: 'Algorithms', due_date: '2026-12-10T23:59:00+02:00', status: 'open' },

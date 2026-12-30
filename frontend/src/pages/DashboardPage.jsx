@@ -21,12 +21,16 @@ import { useTaskSearch } from '../tasks/useTaskSearch'
 import { displayCourseName } from '../tasks/courseName'
 import LanguageToggle from '../components/LanguageToggle'
 import ThemeSwitch from '../components/ThemeSwitch'
+import { useCompact } from '../compact/useCompact'
 import { dateFormatter, plural, t, useT } from '../i18n'
 // US 2.2.5 (AB#634): loaded after the dashboard, with its own CSS, so the first page stays within its budget.
 const SyncNowButton = lazy(() => import('../components/SyncNowButton'))
 // AB#661: "New from Moodle", and the new tasks the AI hid, loaded only when "Show" lists them.
 const NewFromMoodle = lazy(() => import('../components/NewFromMoodle'))
 const SyncHiddenTasks = lazy(() => import('../components/SyncHiddenTasks'))
+
+// US 4.1.7 (AB#672): the top of the page on a phone or a tablet.
+const CompactTop = lazy(() => import('../compact/CompactShell').then((m) => ({ default: m.CompactTop })))
 
 const TIME = { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jerusalem' }
 
@@ -55,6 +59,9 @@ const coursesText = (n) => plural(n, '1 course', '{n} courses')
  *   course filter next to it (US 4.3.2, AB#28): a dropdown of the student's courses, remembered in
  *     this browser between sessions; it combines with the deadline filter and the search
  *
+ * On a phone or a tablet (US 4.1.7, AB#672) CompactTop takes the place of the header, the widgets and the
+ * filters, and the menu bar (compact/CompactShell.jsx) opens the assistant.
+ *
  * Loading (US 4.1.2, AB#20, docs/performance/dashboard_load.md): one request, GET /api/dashboard,
  * for the list and the counts. The last list this tab saw is shown at once while it loads.
  */
@@ -71,6 +78,7 @@ function initialState(token) {
 export default function DashboardPage({ token }) {
   useT()
   const navigate = useNavigate()
+  const compact = useCompact()
   const [state, setState] = useState(() => initialState(token))
   const [query, setQuery] = useState('')
   const [doneHidden, setDoneHidden] = useState(readDoneHidden) // Bug AB#636
@@ -276,7 +284,7 @@ export default function DashboardPage({ token }) {
       <a className="skip-link" href="#main-content">{t('Skip to tasks')}</a>
       {/* Bug AB#617: the app's name on top, with a logo mark. US 4.3.5 (AB#607): one Calendar link; Google Calendar and the .ics/.csv export are its
           tabs. "Hide personal information" (/redact) is part of "Appeal a grade"; its page stays at /redact. */}
-      <header className="dashboard-header app-header">
+      {!compact && <header className="dashboard-header app-header">
         <div className="app-title">
           <span className="brand-mark"><Icon name="check" /></span>
           <div>
@@ -324,9 +332,28 @@ export default function DashboardPage({ token }) {
           </nav>
           {state.status === 'ready' && state.tasks.length > 0 && <SearchBar onSearch={setQuery} />}
         </div>
-      </header>
+      </header>}
+      {compact && (
+        <Suspense fallback={null}>
+          <CompactTop
+            ready={state.status === 'ready'}
+            tasks={listed}
+            now={now}
+            syncedAt={syncedAt}
+            onSynced={load}
+            onSignOut={signOut}
+            onSearch={setQuery}
+            filtersOff={changedView}
+            filter={filter}
+            onFilter={setFilter}
+            courses={courses}
+            course={activeCourse}
+            onCourse={setCourse}
+          />
+        </Suspense>
+      )}
 
-      {state.status === 'ready' && <SummaryWidgets summary={state.summary} />}
+      {state.status === 'ready' && !compact && <SummaryWidgets summary={state.summary} />}
 
 
       <main id="main-content" tabIndex={-1}>
@@ -374,7 +401,7 @@ export default function DashboardPage({ token }) {
           </Suspense>
         )}
 
-        {state.status === 'ready' && state.tasks.length > 0 && !changedView && (
+        {state.status === 'ready' && state.tasks.length > 0 && !changedView && !compact && (
           <>
             {/* One toolbar row: the range and the course (Bug AB#621). The search is in the header. */}
             <div className="task-toolbar">
@@ -421,13 +448,13 @@ export default function DashboardPage({ token }) {
 
         {state.status === 'ready' && shown.length > 0 && !searchingNow && (
           <>
-            <p className="summary">
+            {(changedView || !compact) && <p className="summary">
               {changedView
                 ? plural(shown.length, 'One task is new or changed since you last looked', '{n} tasks are new or changed since you last looked')
                 : filtering
                 ? t('{shown} of {total} tasks {filter}, from {courses}', { shown: shown.length, total: listed.length, filter: filterText, courses: coursesText(courseCount) })
                 : plural(shown.length, '1 task from {courses}', '{n} tasks from {courses}', { courses: coursesText(courseCount) })}
-            </p>
+            </p>}
             <section className="task-sections" aria-label={t('Tasks')}>
               {groupIntoSections(shown, now).map((section) => (
                 <section key={section.key} className={`task-section section-${section.key}`} aria-labelledby={`section-${section.key}`}>
@@ -475,7 +502,7 @@ export default function DashboardPage({ token }) {
         )}
       </main>
 
-      <ChatPanel token={token} onUnauthorized={signOut} />
+      {!compact && <ChatPanel token={token} onUnauthorized={signOut} />}
     </div>
   )
 }
