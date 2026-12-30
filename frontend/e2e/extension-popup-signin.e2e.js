@@ -75,7 +75,7 @@ test('TC: a student signs in to Task Hub from the extension popup, stays signed 
   const signInButton = () => popup.getByRole('button', { name: 'התחבר/י' })
   const error = () => popup.locator('#signInError')
   const notice = () => popup.locator('#consentView') // what the extension collects (AB#666)
-  const agree = () => popup.getByRole('button', { name: 'אני מסכים/ה' }).click()
+  const agree = () => popup.getByRole('button', { name: 'אישור והמשך' }).click()
 
   await test.step('1. Open the popup for the first time and agree to the data notice: the Task Hub sign-in form is shown', async () => {
     await registerStudent(request, EMAIL, PASSWORD) // pre-condition: a registered student

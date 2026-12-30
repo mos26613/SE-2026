@@ -257,7 +257,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const sendError = chrome.runtime.lastError;
       agreeBtn.disabled = false;
       if (sendError || !response || !response.success) {
-        consentError.textContent = sendError ? describeSendError(sendError) : "לא הצלחנו לשמור. נסה/י שוב.";
+        consentError.textContent = sendError ? describeSendError(sendError) : "לא הצלחנו לשמור. כדאי לנסות שוב.";
         return;
       }
       await refreshUI();

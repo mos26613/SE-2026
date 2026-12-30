@@ -1,6 +1,6 @@
 # Privacy policy: Smart Student Task Hub
 
-Last updated: 28 December 2026
+Last updated: 30 December 2026
 
 Smart Student Task Hub is a student project at the Jerusalem College of Technology (JCT). It has a Chrome extension and a website, which show a student's Moodle assignments in one place. This page says what we collect, why, and who receives it. It is not an official service of JCT or of Moodle.
 
@@ -34,7 +34,7 @@ We do not sell your data, use it for advertising, or use it to decide on credit 
 | **Supabase** | Stores the accounts and the data above |
 | **Microsoft Azure** | Runs our server |
 | **Google Gemini** | The name, course, description and due date of assignments, to sort and summarize them, and what you write or upload to the AI assistant and the appeal assistant. Your email and name are not attached, and ID numbers we detect are hidden first. We use Gemini's free tier, where [Google may use the content to improve its products, and people may review it](https://ai.google.dev/gemini-api/terms) |
-| **Google Calendar** | Only if you connect it: the deadlines you choose to add |
+| **Google Calendar** | Only if you connect it: the deadlines and the reminders you choose to add |
 
 People on our team do not read your data, except when you ask us for help with it, or when security or the law requires it.
 
@@ -53,6 +53,6 @@ Data travels only over encrypted connections (HTTPS), and each student can reach
 
 ## Contact
 
-Write to the support email on the extension's Chrome Web Store page, or [open an issue on GitHub](https://github.com/mos26613/SE-2026/issues). Issues are public, so please don't write personal details there.
+Write to smart-student-task-hub@googlegroups.com, or [open an issue on GitHub](https://github.com/mos26613/SE-2026/issues). Issues are public, so please don't write personal details there.
 
 If we change what we collect, we will update this page and ask for your agreement again in the extension.
