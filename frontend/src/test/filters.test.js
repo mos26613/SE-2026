@@ -156,3 +156,28 @@ describe('describeFilter / isFiltering', () => {
     expect(isFiltering({ range: 'today' }, NOW)).toBe(true)
   })
 })
+
+// US 4.1.7 (AB#672): the counts of the phone and tablet layout are filters too.
+describe('overdue and the next 24 hours', () => {
+  const tasks = [
+    due('2026-12-09T09:59:00+02:00', 'late'),
+    { ...due('2026-12-01T10:00:00+02:00', 'late but done'), status: 'done' },
+    due('2026-12-09T10:00:00+02:00', 'now'),
+    due('2026-12-10T09:59:00+02:00', 'in 24 hours'),
+    due('2026-12-10T10:00:00+02:00', 'later'),
+    due(null, 'no deadline'),
+  ]
+  const ids = (range) => filterTasks(tasks, { range }, NOW).map((task) => task.title)
+
+  it('match the widgets of the desktop', () => {
+    expect(ids('overdue')).toEqual(['late'])
+    expect(ids('day')).toEqual(['now', 'in 24 hours'])
+  })
+
+  it('stay in the address, and have a description', () => {
+    expect(readFilter(params('due=overdue'))).toEqual({ range: 'overdue', from: '', to: '' })
+    expect(writeFilter(params(''), { range: 'day', from: '', to: '' }).toString()).toBe('due=day')
+    expect(describeFilter({ range: 'overdue' }, NOW)).toBe('that are overdue')
+    expect(describeFilter({ range: 'day' }, NOW)).toBe('due in the next 24 hours')
+  })
+})
