@@ -243,8 +243,9 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
               setReminderMode(null)
               save({ status })
             }}
-            // A task without notes has the deadline notice only for its reminder: once the student chose, it goes.
-            onAcknowledge={task.notes ? undefined : () => save({ acknowledge_deadline_change: true })}
+            // The student's answer about the reminder closes the deadline notice, also on a task with notes: the
+            // notice stood right above the question ("Check your notes"), and keeping it would ask again (PR #179).
+            onAcknowledge={() => save({ acknowledge_deadline_change: true })}
           />
         </Suspense>
       )}

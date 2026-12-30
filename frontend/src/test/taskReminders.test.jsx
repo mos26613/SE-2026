@@ -178,14 +178,55 @@ describe('the deadline moved on Moodle', () => {
       .toBeLessThan(order.findIndex((c) => c.startsWith('DELETE')))
   })
 
-  it('Keep it leaves the reminder; on a task with notes, "Got it" is still the student\'s', async () => {
+  it('Keep it leaves the reminder and closes the notice, also on a task with notes', async () => {
     const fetch = mockApi()
     const { card, user, onSave } = renderCard({ task: { ...movedTask, notes: 'Plan' }, items: [REMINDER] })
-    await user.click(await within(card).findByRole('button', { name: 'Keep it' }))
-    expect(onSave).not.toHaveBeenCalled()
-    expect(fetch).not.toHaveBeenCalled()
     expect(within(card).getByText(/Check your notes/)).toBeInTheDocument()
+    await user.click(await within(card).findByRole('button', { name: 'Keep it' }))
+    expect(onSave).toHaveBeenCalledWith({ acknowledge_deadline_change: true })
+    expect(fetch).not.toHaveBeenCalled()
     expect(within(card).queryByText(/Move the reminder too/)).not.toBeInTheDocument()
+  })
+
+  // Review of PR #179: on a task with notes the notice stayed, so the question came back and a second
+  // "Move it" moved the reminder again. Now the answer closes the notice first, on every device.
+  it('on a task with notes, the notice is closed before the reminder moves, and it moves once', async () => {
+    const fetch = mockApi()
+    const { card, user, onSave } = renderCard({ task: { ...movedTask, notes: 'Plan' }, items: [REMINDER] })
+    await user.click(await within(card).findByRole('button', { name: 'Move it by 2 days' }))
+    await waitFor(() => expect(calls(fetch, 'DELETE', '/api/reminders/r1')).toHaveLength(1))
+    expect(onSave).toHaveBeenCalledWith({ acknowledge_deadline_change: true })
+    const firstPost = fetch.mock.invocationCallOrder[fetch.mock.calls.findIndex(([, init]) => init?.method === 'POST')]
+    expect(onSave.mock.invocationCallOrder[0]).toBeLessThan(firstPost)
+    expect(calls(fetch, 'POST', '/api/reminders')).toHaveLength(1)
+    expect(within(card).queryByText(/Move the reminder too/)).not.toBeInTheDocument()
+  })
+
+  it('when the notice cannot be closed, nothing is moved and the question stays', async () => {
+    const fetch = mockApi()
+    const { card, user, onSave } = renderCard({ task: movedTask, items: [REMINDER] })
+    onSave.mockRejectedValueOnce(new Error('Could not save. Please try again.'))
+    await user.click(await within(card).findByRole('button', { name: 'Move it by 2 days' }))
+    expect(await within(card).findByText('Could not save. Please try again.')).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(within(card).getByText(/Move the reminder too/)).toBeInTheDocument()
+  })
+
+  it('when one of several reminders cannot be moved, the list is reloaded and the question does not come back', async () => {
+    const fetch = mockApi()
+    const second = { ...REMINDER, id: 'r2', starts_at: inDays(4).toISOString() }
+    fetch.mockImplementation((url, init = {}) => {
+      if (url.endsWith('/api/reminders') && init.method === 'POST') return json({ ...JSON.parse(init.body), id: `new-${fetch.mock.calls.length}` }, 201)
+      if (init.method === 'DELETE' && url.endsWith('/r2')) return json({ detail: 'Could not delete the reminder.' }, 502)
+      if (init.method === 'DELETE') return Promise.resolve({ ok: true, status: 204, json: async () => null })
+      return json([])
+    })
+    const { card, user, onChanged } = renderCard({ task: movedTask, items: [REMINDER, second] })
+    await user.click(await within(card).findByRole('button', { name: 'Move it by 2 days' }))
+    expect(await within(card).findByText('Could not delete the reminder.')).toBeInTheDocument()
+    expect(onChanged).toHaveBeenCalled()
+    expect(within(card).queryByText(/Move the reminder too/)).not.toBeInTheDocument()
+    expect(calls(fetch, 'POST', '/api/reminders')).toHaveLength(2) // each once, no copy
   })
 
   it('Choose another time moves it to the time the student picks', async () => {
@@ -199,6 +240,44 @@ describe('the deadline moved on Moodle', () => {
     await waitFor(() => expect(calls(fetch, 'DELETE', '/api/reminders/r1')).toHaveLength(1))
     const body = JSON.parse(calls(fetch, 'POST', '/api/reminders')[0][1].body)
     expect(Math.abs(new Date(body.starts_at) - inDays(4))).toBeLessThan(60 * 1000)
+  })
+})
+
+describe('a calendar event that could not be deleted', () => {
+  const leftBehind = (fetch) => fetch.mockImplementation((url, init = {}) => {
+    if (init.method === 'DELETE') return json({ calendar_event_left: true })
+    if (url.endsWith('/api/reminders') && init.method === 'POST') return json({ ...JSON.parse(init.body), id: 'new-1' }, 201)
+    return json([])
+  })
+
+  // Review of PR #176: Google needed signing in again, so the event stays and may still alert.
+  it('deleting a reminder says that its event is still in Google Calendar', async () => {
+    const fetch = mockApi()
+    leftBehind(fetch)
+    const { card, user, onChanged } = renderCard({ items: [{ ...REMINDER, calendar_added_at: '2026-12-29T10:00:00Z' }] })
+    await user.click(await within(card).findByRole('button', { name: 'Delete reminder' }))
+    expect(await within(card).findByText(/its event is still in Google Calendar/)).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: 'Connect Google Calendar' })).toHaveAttribute('href', '/calendar?tab=google')
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('choosing another time: saved, but the old one could not be deleted, closes the form so a retry adds no copy', async () => {
+    const fetch = mockApi()
+    fetch.mockImplementation((url, init = {}) => {
+      if (url.endsWith('/api/reminders') && init.method === 'POST') return json({ ...JSON.parse(init.body), id: 'new-1' }, 201)
+      if (init.method === 'DELETE') return json({ detail: 'Could not delete the reminder.' }, 502)
+      return json([])
+    })
+    const moved = { ...TASK, deadline_change_pending: true, previous_due_date: inDays(3).toISOString() }
+    const { card, user, onChanged } = renderCard({ task: moved, items: [REMINDER] })
+    await user.click(await within(card).findByRole('button', { name: 'Choose another time' }))
+    const when = within(card).getByLabelText('New time for the reminder')
+    await user.clear(when)
+    await user.type(when, inputValue(inDays(4)))
+    await user.click(within(card).getByRole('button', { name: 'Save reminder' }))
+    expect(await within(card).findByText('Could not delete the reminder.')).toBeInTheDocument()
+    expect(within(card).queryByLabelText('New time for the reminder')).not.toBeInTheDocument()
+    expect(onChanged).toHaveBeenCalled()
   })
 })
 

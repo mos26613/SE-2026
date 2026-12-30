@@ -14,19 +14,23 @@ import './TaskReminders.css'
  *   with Google connected it can go to Google Calendar too; without Google, the card says how to get a
  *   notification (connect Google Calendar).
  * - The deadline moved on Moodle (the server's "deadline changed" notice, previous_due_date): offers to move
- *   the reminders by as much, to choose another time, or to keep them.
+ *   the reminders by as much, to choose another time, or to keep them. The answer closes the deadline notice
+ *   first (`onAcknowledge`), also on a task with notes, so the question is asked once, on every device: a
+ *   second "Move it" would move the reminder again (review of PR #179).
  * - mode 'done' (Finished): "Well done! Cancel the reminder?". mode 'trash' (Move to trash): "This task has
  *   a reminder. Delete it too?". Either way the task is then marked done or moved to the trash (`onDecided`).
  *
  * There is no edit endpoint: moving a reminder saves the new one first, then deletes the old one (whose
  * Google Calendar event the server deletes), and adds the new one to the calendar if the old one was there.
+ * When the server could not delete an event (Google needs signing in again, or failed), the card says that it
+ * is still in Google Calendar (review of PR #176).
  *
  *   items      the task's upcoming reminders (GET /api/reminders, this task's moodle_id)
  *   token      the student's access token
  *   connected  whether Google Calendar is connected (null: not known yet)
  *   onChanged  reload the reminders after a change
  *   onDecided  for 'done' and 'trash': go on with the status change
- *   onAcknowledge  "Got it" on the deadline notice, after the reminder was moved or kept (tasks without notes)
+ *   onAcknowledge  close the deadline notice; resolves to false when that failed (then nothing is moved)
  *   onClose    close the form or the question
  */
 const WHEN = { timeZone: 'Asia/Jerusalem', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }
@@ -60,8 +64,8 @@ export default function TaskReminders({
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState(null) // after saving: 'calendar' | 'connect' | 'saved'
-  const [movedKept, setMovedKept] = useState(false)
+  const [notice, setNotice] = useState(null) // after saving: 'calendar' | 'connect' | 'saved'; 'left' after deleting
+  const [answered, setAnswered] = useState(false) // the student answered the moved-deadline question
   const [choosing, setChoosing] = useState(null) // the reminder whose new time the student is choosing
   const [when, setWhen] = useState(() => inputValue(suggestedTime(task)))
   const [toCalendar, setToCalendar] = useState(true)
@@ -106,10 +110,26 @@ export default function TaskReminders({
     return { saved, inCalendar }
   }
 
-  /** Move one reminder: the new one first, then delete the old one. */
+  /** Delete a reminder. True when its Google Calendar event could not be deleted and is still there. */
+  async function drop(item) {
+    const answer = await deleteReminder(token, item.id)
+    return Boolean(answer?.calendar_event_left)
+  }
+
+  /** Move one reminder: the new one first, then delete the old one. True when the old event was left. */
   async function move(item, startsAt) {
     await save(startsAt, item, Boolean(item.calendar_added_at && connected))
-    await deleteReminder(token, item.id)
+    return drop(item)
+  }
+
+  /** Close the deadline notice before anything is moved, so the question is never asked twice. */
+  async function answer() {
+    setAnswered(true)
+    if (onAcknowledge && (await onAcknowledge()) === false) {
+      setAnswered(false)
+      return false
+    }
+    return true
   }
 
   async function addNew(event) {
@@ -126,44 +146,60 @@ export default function TaskReminders({
   }
 
   async function moveAll() {
-    const done = await run(async () => {
-      for (const item of items) await move(item, new Date(new Date(item.starts_at).getTime() + shift))
-      return true
+    const moves = items.map((item) => [item, new Date(new Date(item.starts_at).getTime() + shift)])
+    if (!(await answer())) return
+    let left = false
+    await run(async () => {
+      for (const [item, startsAt] of moves) left = (await move(item, startsAt)) || left
     })
-    if (done) {
-      onChanged?.()
-      onAcknowledge?.()
-    }
+    // Also after a failure: the list then shows which reminders moved, and nothing is moved twice.
+    if (left) setNotice('left')
+    onChanged?.()
   }
 
   async function moveChosen(event) {
     event.preventDefault()
-    const done = await run(async () => {
-      await move(choosing, new Date(when))
-      return true
+    const item = choosing
+    if (!(await answer())) return
+    let saved = false
+    const left = await run(async () => {
+      await save(new Date(when), item, Boolean(item.calendar_added_at && connected))
+      saved = true
+      return drop(item)
     })
-    if (done) {
-      setChoosing(null)
-      onChanged?.()
-      onAcknowledge?.()
+    if (left === undefined) {
+      // The error is shown. Not saved (a time that has passed): the form stays to choose again. Saved, but the
+      // old one was not deleted: the list shows both, and the form closes, so a second try adds no copy.
+      if (saved) {
+        setChoosing(null)
+        onChanged?.()
+      }
+      return
     }
+    setChoosing(null)
+    if (left) setNotice('left')
+    onChanged?.()
   }
 
-  function keep() {
-    setMovedKept(true)
-    onAcknowledge?.()
+  async function keep() {
+    await answer()
   }
 
   async function remove(item) {
-    if (await run(async () => (await deleteReminder(token, item.id), true))) onChanged?.()
+    const left = await run(() => drop(item))
+    if (left === undefined) return
+    if (left) setNotice('left')
+    onChanged?.()
   }
 
   async function decide(deleteThem) {
+    let left = false
     const done = await run(async () => {
-      if (deleteThem) for (const item of items) await deleteReminder(token, item.id)
+      if (deleteThem) for (const item of items) left = (await drop(item)) || left
       return true
     })
     if (!done) return
+    if (left) setNotice('left')
     if (deleteThem) onChanged?.()
     onDecided?.()
   }
@@ -191,7 +227,7 @@ export default function TaskReminders({
         </ul>
       )}
 
-      {shift !== 0 && items.length > 0 && !movedKept && !choosing && (
+      {shift !== 0 && items.length > 0 && !answered && !choosing && (
         <div className="task-reminder-question" role="group" aria-label={t('The deadline moved')}>
           <p>
             {shift > 0
@@ -264,6 +300,12 @@ export default function TaskReminders({
         <p className="task-reminder-notice" role="status">
           {notice === 'calendar' && t('Added to Google Calendar. Make sure notifications are on in the Google Calendar app.')}
           {notice === 'saved' && t('Reminder saved.')}
+          {notice === 'left' && (
+            <>
+              {t('The reminder is deleted, but its event is still in Google Calendar. Delete it there, or connect Google again.')}{' '}
+              <Link to="/calendar?tab=google">{t('Connect Google Calendar')}</Link>
+            </>
+          )}
           {notice === 'connect' && (
             <>
               {t('Reminder saved.')} {t('To get a notification, connect a Google calendar.')}{' '}

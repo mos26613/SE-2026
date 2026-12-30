@@ -345,6 +345,7 @@ export default {
   'Also add to Google Calendar': 'להוסיף גם ל-Google Calendar',
   'Save reminder': 'שמירת התזכורת',
   'Reminder saved.': 'התזכורת נשמרה.',
+  'The reminder is deleted, but its event is still in Google Calendar. Delete it there, or connect Google again.': 'התזכורת נמחקה, אבל האירוע שלה עדיין ביומן Google. אפשר למחוק אותו שם, או לחבר מחדש את Google.',
   'Reminders for this task': 'תזכורות למטלה',
   'In Google Calendar': 'ב-Google Calendar',
   'Delete reminder': 'מחיקת התזכורת',
