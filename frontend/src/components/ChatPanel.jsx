@@ -69,9 +69,15 @@ export function clearChatHistory() {
   }
 }
 
-export default function ChatPanel({ token, onUnauthorized }) {
+/**
+ * On a phone or a tablet the menu bar opens it (US 4.1.7, compact/CompactShell.jsx): then `open` and `onClose`
+ * come from there, and there is no corner button. It is a tap there, so the keyboard does not jump up at once.
+ */
+export default function ChatPanel({ token, onUnauthorized, open: openFromMenu, onClose }) {
   useT()
-  const [open, setOpen] = useState(false)
+  const fromMenu = openFromMenu !== undefined
+  const [openHere, setOpen] = useState(false)
+  const open = fromMenu ? openFromMenu : openHere
   const [messages, setMessages] = useState(loadHistory)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -81,6 +87,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
   const [requestsLeft, setRequestsLeft] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
+  const typed = useRef(false) // the student typed a question since the panel opened
 
   useEffect(() => saveHistory(messages), [messages])
 
@@ -91,13 +98,15 @@ export default function ChatPanel({ token, onUnauthorized }) {
   }, [messages, sending, open])
 
   useEffect(() => {
-    if (open && !sending) inputRef.current?.focus()
-  }, [open, sending])
+    if (open && !sending && (!fromMenu || typed.current)) inputRef.current?.focus()
+    if (!open) typed.current = false
+  }, [open, sending, fromMenu])
 
   async function send(event) {
     event?.preventDefault()
     const question = input.trim()
     if (!question || sending) return
+    typed.current = true
 
     const conversation = [...messages, { role: 'user', content: question }]
     setMessages(conversation)
@@ -188,6 +197,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
     clearChatHistory()
   }
 
+  if (!open && fromMenu) return null
   if (!open) {
     return (
       <button type="button" className="chat-toggle" onClick={() => setOpen(true)} aria-label={t('Open the study assistant')}>
@@ -206,7 +216,7 @@ export default function ChatPanel({ token, onUnauthorized }) {
             <Icon name="plus" />
             {t('New chat')}
           </button>
-          <button type="button" className="chat-header-button chat-close" onClick={() => setOpen(false)} aria-label={t('Close the study assistant')} title={t('Close')}>
+          <button type="button" className="chat-header-button chat-close" onClick={() => (fromMenu ? onClose() : setOpen(false))} aria-label={t('Close the study assistant')} title={t('Close')}>
             <Icon name="close" />
           </button>
         </div>

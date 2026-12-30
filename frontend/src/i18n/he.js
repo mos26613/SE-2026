@@ -175,6 +175,25 @@ export default {
   '{n} courses': '{n} קורסים',
   'in {course}': 'בקורס {course}',
 
+  // The phone and tablet layout (US 4.1.7, AB#672)
+  'Main menu': 'תפריט ראשי',
+  'Appeal': 'ערעור',
+  'Settings': 'הגדרות',
+  'Language': 'שפה',
+  'Updated today, {time}': 'עודכן היום, {time}',
+  'Updated {time}': 'עודכן: {time}',
+  '24 hours': '24 שעות',
+  'Filter': 'סינון',
+  'All filters': 'כל אפשרויות הסינון',
+  'Remove the filter: {name}': 'הסרת הסינון: {name}',
+  'When': 'מתי',
+  'Clear': 'ניקוי',
+  '1 open': 'אחת פתוחה',
+  '{n} open': '{n} פתוחות',
+  'Show 1 open task': 'הצגת מטלה פתוחה אחת',
+  'Show {n} open tasks': 'הצגת {n} מטלות פתוחות',
+  'Close the search': 'סגירת החיפוש',
+
   // Summary widgets
   'Overdue': 'באיחור',
   'deadline passed': 'מועד ההגשה עבר',
@@ -196,6 +215,8 @@ export default {
   'Choose a date': 'בחירת תאריך',
   '→': '←', // the From → To arrow points the way Hebrew reads (Bug AB#659)
   'due today': 'להגשה היום',
+  'that are overdue': 'באיחור',
+  'due in the next 24 hours': 'להגשה ב-24 השעות הקרובות',
   'due in the next 7 days': 'להגשה ב-7 הימים הקרובים',
   'due in the next 30 days': 'להגשה ב-30 הימים הקרובים',
   'due on {day}': 'להגשה ב-{day}',
