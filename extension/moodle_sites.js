@@ -22,6 +22,7 @@
     PRESENT: "PRESENT", // they already did, or another call is adding them at this moment
     NOT_MOODLE: "NOT_MOODLE",
     FAILED: "FAILED", // for example the tab was closed
+    NO_CONSENT: "NO_CONSENT", // the student has not agreed yet (background.js, AB#666)
   });
 
   // The whole host must match: Moodle's name elsewhere in the address, like in Microsoft's sign-in

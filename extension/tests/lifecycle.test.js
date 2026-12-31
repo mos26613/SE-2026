@@ -25,7 +25,7 @@ test("webNavigation wakes the worker only for Moodle pages and the dashboard (US
   const bg = await loadBackground();
   t.after(bg.restore);
   assert.deepEqual(bg.listeners.navigationFilter, {
-    url: [{ hostEquals: "moodle.jct.ac.il" }, { hostEquals: "login.microsoftonline.com" }, { hostEquals: "localhost", ports: [3000, 5173] }],
+    url: [{ hostEquals: "moodle.jct.ac.il" }, { hostEquals: "login.microsoftonline.com" }, { urlPrefix: "http://localhost:3000/" }, { urlPrefix: "http://localhost:5173/" }],
   });
 });
 

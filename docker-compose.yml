@@ -29,6 +29,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      # The extension's files, for the zip the dashboard serves (AB#666, frontend/Dockerfile).
+      additional_contexts:
+        extension: ./extension
       # Public settings baked into the React bundle (read from the root .env).
       args:
         VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}

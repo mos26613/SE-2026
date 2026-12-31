@@ -123,6 +123,8 @@ describe('Sync from Moodle', () => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
       await act(async () => { vi.advanceTimersByTime(EXTENSION_WAIT_MS + 50) })
       await says('Install the Task Hub extension to sync from here')
+      // AB#666: the site's own copy of the extension, with its address built in.
+      expect(screen.getByRole('link', { name: 'Download the extension' })).toHaveAttribute('href', '/task-hub-extension.zip')
       expect(button()).toHaveAccessibleName('Sync from Moodle')
       expect(extension.asked).toHaveLength(0)
     } finally {

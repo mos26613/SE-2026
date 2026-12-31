@@ -80,7 +80,8 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   const finish = () => (reminderItems.length ? openReminder('done') : save({ status: 'done' }))
   const moveToTrash = () => (reminderItems.length ? openReminder('trash') : save({ status: 'dismissed' }))
 
-  const titleText = highlight(task.title, query)
+  // The title reads in its own direction, and the arrow follows it in the page's direction (Bug AB#671).
+  const titleText = <span dir="auto">{highlight(task.title, query)}</span>
   const title = task.moodle_url ? (
     <a href={task.moodle_url} target="_blank" rel="noreferrer">
       {titleText}
@@ -127,7 +128,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
       {/* Bug AB#623: title, course, deadline, status and badge on top; the buttons in a footer at the
           bottom of the card, so cards side by side end the same way. */}
       <div className="task-main">
-      <h3 className="task-title" dir="auto">{title}</h3>
+      <h3 className="task-title">{title}</h3>
       <p className="task-course" dir="auto">{task.course_name ? highlight(displayCourseName(task.course_name), query) : t('No course')}</p>
       <p className="task-deadline">
         <span className="visually-hidden">{t('Deadline:')} </span>

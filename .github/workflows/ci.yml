@@ -170,6 +170,10 @@ jobs:
       - name: Check the migration file names and that they are safe to run twice
         run: python3 supabase/scripts/check_migrations.py
 
+      # The Claude Code hook that keeps migrations on main from being edited (docs/ai-assistance.md).
+      - name: Test the migrations guard hook
+        run: node --test .claude/hooks/guard-migrations.test.mjs
+
       - name: Set up the Supabase CLI
         uses: supabase/setup-cli@v1
         with:
@@ -193,6 +197,21 @@ jobs:
 
       - name: Validate docker-compose.yml
         run: docker compose config --quiet
+
+      # Made-up settings: this checks the files only and starts nothing.
+      - name: Validate the production setup (compose.prod.yaml and the Caddyfile)
+        env:
+          SITE_DOMAIN: hub.example.com
+          ACME_EMAIL: team@example.com
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_KEY: example
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: example
+          DATA_ENCRYPTION_KEYS: example
+        run: |
+          touch .env
+          docker compose -f compose.prod.yaml config --quiet
+          docker compose -f compose.prod.yaml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -221,6 +240,9 @@ jobs:
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
+          # The extension's files, for /task-hub-extension.zip (AB#666).
+          build-contexts: |
+            extension=./extension
           push: false
           tags: se-2026-frontend:ci
           build-args: |

@@ -12,6 +12,14 @@ ARG VITE_SUPABASE_ANON_KEY
 ENV VITE_API_URL=$VITE_API_URL VITE_SUPABASE_URL=$VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
 RUN npm run build
 
+# The Chrome extension for this site (AB#666), served at /task-hub-extension.zip: the same files as
+# ../extension, with this site's addresses built in. "extension" is a second build context, given by
+# docker-compose.yml, compose.prod.yaml and CI (additional_contexts / build-contexts).
+COPY --from=extension . /extension
+# Where the dashboard is: the address in the browser (http://localhost:3000 on a developer's computer).
+ARG DASHBOARD_URL=http://localhost:3000
+RUN node /extension/scripts/package.mjs --api "$VITE_API_URL/api" --dashboard "$DASHBOARD_URL" --out dist/task-hub-extension.zip
+
 # 2. Serve them with nginx as a non-root user, on port 3000 like before.
 FROM nginxinc/nginx-unprivileged:1.31-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
