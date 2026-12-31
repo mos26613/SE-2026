@@ -10,6 +10,10 @@ POST /api/reminders, which checks it again and saves it.
 Saved in `personal_reminders` (supabase/migrations/20261209090000_personal_reminders.sql), one row per
 item, with Row Level Security. The semester calendar shows them with the deadlines.
 
+US 4.4.5 (AB#668, migration 20261229080000_reminder_calendar.sql): a reminder can belong to a task
+(`moodle_id`), and `calendar_added_at` records that the student added it to Google Calendar
+(google_calendar.add_reminder), so deleting it deletes its event too.
+
 Dates are Israel time, like the rest of the backend.
 """
 from __future__ import annotations
@@ -26,6 +30,7 @@ from .config import Settings
 from .models import LOCAL_TIMEZONE
 
 TABLE = "personal_reminders"
+COLUMNS = "id,kind,title,starts_at,ends_at,created_at,moodle_id,calendar_added_at"
 MAX_TITLE_CHARS = 200
 MAX_DAYS_AHEAD = 400  # about a year and a month: further than that is almost certainly a mistake
 DEFAULT_TIME = time(9, 0)  # when the student gave a day but no time
@@ -165,6 +170,9 @@ class ReminderIn(BaseModel):
     title: str = Field(..., min_length=1, max_length=MAX_TITLE_CHARS)
     starts_at: datetime = Field(..., description="When the reminder goes off, or the event starts")
     ends_at: Optional[datetime] = Field(None, description="When the event ends (events only)")
+    moodle_id: Optional[str] = Field(
+        None, min_length=1, max_length=100, description="The task the reminder is about, if any (US 4.4.5)"
+    )
 
     @field_validator("title")
     @classmethod
@@ -208,6 +216,9 @@ class Proposal(ReminderIn):
 class ReminderOut(ReminderIn):
     id: str
     created_at: datetime
+    calendar_added_at: Optional[datetime] = Field(
+        None, description="When it was added to the student's Google Calendar (US 4.4.5); null when it is not there"
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "ReminderOut":  # a saved item may be in the past: no time checks
@@ -250,6 +261,10 @@ class ReminderStore(Protocol):
 
     def delete(self, user_id: str, item_id: str) -> bool: ...
 
+    def get(self, user_id: str, item_id: str) -> Optional[ReminderOut]: ...
+
+    def set_calendar_added(self, user_id: str, item_id: str, at: Optional[datetime]) -> None: ...
+
 
 class MemoryReminderStore:
     def __init__(self) -> None:
@@ -273,6 +288,17 @@ class MemoryReminderStore:
             self._rows[user_id] = kept
             return len(kept) != len(rows)
 
+    def get(self, user_id: str, item_id: str) -> Optional[ReminderOut]:
+        with self._lock:
+            return next((r for r in self._rows.get(user_id, []) if r.id == item_id), None)
+
+    def set_calendar_added(self, user_id: str, item_id: str, at: Optional[datetime]) -> None:
+        with self._lock:
+            self._rows[user_id] = [
+                r.model_copy(update={"calendar_added_at": at}) if r.id == item_id else r
+                for r in self._rows.get(user_id, [])
+            ]
+
 
 class SupabaseReminderStore:
     def __init__(self, settings: Settings, access_token: str) -> None:
@@ -291,7 +317,7 @@ class SupabaseReminderStore:
     def list(self, user_id: str) -> list[ReminderOut]:
         res = (
             self._client.table(TABLE)
-            .select("id,kind,title,starts_at,ends_at,created_at")
+            .select(COLUMNS)
             .eq("user_id", user_id)
             .order("starts_at")
             .limit(MAX_ITEMS)
@@ -306,6 +332,7 @@ class SupabaseReminderStore:
             "title": item.title,
             "starts_at": item.starts_at.isoformat(),
             "ends_at": item.ends_at.isoformat() if item.ends_at else None,
+            "moodle_id": item.moodle_id,
         }
         res = self._client.table(TABLE).insert(row).execute()
         return ReminderOut(**res.data[0])
@@ -313,3 +340,16 @@ class SupabaseReminderStore:
     def delete(self, user_id: str, item_id: str) -> bool:
         res = self._client.table(TABLE).delete().eq("user_id", user_id).eq("id", item_id).execute()
         return bool(res.data)
+
+    def get(self, user_id: str, item_id: str) -> Optional[ReminderOut]:
+        res = self._client.table(TABLE).select(COLUMNS).eq("user_id", user_id).eq("id", item_id).limit(1).execute()
+        return ReminderOut(**res.data[0]) if res.data else None
+
+    def set_calendar_added(self, user_id: str, item_id: str, at: Optional[datetime]) -> None:
+        (
+            self._client.table(TABLE)
+            .update({"calendar_added_at": at.isoformat() if at else None})
+            .eq("user_id", user_id)
+            .eq("id", item_id)
+            .execute()
+        )

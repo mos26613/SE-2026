@@ -328,6 +328,17 @@ export default {
   'Cancelled: nothing was added.': 'בוטל: שום דבר לא נוסף.',
   'Could not save it. Please try again.': 'לא ניתן היה לשמור. אפשר לנסות שוב.',
   'Could not save the reminder. Please try again.': 'לא ניתן היה לשמור את התזכורת. אפשר לנסות שוב.',
+  // US 4.4.5 (AB#668): a saved reminder to Google Calendar. The last three come from the server.
+  'Added to Google Calendar. Make sure notifications are on in the Google Calendar app.':
+    'נוסף ל-Google Calendar. יש לוודא שההתראות באפליקציית Google Calendar לא כבויות.',
+  'To get a notification, connect a Google calendar.': 'כדי לקבל התראה, יש לחבר יומן Google.',
+  'Connect Google Calendar': 'חיבור יומן Google',
+  'Download a calendar file': 'הורדת קובץ יומן',
+  'To get a notification, connect a Google calendar, or download a calendar file.':
+    'כדי לקבל התראה, יש לחבר יומן Google, או להוריד קובץ יומן.',
+  'Your Google connection has expired. Please connect your Google account again.':
+    'החיבור ל-Google פג. יש לחבר שוב את חשבון Google.',
+  'Google Calendar is busy right now. Please try again in a minute.': 'Google Calendar עמוס כרגע. אפשר לנסות שוב בעוד דקה.',
 
   // --- Calendar ---------------------------------------------------------------------------------
   'Calendar sections': 'חלקי לוח השנה',

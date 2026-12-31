@@ -14,6 +14,9 @@ secrets.*
 Thumbs.db
 desktop.ini
 
+# Claude Code: personal settings (the team's are in .claude/settings.json, docs/ai-assistance.md)
+.claude/settings.local.json
+
 # Editors and IDEs
 .vscode/*
 !.vscode/settings.json
