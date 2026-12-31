@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.responses import JSONResponse
 
 from .. import google_calendar
 from ..auth import CurrentUser, get_current_user
@@ -111,7 +112,11 @@ def add_reminder_to_calendar(
     return reminder.model_copy(update={"calendar_added_at": added_at})
 
 
-@router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={200: {"description": 'Deleted, but not its Google Calendar event: {"calendar_event_left": true}'}},
+)
 def delete_reminder(
     item_id: uuid.UUID,  # an id that is not a UUID is a 422 here, not a database error (502)
     user: CurrentUser = Depends(get_current_user),
@@ -129,6 +134,9 @@ def delete_reminder(
         raise _database_failed("Deleting")
     if not found:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Reminder not found")
-    if reminder.calendar_added_at is not None:
-        google_calendar.remove_reminder_event(reminder, user.id, google_store, client, settings)
+    if reminder.calendar_added_at is not None and not google_calendar.remove_reminder_event(
+        reminder, user.id, google_store, client, settings
+    ):
+        # Deleted here, but its event may still alert: the dashboard says so (review of PR #176).
+        return JSONResponse({"calendar_event_left": True})
     return Response(status_code=status.HTTP_204_NO_CONTENT)

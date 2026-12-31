@@ -265,6 +265,31 @@ def _last_synced(store: TaskStore, user_id: str) -> datetime | None:
         return None
 
 
+def _tasks_with_reminders(reminder_store, user_id: str, stored: dict, rows: list[dict], modified_ids: set) -> set:
+    """The tasks whose deadline moved in this sync and that have an upcoming reminder the student set from
+    the task (US 4.4.5): they get the "deadline changed" notice, which offers to move the reminder too.
+
+    Asked only when a deadline moved, so most syncs read nothing more. A failure only logs: the sync never
+    fails because of a reminder, and the task keeps the usual "Recently Modified" badge.
+    """
+    moved = {
+        row["moodle_id"] for row in rows
+        if row["moodle_id"] in modified_ids and stored[row["moodle_id"]].get("due_date") != row.get("due_date")
+    }
+    if not moved:
+        return set()
+    try:
+        now = datetime.now(timezone.utc)
+
+        def upcoming(r):
+            return (r.starts_at if r.starts_at.tzinfo else r.starts_at.replace(tzinfo=timezone.utc)) > now
+
+        return {r.moodle_id for r in reminder_store.list(user_id) if r.moodle_id in moved and upcoming(r)}
+    except Exception as e:
+        log.warning("Reading reminders for the deadline notice failed (%s)", type(e).__name__)
+        return set()
+
+
 @app.post("/api/tasks/sync", response_model=SyncResponse, tags=["tasks"], dependencies=[Depends(limit_per_student)])
 def sync_tasks(
     body: SyncRequest,
@@ -274,6 +299,7 @@ def sync_tasks(
     google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
     calendar_client: google_calendar.CalendarClient = Depends(get_calendar_client),
     semester_store: SemesterStore = Depends(semester_router.get_semester_store),
+    reminder_store: reminders_router.ReminderStore = Depends(reminders_router.get_reminder_store),
 ):
     """Called by the Chrome extension with every assignment it found on Moodle.
 
@@ -334,16 +360,21 @@ def sync_tasks(
     first_sync = not stored and _last_synced(store, user.id) is None
     new_mark = {} if first_sync else {"unseen": "new"}
 
+    reminded = _tasks_with_reminders(reminder_store, user.id, stored, rows, modified_ids)
     to_save = []
     for row in rows:
         moodle_id = row["moodle_id"]
         if moodle_id in modified_ids:
             # The "Recently Modified" flag. Moodle's title, description and deadline are saved as they are
-            # (the official deadline wins); a moved deadline on a task with notes also gets the notice (US 3.3.3).
+            # (the official deadline wins); a moved deadline on a task with notes (US 3.3.3) or with a reminder
+            # (US 4.4.5) also gets the notice.
             # AB#661: changed since the student last looked, unless it is still new to them.
             unseen = "new" if stored[moodle_id].get("unseen") == "new" else "changed"
             to_save.append(
-                {**row, "is_modified": True, "unseen": unseen, **deadline_change_fields(stored[moodle_id], row)}
+                {
+                    **row, "is_modified": True, "unseen": unseen,
+                    **deadline_change_fields(stored[moodle_id], row, has_reminder=moodle_id in reminded),
+                }
             )
         elif moodle_id in new_ids:
             to_save.append({**row, **new_mark})  # AB#661: shown under "New from Moodle" until seen
@@ -756,12 +787,14 @@ def dashboard(
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
     google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+    reminder_store: reminders_router.ReminderStore = Depends(reminders_router.get_reminder_store),
 ):
     """Called by the dashboard when it opens (US 4.1.2): the task list and the widget counts together.
 
     One request and one query for the tasks, instead of GET /api/tasks plus GET /api/tasks/summary, which
     read the same tasks twice. The two endpoints stay for the other clients. `calendar` (US 4.4.2) says
-    whether Google is connected and which tasks are already in the calendar.
+    whether Google is connected and which tasks are already in the calendar. `task_reminders` (US 4.4.5)
+    are the upcoming reminders set from tasks, for the cards.
     """
     try:
         everything = store.list_tasks(user.id, include_filtered=True)
@@ -777,7 +810,21 @@ def dashboard(
     return DashboardData(
         tasks=tasks, summary=summarize(tasks), calendar=_calendar_status(google_store, user.id),
         last_synced_at=_last_synced(store, user.id), hidden_by_ai=hidden_by_ai, unseen_hidden=unseen_hidden,
+        task_reminders=_task_reminders(reminder_store, user.id),
     )
+
+
+def _task_reminders(reminder_store, user_id: str) -> list:
+    """The upcoming reminders set from tasks (US 4.4.5). A failure only logs: the dashboard still loads."""
+    try:
+        now = datetime.now(timezone.utc)
+        return [
+            r for r in reminder_store.list(user_id)
+            if r.moodle_id and (r.starts_at if r.starts_at.tzinfo else r.starts_at.replace(tzinfo=timezone.utc)) > now
+        ]
+    except Exception as e:
+        log.warning("Reading reminders for the dashboard failed (%s)", type(e).__name__)
+        return []
 
 
 @app.get("/api/tasks/summary", response_model=TaskSummary, tags=["tasks"])

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { Suspense, lazy, useRef, useState } from 'react'
 import { MAX_NOTES_CHARS } from '../api'
 import { formatDeadline } from '../format'
 import { CalendarError, CalendarStatus, useCalendarAdd } from './CalendarButton'
@@ -10,6 +10,9 @@ import { deadlineOf } from '../tasks/sections'
 import { containsMatch, highlight, snippet } from '../tasks/highlight'
 import { displayCourseName } from '../tasks/courseName'
 import { useT } from '../i18n'
+
+// Reminders set from the task (US 4.4.5): loaded only when a card has one, or the student sets one.
+const TaskReminders = lazy(() => import('./TaskReminders'))
 
 /**
  * One task: title, course, deadline and status (task AB#109). The title opens the task on Moodle,
@@ -34,8 +37,13 @@ import { useT } from '../i18n'
  * the task has a deadline, the card has an "Add to calendar" button (components/CalendarButton.jsx),
  * and an "In calendar" badge once `addedAt` is set. A deadline that has passed is not offered for adding,
  * as on the bulk export screen (Bug 604); a task already in the calendar keeps its badge and "Update".
+ *
+ * `reminders` (optional, US 4.4.5, AB#668): { items, token, onChanged }, the task's upcoming reminders.
+ * The ⋯ menu has "Set a reminder"; a task with a reminder lists it, asks whether to cancel it when it is
+ * finished and whether to delete it when it goes to the trash, and offers to move it when the deadline moves
+ * (components/TaskReminders.jsx).
  */
-export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null, drafts = null }) {
+export default function TaskCard({ task, now, onSave, highlight: query = '', calendar = null, drafts = null, reminders = null }) {
   const t = useT()
   const done = task.status === 'done'
   const urgency = urgencyOf(task, now)
@@ -60,6 +68,17 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
   // already in the calendar (then "Update in calendar"). Not connected: the menu offers to connect.
   const canAddToCalendar = Boolean(calendar?.connected && task.due_date && (calendar.addedAt || !deadlinePassed))
   const calendarAdd = useCalendarAdd(calendar?.onAdd ?? (async () => {}))
+  // US 4.4.5: 'new' (the form), 'done' or 'trash' (the question first). Once opened, the reminders part
+  // stays on the card, so "Reminder saved" is still shown after the form closes.
+  const [reminderMode, setReminderMode] = useState(null)
+  const [reminderOpened, setReminderOpened] = useState(false)
+  const reminderItems = reminders?.items ?? []
+  function openReminder(mode) {
+    setReminderOpened(true)
+    setReminderMode(mode)
+  }
+  const finish = () => (reminderItems.length ? openReminder('done') : save({ status: 'done' }))
+  const moveToTrash = () => (reminderItems.length ? openReminder('trash') : save({ status: 'dismissed' }))
 
   // The title reads in its own direction, and the arrow follows it in the page's direction (Bug AB#671).
   const titleText = <span dir="auto">{highlight(task.title, query)}</span>
@@ -136,7 +155,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
           <p>
             <strong>{t('The deadline changed on Moodle:')}</strong> {t('from')}{' '}
             <time dateTime={task.previous_due_date ?? undefined}>{formatDeadline(task.previous_due_date)}</time> {t('to')}{' '}
-            <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>. {t('Check your notes.')}
+            <time dateTime={task.due_date ?? undefined}>{formatDeadline(task.due_date)}</time>.{task.notes ? ` ${t('Check your notes.')}` : ''}
           </p>
           {onSave && (
             <button type="button" onClick={() => save({ acknowledge_deadline_change: true })} disabled={saving}>
@@ -209,6 +228,28 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
         </>
       )}
 
+      {reminders && onSave && (reminderOpened || reminderItems.length > 0) && (
+        <Suspense fallback={null}>
+          <TaskReminders
+            task={task}
+            mode={reminderMode}
+            items={reminderItems}
+            token={reminders.token}
+            connected={calendar ? Boolean(calendar.connected) : null}
+            onChanged={reminders.onChanged}
+            onClose={() => setReminderMode(null)}
+            onDecided={() => {
+              const status = reminderMode === 'trash' ? 'dismissed' : 'done'
+              setReminderMode(null)
+              save({ status })
+            }}
+            // The student's answer about the reminder closes the deadline notice, also on a task with notes: the
+            // notice stood right above the question ("Check your notes"), and keeping it would ask again (PR #179).
+            onAcknowledge={() => save({ acknowledge_deadline_change: true })}
+          />
+        </Suspense>
+      )}
+
       {error && <p className="status error task-save-error" role="alert">{error}</p>}
 
       {/* The card's buttons, at its bottom (Bug AB#623), with icons (Bug AB#631): a note and the calendar
@@ -237,7 +278,7 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
             )}
             {!done && (
               <>
-                <button type="button" className="labeled-button done-toggle" onClick={() => save({ status: 'done' })} disabled={saving}>
+                <button type="button" className="labeled-button done-toggle" onClick={finish} disabled={saving}>
                   <Icon name="checkCircle" />
                   {t('Finished')}
                 </button>
@@ -257,7 +298,10 @@ export default function TaskCard({ task, now, onSave, highlight: query = '', cal
                     ...(calendar && !calendar.connected && task.due_date && !deadlinePassed
                       ? [{ key: 'connect', label: t('Connect Google Calendar'), icon: 'calendarPlus', to: '/calendar?tab=google' }]
                       : []),
-                    { key: 'trash', label: t('Move to trash'), icon: 'trash', danger: true, onClick: () => save({ status: 'dismissed' }) },
+                    ...(reminders && !deadlinePassed
+                      ? [{ key: 'reminder', label: t('Set a reminder'), icon: 'clock', onClick: () => openReminder('new') }]
+                      : []),
+                    { key: 'trash', label: t('Move to trash'), icon: 'trash', danger: true, onClick: moveToTrash },
                   ]}
                 />
               </>

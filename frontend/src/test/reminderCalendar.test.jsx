@@ -85,7 +85,7 @@ describe('adding a saved reminder to Google Calendar', () => {
     await user.click(within(card).getByRole('button', { name: 'Add to calendar' }))
 
     expect(await within(card).findByText('To get a notification, connect a Google calendar.')).toBeInTheDocument()
-    expect(within(card).getByRole('link', { name: 'Connect Google Calendar' })).toHaveAttribute('href', '/google')
+    expect(within(card).getByRole('link', { name: 'Connect Google Calendar' })).toHaveAttribute('href', '/calendar?tab=google')
 
     URL.createObjectURL = vi.fn(() => 'blob:x')
     URL.revokeObjectURL = vi.fn()

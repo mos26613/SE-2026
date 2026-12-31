@@ -166,4 +166,17 @@ describe('on the semester calendar (task 158)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Study group/ })).not.toBeInTheDocument()
   })
+
+  // Review of PR #176: Google needed signing in again, so the event may still alert.
+  it('says so when the deleted one is still in Google Calendar', async () => {
+    const fetch = mockCalendar()
+    const plain = fetch.getMockImplementation()
+    fetch.mockImplementation((url, init = {}) => (init.method === 'DELETE' ? json({ calendar_event_left: true }) : plain(url, init)))
+    const user = userEvent.setup()
+    render(<MemoryRouter><CalendarPage token="tok" initialDay="2026-12-03" /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: /Study group/ }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Study group' })).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText(/its event is still in Google Calendar/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Study group/ })).not.toBeInTheDocument()
+  })
 })

@@ -45,6 +45,7 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
   const [semester, setSemesterState] = useState(null)
   const [semesterNote, setSemesterNote] = useState('')
   const [deleteError, setDeleteError] = useState('')
+  const [deleteNote, setDeleteNote] = useState('') // a deleted reminder whose calendar event is still there
   const today = dayKey(new Date())
 
   const load = useCallback(async () => {
@@ -94,8 +95,13 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
   // US 5.3.3: delete one of the student's own reminders or events from its details.
   const removePersonal = async (item) => {
     setDeleteError('')
+    setDeleteNote('')
     try {
-      await deleteReminder(token, item.reminder_id)
+      const answer = await deleteReminder(token, item.reminder_id)
+      // Review of PR #176: deleted here, but its Google Calendar event could not be deleted and may still alert.
+      if (answer?.calendar_event_left) {
+        setDeleteNote(t('The reminder is deleted, but its event is still in Google Calendar. Delete it there, or connect Google again.'))
+      }
     } catch (err) {
       if (err.status !== 404) {
         setDeleteError(err.message)
@@ -154,6 +160,7 @@ export default function CalendarPage({ token, initialDay, embedded = false }) {
         <>
           <SemesterSettings token={token} semester={semester} onChange={setSemester} />
           {semesterNote && <p className="hint">{semesterNote}</p>}
+          {deleteNote && <p className="hint" role="status">{deleteNote}</p>}
           {hiddenCount > 0 && (
             <p className="hint">
               {plural(hiddenCount, '1 deadline is outside the semester and not shown.', '{n} deadlines are outside the semester and not shown.')}

@@ -131,9 +131,13 @@ export default function DashboardPage({ token }) {
     try {
       const {
         tasks, summary, calendar = null, last_synced_at: syncTime = null, hidden_by_ai: hiddenByAi = 0, unseen_hidden: unseenHidden = [],
+        task_reminders: taskReminders = [],
       } = await fetchDashboard(token)
       if (isOld()) return
-      setState({ status: 'ready', tasks, summary, calendar, hiddenByAi, unseenHidden, lastSyncedAt: syncTime, savedAt: Date.now(), refreshing: false, error: '' })
+      setState({
+        status: 'ready', tasks, summary, calendar, hiddenByAi, unseenHidden, taskReminders, lastSyncedAt: syncTime, savedAt: Date.now(),
+        refreshing: false, error: '',
+      })
     } catch (err) {
       if (err.status === 401) {
         await signOut()
@@ -199,6 +203,13 @@ export default function DashboardPage({ token }) {
       ? { ...s, calendar: { ...s.calendar, in_calendar: { ...s.calendar.in_calendar, [moodleId]: addedAt } } }
       : s))
   }, [token, signOut])
+  // US 4.4.5 (AB#668): the reminders set from tasks come with GET /api/dashboard (still one request), and
+  // after a change the dashboard is read again. Not cached: until the fresh answer the cards show none.
+  const remindersFor = (task) => ({
+    items: (state.taskReminders ?? []).filter((r) => r.moodle_id === task.moodle_id && new Date(r.starts_at) > now),
+    token,
+    onChanged: load,
+  })
   const calendarFor = (task) =>
     state.calendar?.connected
       ? { connected: true, addedAt: state.calendar.in_calendar?.[task.moodle_id] ?? null, onAdd: () => addToCalendar(task.moodle_id) }
@@ -420,6 +431,7 @@ export default function DashboardPage({ token }) {
             now={now}
             saveTask={saveTask}
             calendarFor={calendarFor}
+            remindersFor={remindersFor}
             drafts={drafts}
             onClearFilter={clearFilters}
           />
@@ -486,6 +498,7 @@ export default function DashboardPage({ token }) {
                           onSave={(changes) => saveTask(task.moodle_id, changes)}
                           calendar={calendarFor(task)}
                           drafts={drafts}
+                          reminders={remindersFor(task)}
                         />
                       </li>
                     ))}
@@ -511,7 +524,7 @@ export default function DashboardPage({ token }) {
  * The search results (US 4.3.1, AB#27): one list, best match first, the searched words marked.
  * While a new search runs the previous results stay, with "Searching…" above them.
  */
-function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, drafts, onClearFilter }) {
+function SearchResults({ search, filter, course, filterText, now, saveTask, calendarFor, remindersFor, drafts, onClearFilter }) {
   const { status, query, error } = search
   // The deadline filter (US 4.2.2) and the course filter (US 4.3.2) apply to the results too.
   const filtering = isFiltering(filter, now) || course !== ALL_COURSES
@@ -564,6 +577,7 @@ function SearchResults({ search, filter, course, filterText, now, saveTask, cale
                   onSave={(changes) => saveTask(task.moodle_id, changes)}
                   calendar={calendarFor(task)}
                   drafts={drafts}
+                  reminders={remindersFor(task)}
                 />
               </li>
             ))}

@@ -291,13 +291,17 @@ def remove_event(
 
 def remove_reminder_event(
     reminder, user_id: str, store: GoogleConnectionStore, client: CalendarClient, settings: Settings
-) -> None:
-    """The student deleted a reminder that was in the calendar: delete its event. Never raises; a
-    failure is only logged (the reminder is deleted anyway, and the event may still alert)."""
+) -> bool:
+    """The student deleted a reminder that was in the calendar: delete its event. Never raises.
+
+    True when the event is gone. False when it may still be there: Google failed, or the connection needs
+    signing in again, or was removed (the reminder is deleted anyway, so the dashboard tells the student
+    that the event may still alert, review of PR #176)."""
     try:
-        remove_event(reminder_event_id(reminder.id), user_id, store, client, settings)
+        return remove_event(reminder_event_id(reminder.id), user_id, store, client, settings)
     except Exception as e:
         log.warning("Deleting a reminder's calendar event failed (%s)", type(e).__name__)
+        return False
 
 
 def remove_task_event(

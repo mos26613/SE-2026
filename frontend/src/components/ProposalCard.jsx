@@ -91,7 +91,7 @@ function ReminderCalendar({ proposal, onAdd, onDownload }) {
       <div className="proposal-calendar" role="alert">
         <p>{t('To get a notification, connect a Google calendar.')}</p>
         <p className="proposal-actions">
-          <Link to="/google">{t('Connect Google Calendar')}</Link>
+          <Link to="/calendar?tab=google">{t('Connect Google Calendar')}</Link>
           {onDownload && (
             <button type="button" className="link-button" onClick={download}>{t('Download a calendar file')}</button>
           )}

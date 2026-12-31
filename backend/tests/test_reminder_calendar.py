@@ -104,16 +104,27 @@ def test_removing_a_reminder_event_deletes_it_and_an_already_deleted_one_is_fine
     connected(store)
     r = reminder()
     google_calendar.add_reminder(r, ALICE, store, google, settings())
-    google_calendar.remove_reminder_event(r, ALICE, store, google, settings())
+    assert google_calendar.remove_reminder_event(r, ALICE, store, google, settings()) is True
     assert google.calendars[store.get(ALICE).calendar_id] == {}
-    google_calendar.remove_reminder_event(r, ALICE, store, google, settings())  # gone already: no error
+    assert google_calendar.remove_reminder_event(r, ALICE, store, google, settings()) is True  # gone already
+
+
+def test_removing_says_when_the_event_may_still_be_there():
+    # Review of PR #176: the reminder is deleted anyway, and the dashboard tells the student.
+    store, google = MemoryGoogleStore(), FakeCalendarWithDelete()
+    connected(store)
+    r = reminder()
+    google_calendar.add_reminder(r, ALICE, store, google, settings())
+    store.mark_reconnect_needed(ALICE)
+    assert google_calendar.remove_reminder_event(r, ALICE, store, google, settings()) is False
+    assert list(google.calendars[store.get(ALICE).calendar_id]) == [google_calendar.reminder_event_id(r.id)]
 
 
 def test_removing_never_raises_when_google_fails(caplog):
     store, google = MemoryGoogleStore(), FakeCalendarWithDelete()
     connected(store, calendar_id="cal1")
     google.delete_error = CalendarError(google_calendar.BUSY_MESSAGE, 503)
-    google_calendar.remove_reminder_event(reminder(), ALICE, store, google, settings())
+    assert google_calendar.remove_reminder_event(reminder(), ALICE, store, google, settings()) is False
     assert "failed" in caplog.text
 
 
@@ -291,7 +302,18 @@ def test_api_deleting_a_reminder_still_works_when_google_fails(api):
     saved = create(api["client"])
     api["client"].post(f"/api/reminders/{saved['id']}/calendar")
     api["google"].delete_error = CalendarError(google_calendar.BUSY_MESSAGE, 503)
-    assert api["client"].delete(f"/api/reminders/{saved['id']}").status_code == 204
+    r = api["client"].delete(f"/api/reminders/{saved['id']}")
+    assert r.status_code == 200 and r.json() == {"calendar_event_left": True}  # the dashboard says so
+    assert api["client"].get("/api/reminders").json() == []
+
+
+def test_api_deleting_a_reminder_when_google_needs_signing_in_again_says_the_event_is_left(api):
+    connected(api["google_store"])
+    saved = create(api["client"])
+    api["client"].post(f"/api/reminders/{saved['id']}/calendar")
+    api["google_store"].mark_reconnect_needed(ALICE)
+    r = api["client"].delete(f"/api/reminders/{saved['id']}")
+    assert r.status_code == 200 and r.json() == {"calendar_event_left": True}
     assert api["client"].get("/api/reminders").json() == []
 
 

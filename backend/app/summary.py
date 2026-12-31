@@ -21,6 +21,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from .models import LOCAL_TIMEZONE, TaskOut
+from .reminders import ReminderOut
 
 WEEK_DAYS = 7
 
@@ -64,6 +65,11 @@ class DashboardData(BaseModel):
         None,
         description="When the student last synced with Moodle, even if nothing had changed (Bug AB#637). "
         "null when it is not known.",
+    )
+    task_reminders: list[ReminderOut] = Field(
+        default_factory=list,
+        description="The upcoming reminders the student set from tasks (US 4.4.5, those with a moodle_id), for the "
+        "task cards. Empty when they could not be read: the cards then show none.",
     )
 
 
