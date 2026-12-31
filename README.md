@@ -18,6 +18,7 @@ Developed by the **MASHAB** team as the Software Engineering course project (SE-
 - [Repository structure](#repository-structure)
 - [Getting started](#getting-started)
 - [Development workflow](#development-workflow)
+- [Deployment](#deployment)
 - [Documentation](#documentation)
 - [Team](#team)
 - [License](#license)
@@ -213,6 +214,27 @@ If a real secret was ever committed, deleting it in a new commit is not enough: 
 In short: pick a work item in Azure Boards, branch from `main`, make small focused commits that reference `AB#<id>`, open a pull request, get a review, merge. The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Every push and pull request runs GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), which checks backend linting (`flake8`), runs backend/frontend/extension tests, scans for secrets, and validates Docker image builds.
+
+## Deployment
+
+The live site (https://taskhub-jct.israelcentral.cloudapp.azure.com/) runs on one Azure VM with Docker: Caddy serves https and sends `/api/*` to the backend and everything else to the dashboard. The full guide, with every setting: [docs/infrastructure/production.md](docs/infrastructure/production.md). Why it is built this way: [ADR 0005](docs/adr/0005-hosting-on-an-azure-vm.md).
+
+All commands run on the server, in the repository's folder. The settings are in `.env` there, never in Git.
+
+| What | Command |
+|---|---|
+| Update to the latest `main` | `git pull`, then `docker compose -f compose.prod.yaml up -d --build` |
+| Go back to an earlier release | `git checkout <tag>` (e.g. `v0.3.0`), then `docker compose -f compose.prod.yaml up -d --build` |
+| Is everything running? | `docker compose -f compose.prod.yaml ps` |
+| Backend log | `docker compose -f compose.prod.yaml logs -f backend` |
+| https / certificate log | `docker compose -f compose.prod.yaml logs caddy` |
+| Stop | `docker compose -f compose.prod.yaml down` (never with `-v`: it deletes the certificate) |
+
+> ⚠️ **Going back to an earlier tag:** the database is not rolled back with the code. If migrations were added to `supabase/migrations` after that tag, the database may no longer fit the old version. Check `git diff --stat <tag> HEAD -- supabase/migrations` first.
+
+**After every update** open `https://<site>/health`: it must say `"mode": "supabase"` and `"ai": "on"`. `"dev (in-memory)"` means `.env` still has the placeholder `SUPABASE_URL`, and nothing is saved.
+
+**The extension for students** is built into the site at `/task-hub-extension.zip`, with the site's address inside. It is rebuilt with every `--build`, so after a change in `extension/` students download it again.
 
 ## Documentation
 
