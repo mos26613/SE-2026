@@ -78,7 +78,30 @@ describe('Quick questions', () => {
     within(quick()).getAllByRole('button').forEach((b) => expect(b).toBeDisabled())
     release(ok({ question: "What's due this month?", reply: 'Nothing is due in the next 30 days. 🎉', count: 0 }))
     await screen.findByText('Nothing is due in the next 30 days. 🎉')
+    expect(screen.queryByRole('group', { name: 'Quick questions' })).not.toBeInTheDocument()
+  })
+
+  it('shows them only before the first message, and again in a new chat (US 4.1.8)', async () => {
+    stubFetch(ok({ reply: 'Start with the first exercise.' }))
+    const user = await openChat()
+    await user.type(screen.getByLabelText('Your question'), 'How should I start?')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByText('Start with the first exercise.')
+    expect(screen.queryByRole('group', { name: 'Quick questions' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'New chat' }))
     within(quick()).getAllByRole('button').forEach((b) => expect(b).toBeEnabled())
+  })
+
+  it('does not put the cursor in the text box when an answer arrives (US 4.1.8)', async () => {
+    stubFetch(ok({ reply: 'Start with the first exercise.' }))
+    const user = await openChat()
+    const box = screen.getByLabelText('Your question')
+    expect(box).toHaveFocus() // when it opens on a computer
+    await user.type(box, 'How should I start?')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByText('Start with the first exercise.')
+    expect(box).toBeEnabled()
+    expect(box).not.toHaveFocus()
   })
 
   it('shows an error and adds nothing when it fails', async () => {

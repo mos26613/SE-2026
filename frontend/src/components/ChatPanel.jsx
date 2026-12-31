@@ -87,7 +87,6 @@ export default function ChatPanel({ token, onUnauthorized, open: openFromMenu, o
   const [requestsLeft, setRequestsLeft] = useState(null)
   const listRef = useRef(null)
   const inputRef = useRef(null)
-  const typed = useRef(false) // the student typed a question since the panel opened
 
   useEffect(() => saveHistory(messages), [messages])
 
@@ -97,16 +96,19 @@ export default function ChatPanel({ token, onUnauthorized, open: openFromMenu, o
     if (list) list.scrollTop = list.scrollHeight
   }, [messages, sending, open])
 
+  // Only when it opens, and never when an answer arrives: the student is reading then (US 4.1.8, AB#674).
   useEffect(() => {
-    if (open && !sending && (!fromMenu || typed.current)) inputRef.current?.focus()
-    if (!open) typed.current = false
-  }, [open, sending, fromMenu])
+    if (open && !fromMenu) inputRef.current?.focus()
+  }, [open, fromMenu])
+  // A question that failed is back in the box: on a computer, Enter sends it again.
+  useEffect(() => {
+    if (error && !fromMenu && inputRef.current?.value) inputRef.current.focus()
+  }, [error, fromMenu])
 
   async function send(event) {
     event?.preventDefault()
     const question = input.trim()
     if (!question || sending) return
-    typed.current = true
 
     const conversation = [...messages, { role: 'user', content: question }]
     setMessages(conversation)
@@ -316,18 +318,21 @@ export default function ChatPanel({ token, onUnauthorized, open: openFromMenu, o
       {requestsLeft !== null && requestsLeft <= LOW_QUOTA && !error && (
         <p className="chat-quota" aria-live="polite">
           {requestsLeft === 0
-            ? t('No AI requests left today. The quick questions still work.')
+            ? t('No AI requests left today. The quick questions still work in a new chat.')
             : plural(requestsLeft, '1 AI request left today.', '{n} AI requests left today.')}
         </p>
       )}
 
-      <div className="chat-quick" role="group" aria-label={t('Quick questions')}>
-        {QUICK_QUESTIONS.map(({ key, label }) => (
-          <button key={key} type="button" className="chat-quick-button" onClick={() => askQuick(key, label)} disabled={sending}>
-            {t(label)}
-          </button>
-        ))}
-      </div>
+      {/* A way to start, so only before the first message; "New chat" brings them back (US 4.1.8, AB#674). */}
+      {messages.length === 0 && (
+        <div className="chat-quick" role="group" aria-label={t('Quick questions')}>
+          {QUICK_QUESTIONS.map(({ key, label }) => (
+            <button key={key} type="button" className="chat-quick-button" onClick={() => askQuick(key, label)} disabled={sending}>
+              {t(label)}
+            </button>
+          ))}
+        </div>
+      )}
 
       <form className="chat-form" onSubmit={send}>
         <label htmlFor="chat-input" className="visually-hidden">{t('Your question')}</label>

@@ -334,8 +334,8 @@ export function aiRequestsLeft(response) {
 // a message by its exact text, so these are matched here and translated with the number (Bug AB#632).
 const MESSAGES_WITH_A_NUMBER = [
   [
-    /^You've used your (\d+) AI requests for today\. They reset at midnight\. The quick questions in the chat still work\.$/,
-    "You've used your {n} AI requests for today. They reset at midnight. The quick questions in the chat still work.",
+    /^You've used your (\d+) AI requests for today\. They reset at midnight\. The quick questions in (?:the|a new) chat still work\.$/,
+    "You've used your {n} AI requests for today. They reset at midnight. The quick questions in a new chat still work.",
   ],
   [/^Too many requests\. Please wait (\d+) seconds and try again\.$/, 'Too many requests. Please wait {n} seconds and try again.'],
 ]

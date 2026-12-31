@@ -306,7 +306,7 @@ export default {
   'You:': 'את/ה:',
   'Assistant:': 'העוזר:',
   'The assistant is typing…': 'העוזר מקליד…',
-  'No AI requests left today. The quick questions still work.': 'לא נשארו היום בקשות AI. השאלות המהירות עדיין עובדות.',
+  'No AI requests left today. The quick questions still work in a new chat.': 'לא נשארו היום בקשות AI. השאלות המהירות עדיין עובדות בשיחה חדשה.',
   '1 AI request left today.': 'נשארה היום בקשת AI אחת.',
   '{n} AI requests left today.': 'נשארו היום {n} בקשות AI.',
   'Quick questions': 'שאלות מהירות',
@@ -319,7 +319,7 @@ export default {
   // From the server (backend/app/chat.py, ai_quota.py, rate_limit.py), Bug AB#632.
   'The assistant is not available right now.': 'העוזר לא זמין כרגע.',
   'The assistant could not answer right now. Please try again.': 'העוזר לא הצליח לענות כרגע. אפשר לנסות שוב.',
-  "You've used your {n} AI requests for today. They reset at midnight. The quick questions in the chat still work.": 'נוצלו כל {n} בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות בצ\'אט עדיין עובדות.',
+  "You've used your {n} AI requests for today. They reset at midnight. The quick questions in a new chat still work.": 'נוצלו כל {n} בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות עדיין עובדות בשיחה חדשה.',
   'Too many requests. Please wait {n} seconds and try again.': 'יותר מדי בקשות. כדאי לחכות {n} שניות ולנסות שוב.',
   'Event': 'אירוע',
   'Reminder': 'תזכורת',

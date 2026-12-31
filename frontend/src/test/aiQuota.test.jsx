@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { aiRequestsLeft, analyzeAppeal, sendChat } from '../api'
 import ChatPanel from '../components/ChatPanel'
 
-const QUOTA_MESSAGE = "You've used your 30 AI requests for today. They reset at midnight. The quick questions in the chat still work."
+const QUOTA_MESSAGE = "You've used your 30 AI requests for today. They reset at midnight. The quick questions in a new chat still work."
 
 function response(status, body, headers = {}) {
   return {
@@ -105,6 +105,6 @@ describe('ChatPanel and the quota', () => {
     await screen.findByRole('alert')
     await user.click(within(screen.getByRole('group', { name: 'Quick questions' })).getByRole('button', { name: 'Overdue' }))
     expect(await screen.findByText('Nothing is overdue. 🎉')).toBeInTheDocument()
-    expect(screen.getByText('No AI requests left today. The quick questions still work.')).toBeInTheDocument()
+    expect(screen.getByText('No AI requests left today. The quick questions still work in a new chat.')).toBeInTheDocument()
   })
 })

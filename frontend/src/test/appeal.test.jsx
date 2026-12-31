@@ -318,8 +318,8 @@ describe('Appeal page in Hebrew', () => {
 
   it.each([
     [
-      "You've used your 20 AI requests for today. They reset at midnight. The quick questions in the chat still work.",
-      "נוצלו כל 20 בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות בצ'אט עדיין עובדות.",
+      "You've used your 20 AI requests for today. They reset at midnight. The quick questions in a new chat still work.",
+      "נוצלו כל 20 בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות עדיין עובדות בשיחה חדשה.",
     ],
     ['Too many requests. Please wait 12 seconds and try again.', 'יותר מדי בקשות. כדאי לחכות 12 שניות ולנסות שוב.'],
   ])('a 429 with "%s" is shown in Hebrew', async (detail, hebrew) => {

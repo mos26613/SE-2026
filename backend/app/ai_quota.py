@@ -166,7 +166,7 @@ def quota_message(settings: Settings) -> str:
     """Task 121: what the student reads when the day's AI requests are used up."""
     return (
         f"You've used your {settings.ai_daily_request_limit} AI requests for today. They reset at midnight. "
-        "The quick questions in the chat still work."
+        "The quick questions in a new chat still work."
     )
 
 

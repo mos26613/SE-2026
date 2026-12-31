@@ -44,6 +44,7 @@ html[data-compact="chat"] { overflow: hidden; }
 @media (min-width: 600px) {
   [data-compact] :is(.chat-messages, .chat-quick, .chat-form, .chat-error, .chat-quota) { padding-inline: max(1.1rem, calc(50% - 360px)); }
   [data-compact] .chat-messages { padding-block: 1.2rem; }
+  [data-compact] .chat-header { padding-inline: 1.4rem 1.2rem; }
   [data-compact] .chat-quick { grid-template-columns: repeat(4, 1fr); }
 }
 
