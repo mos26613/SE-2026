@@ -104,6 +104,42 @@ describe('the menu bar', () => {
   })
 })
 
+// User Story 4.1.8 (AB#674). jsdom does not load compact.css, which shows this button only on a tablet.
+describe('the round menu button of the tablet', () => {
+  it('opens the links, and a link or a tap outside closes them', async () => {
+    const { container } = open()
+    const bar = await menu()
+    expect(bar).not.toHaveAttribute('data-open')
+    await userEvent.click(chip('Open the menu'))
+    expect(bar).toHaveAttribute('data-open')
+    await userEvent.click(container.querySelector('.nav-shade'))
+    expect(bar).not.toHaveAttribute('data-open')
+    await userEvent.click(chip('Open the menu'))
+    await userEvent.click(within(bar).getByRole('link', { name: 'Trash' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trash' })).toBeInTheDocument()
+    expect(await menu()).not.toHaveAttribute('data-open')
+  })
+
+  it('closes with Escape and gives the focus back to the button', async () => {
+    open()
+    await menu()
+    await userEvent.click(chip('Open the menu'))
+    await userEvent.keyboard('{Escape}')
+    expect(chip('Open the menu')).toHaveFocus()
+    expect(await menu()).not.toHaveAttribute('data-open')
+  })
+
+  it('makes room for the assistant, and comes back when it closes', async () => {
+    open()
+    const bar = await menu()
+    await userEvent.click(chip('Open the menu'))
+    await userEvent.click(within(bar).getByRole('button', { name: 'AI Assistant' }))
+    expect(screen.queryByRole('button', { name: /the menu$/ })).not.toBeInTheDocument()
+    await userEvent.click(chip('Close the study assistant'))
+    expect(chip('Open the menu')).toBeInTheDocument()
+  })
+})
+
 describe('the filters', () => {
   it('shows the counts as filters: open tasks only', async () => {
     open()

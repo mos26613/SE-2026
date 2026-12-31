@@ -225,8 +225,8 @@ describe('ChatPanel in Hebrew', () => {
     [503, 'The assistant could not answer right now. Please try again.', 'העוזר לא הצליח לענות כרגע. אפשר לנסות שוב.'],
     [
       429,
-      "You've used your 20 AI requests for today. They reset at midnight. The quick questions in the chat still work.",
-      "נוצלו כל 20 בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות בצ'אט עדיין עובדות.",
+      "You've used your 20 AI requests for today. They reset at midnight. The quick questions in a new chat still work.",
+      "נוצלו כל 20 בקשות ה-AI של היום. הן מתחדשות בחצות. השאלות המהירות עדיין עובדות בשיחה חדשה.",
     ],
     [429, 'Too many requests. Please wait 12 seconds and try again.', 'יותר מדי בקשות. כדאי לחכות 12 שניות ולנסות שוב.'],
   ])('a %i with "%s" is shown in Hebrew', async (status, detail, hebrew) => {

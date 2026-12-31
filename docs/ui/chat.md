@@ -41,7 +41,8 @@ The automated tests (`backend/tests/test_chat_scope.py`) use a fake Gemini. Thes
 
 ## Quick questions without AI (US 5.3.5, AB#572)
 
-Four buttons above the chat input: **Next assignment**, **This week**, **This month**, **Overdue**.
+Four buttons above the chat input: **Next assignment**, **This week**, **This month**, **Overdue**. They are a
+way to start, so they show only before the first message; **New chat** brings them back (US 4.1.8, AB#674).
 A click calls `GET /api/chat/quick?q=next|week|month|overdue`; the backend answers from the student's
 own synced tasks in `backend/app/quick_questions.py`, with no Gemini call, so the answer is instant and
 does not count toward the daily AI quota (US 5.1.2). The question and its answer are added to the
@@ -87,13 +88,13 @@ Typed chat questions, the appeal analysis and the appeal letter each count as on
 - The sync's task filter is not tracked yet: it runs in worker threads that don't carry the
   request's meter.
 - Over the quota: 429 "You've used your 30 AI requests for today. They reset at midnight. The
-  quick questions in the chat still work." The question goes back into the input box. From 5
+  quick questions in a new chat still work." The question goes back into the input box. From 5
   left, the chat says "N AI requests left today" (from the `X-AI-Requests-Remaining` header).
 - If the `ai_usage` table can't be read, the request is let through and the error is logged.
 
 Manual check: set `AI_DAILY_REQUEST_LIMIT=3` and ask three questions. After each answer the chat
 says how many are left (2, 1, then "No AI requests left today"). A fourth question shows the quota
-message, and the quick questions still answer.
+message, and after **New chat** the quick questions still answer.
 
 ## When the AI is slow or down (US 5.1.3, AB#37)
 

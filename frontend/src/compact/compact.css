@@ -2,7 +2,7 @@
    (CompactShell.jsx), which marks <html data-compact>: every rule on the existing pages starts with that
    mark, so the desktop layout never changes. Phone: up to 599px. Tablet: from 600px. */
 
-/* --- The menu bar ------------------------------------------------------------------------------ */
+/* --- The menu ---------------------------------------------------------------------------------- */
 .compact-nav { position: fixed; z-index: 10; display: flex; background: var(--card); }
 .compact-nav > * { display: grid; justify-items: center; align-content: center; gap: 0.2rem; padding: 0.3rem 0; border: 0; border-radius: 12px; background: none; box-shadow: none; color: var(--muted); font-size: 0.74rem; font-weight: 600; line-height: 1.15; text-align: center; text-decoration: none; }
 .nav-icon { display: grid; place-items: center; width: 3.25rem; height: 2rem; border-radius: 999px; font-size: 1.35rem; }
@@ -13,23 +13,38 @@
 .nav-assistant[aria-expanded="true"] .nav-icon { outline: 3px solid var(--accent-soft); }
 
 @media (max-width: 599px) {
+  .nav-toggle, .nav-shade { display: none; }
   .compact-nav { inset: auto 0 0; padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); box-shadow: 0 -4px 16px rgb(16 24 64 / 0.07); }
   .compact-nav > * { flex: 1 1 0; min-width: 0; }
   [data-compact] :is(.dashboard, .calendar-hub) { padding: 0 12px 7rem; }
   [data-compact] .chat-panel { inset: 0 0 calc(4.35rem + env(safe-area-inset-bottom)); width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; z-index: 9; }
 }
 @media (min-width: 600px) {
-  .compact-nav { inset-block: 0; inset-inline-start: 0; width: 92px; flex-direction: column; gap: 0.5rem; padding: 1rem 0.4rem; border-inline-end: 1px solid var(--border); overflow-y: auto; }
-  [data-compact] :is(.dashboard, .calendar-hub) { max-width: none; margin: 0; margin-inline-start: 92px; padding: 0 22px 3rem; }
-  [data-compact] .chat-panel { inset-block: 0; inset-inline: 92px 0; width: auto; height: auto; border-width: 0; border-inline-start-width: 1px; border-radius: 0; box-shadow: none; z-index: 9; }
+  /* A round button in the corner; its menu opens above it (US 4.1.8). The page leaves room under its last line. */
+  .nav-toggle { position: fixed; z-index: 12; bottom: calc(18px + env(safe-area-inset-bottom)); inset-inline-start: 18px; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 0; border-radius: 50%; background: var(--brand); color: #ffffff; font-size: 1.6rem; box-shadow: 0 8px 24px rgb(79 70 229 / 0.4); }
+  .nav-shade { position: fixed; inset: 0; z-index: 11; background: rgb(14 17 32 / 0.3); }
+  .compact-nav { z-index: 12; bottom: calc(90px + env(safe-area-inset-bottom)); inset-inline-start: 20px; flex-direction: column; align-items: flex-start; gap: 0.6rem; background: none; }
+  .compact-nav:not([data-open]) { display: none; }
+  .compact-nav > * { display: flex; align-items: center; gap: 0.55rem; padding: 4px; padding-inline-end: 1.2rem; border-radius: 999px; background: var(--card); box-shadow: var(--shadow-md); color: var(--text); font-size: 1rem; }
+  .nav-icon { width: 48px; height: 48px; color: var(--accent); }
+  [data-compact] :is(.dashboard, .calendar-hub) { max-width: none; margin: 0; padding: 0 22px 6.5rem; }
+  [data-compact] .chat-panel { inset-block: 0; inset-inline: 0; width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; z-index: 9; }
 }
-/* The open assistant fills the screen beside the menu bar. The page keeps its place under it, out of the reach of the
-   keyboard, so the student returns to the same spot. On a tablet the conversation is a column in the middle. */
+/* A phone held sideways has room for the five links only when they are smaller. */
+@media (min-width: 600px) and (max-height: 440px) {
+  .nav-toggle { width: 52px; height: 52px; bottom: 10px; }
+  .compact-nav { bottom: 68px; gap: 0.25rem; }
+  .compact-nav > * { padding-block: 2px; }
+  .nav-icon { width: 40px; height: 40px; }
+}
+/* The open assistant fills the screen: above the menu bar on a phone, all of it on a tablet. The page keeps its
+   place under it, out of the reach of the keyboard, so the student returns to the same spot. On a tablet the conversation is a column in the middle. */
 html[data-compact="chat"] { overflow: hidden; }
 [data-compact="chat"] :is(.dashboard, .calendar-hub) { visibility: hidden; }
 @media (min-width: 600px) {
   [data-compact] :is(.chat-messages, .chat-quick, .chat-form, .chat-error, .chat-quota) { padding-inline: max(1.1rem, calc(50% - 360px)); }
   [data-compact] .chat-messages { padding-block: 1.2rem; }
+  [data-compact] .chat-header { padding-inline: 1.4rem 1.2rem; }
   [data-compact] .chat-quick { grid-template-columns: repeat(4, 1fr); }
 }
 
@@ -117,7 +132,7 @@ html:has(.sheet[open]) { overflow: hidden; }
 }
 
 /* --- The other pages ---------------------------------------------------------------------------- */
-/* The menu bar is the way back, and the language is in the settings. */
+/* The menu is the way back, and the language is in the settings. */
 [data-compact] .dashboard-header > :is(.back-link, .page-lang) { display: none; }
 [data-compact] .calendar-hub > .calendar-page, [data-compact] .calendar-hub .calendar-page { max-width: none; padding: 0; }
 @media (max-width: 599px) {
