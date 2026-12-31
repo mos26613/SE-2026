@@ -178,6 +178,8 @@ export default {
 
   // The phone and tablet layout (US 4.1.7, AB#672)
   'Main menu': 'תפריט ראשי',
+  'Open the menu': 'פתיחת התפריט',
+  'Close the menu': 'סגירת התפריט',
   'Appeal': 'ערעור',
   'Settings': 'הגדרות',
   'Language': 'שפה',

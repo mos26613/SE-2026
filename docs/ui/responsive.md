@@ -11,7 +11,7 @@ User Story 4.1.7 (AB#672) added the app-style layout of phones and tablets: `fro
 | Screen | Width | Layout |
 |---|---|---|
 | Phone | up to 599px | The app-style layout, with the menu bar at the bottom. One column of task cards, 12px side margins. The assistant opens full screen above the bar. In the calendar, cells are shorter and only titles are shown (no times) |
-| Tablet | 600px to 1023px, and touch screens up to 1400px | The app-style layout, with the menu bar at the side. Task cards in two columns. The assistant fills the screen beside the bar |
+| Tablet | 600px to 1023px, and touch screens up to 1400px | The app-style layout, with a round menu button in the lower corner (right in Hebrew, left in English). Task cards in two columns. The assistant fills the screen |
 | Desktop | 1024px and wider | Page up to 1120px wide, task cards in two columns (`repeat(auto-fill, minmax(26rem, 1fr))`) |
 
 A tablet held sideways is as wide as a small laptop, so `pointer: coarse` (a finger is the main pointer) tells
@@ -25,7 +25,7 @@ The login, sign-up and password pages have no menu bar. They use the same layout
 
 | Part | Where | What it holds |
 |---|---|---|
-| Menu bar | `CompactShell.jsx` | Tasks, Calendar, AI Assistant, Appeal, Trash, on every page of a signed-in student |
+| Menu | `CompactShell.jsx` | Tasks, Calendar, AI Assistant, Appeal, Trash, on every page of a signed-in student. A bar on a phone; on a tablet a round button opens the links above it, and a link, a tap outside or Escape closes them (US 4.1.8, AB#674) |
 | Top of the dashboard | `CompactTop.jsx` | Title and last update, search, settings; under them the counts, which are also filters: All, Overdue, 24 hours, This week, This month (open tasks only, and the text says so: finished tasks are listed too, in their own section) |
 | Filter panel | `CompactTop.jsx`, `Sheet.jsx` | Every date range, Overdue and 24 hours included, and the courses. On a computer those two are buttons only while a link such as `/?due=overdue` turns one on. A filter chosen there replaces the counts with a tag; a tap on it removes it |
 | Settings panel | `CompactTop.jsx`, `Sheet.jsx` | Sync from Moodle, language, colour theme, sign out |
@@ -66,7 +66,7 @@ layout itself is checked by hand in the browser's device toolbar (Chrome DevTool
 |---|---|---|
 | 360 × 800 | Android phone | No horizontal scroll; the menu bar at the bottom; the filter and settings panels rise from the bottom; long Hebrew titles wrap; the assistant opens full screen |
 | 390 × 844 | iPhone 14 | As above |
-| 768 × 1024 | iPad portrait | The menu bar at the side, two columns of cards, the assistant fills the screen beside the menu bar |
+| 768 × 1024 | iPad portrait | The round button opens and closes the menu, two columns of cards, the last card can be scrolled clear of the button, the assistant fills the screen |
 | 1024 × 768 | iPad landscape (touch on) | As above |
 | 1440 × 900 | Laptop | Two columns, page 1120px wide |
 
