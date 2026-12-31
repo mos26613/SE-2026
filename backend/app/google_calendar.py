@@ -16,6 +16,10 @@ The student connected a Google account in US 4.4.1 (google_oauth.py). Exporting 
 After every sync (US 3.3.2), refresh_exported() updates the events of exported tasks that Moodle
 changed since they were exported, with the same id: see its docstring.
 
+US 4.4.5 (AB#668): a reminder the student set can be added too (add_reminder), as an event whose alert
+goes off at the reminder's time. Deleting the reminder deletes that event, and moving a task to the
+trash deletes the task's event (remove_task_event). The student decides: nothing is added by itself.
+
 The event holds the same details as the ICS export of US 3.4.2 (export.py): the title with the
 course, the deadline as the start, half an hour long, the AI summary and the Moodle link, and a
 reminder a day before.
@@ -29,7 +33,7 @@ import hashlib
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 from urllib.parse import quote
 
@@ -37,7 +41,9 @@ import httpx
 from pydantic import BaseModel, Field
 
 from . import export, google_oauth
-from .config import Settings
+from fastapi import Depends
+
+from .config import Settings, get_settings
 from .google_store import GoogleConnectionStore
 from .models import TaskOut
 
@@ -48,9 +54,13 @@ CALENDAR_NAME = "Moodle deadlines"
 CALENDAR_DESCRIPTION = "Deadlines from Moodle, added by Smart Student Task Hub."
 CALENDAR_TIME_ZONE = "Asia/Jerusalem"
 REMINDER_MINUTES = 24 * 60  # the same reminder as the ICS export: a day before
+# US 4.4.5: a reminder goes off at its own time; an event (a meeting, a study session) half an hour before.
+REMINDER_EVENT_LENGTH = timedelta(minutes=15)  # calendars need an end
+EVENT_ALERT_MINUTES = 30
 
 # Messages the dashboard shows as they are.
 NOT_CONNECTED_MESSAGE = "Connect your Google account first, or download the deadline as a calendar file."
+REMINDER_NOT_CONNECTED_MESSAGE = "To get a notification, connect a Google calendar, or download a calendar file."
 EXPIRED_MESSAGE = "Your Google connection has expired. Please connect your Google account again."
 BUSY_MESSAGE = "Google Calendar is busy right now. Please try again in a minute."
 FAILED_MESSAGE = "Google Calendar could not add the deadline. Please try again."
@@ -129,6 +139,14 @@ class CalendarClient(Protocol):
 
     def insert_event(self, access_token: str, calendar_id: str, body: dict) -> None: ...
 
+    def delete_event(self, access_token: str, calendar_id: str, event_id: str) -> None: ...
+
+
+def get_calendar_client(settings: Settings = Depends(get_settings)) -> "CalendarClient":
+    """The client the endpoints use. Here and not in main.py so the reminders router can use it too;
+    main.get_calendar_client is the same function, and tests override that name."""
+    return HttpCalendarClient(settings)
+
 
 def event_id(moodle_id: str) -> str:
     """A stable event id for a task. Google accepts 5-1024 characters from a-v and 0-9; hex fits."""
@@ -170,6 +188,16 @@ def export_task(
     Raises CalendarError with a message for the student. A database failure is raised as it is (502).
     """
     body = event_body(task)
+    result = _write(body, user_id, store, client, settings)
+    store.save_exported(user_id, task.moodle_id, body["id"], now or datetime.now(timezone.utc))
+    log.info("Deadline %s in Google Calendar", result)
+    return result
+
+
+def _access(
+    user_id: str, store: GoogleConnectionStore, client: CalendarClient, settings: Settings
+) -> tuple[str, str | None]:
+    """A short-lived access token and the app's calendar id (None: not made yet). Raises CalendarError."""
     connection = store.get(user_id)
     if connection is None:
         raise CalendarError(NOT_CONNECTED_MESSAGE, 409)
@@ -184,21 +212,108 @@ def export_task(
         if e.status_code == 409:  # Google refused the token: the status panel asks to connect again (US 4.4.4)
             _needs_reconnect(store, user_id)
         raise
+    return access, connection.calendar_id
 
-    calendar_id = connection.calendar_id
+
+def _write(body: dict, user_id: str, store: GoogleConnectionStore, client: CalendarClient, settings: Settings) -> str:
+    """Write one event to the app's calendar (made the first time). Returns "created" or "updated"."""
+    access, calendar_id = _access(user_id, store, client, settings)
     if calendar_id is None:
         calendar_id = _new_calendar(client, access, store, user_id)
     try:
-        result = _put_or_insert(client, access, calendar_id, body)
+        return _put_or_insert(client, access, calendar_id, body)
     except NotFound:
         # The student deleted the "Moodle deadlines" calendar in Google Calendar: make it again, once.
         log.info("The app's Google calendar is gone; creating it again")
         calendar_id = _new_calendar(client, access, store, user_id)
-        result = _put_or_insert(client, access, calendar_id, body)
+        return _put_or_insert(client, access, calendar_id, body)
 
-    store.save_exported(user_id, task.moodle_id, body["id"], now or datetime.now(timezone.utc))
-    log.info("Deadline %s in Google Calendar", result)
+
+# --- reminders the student set (US 4.4.5, AB#668) ---------------------------------------------
+
+
+def reminder_event_id(reminder_id: str) -> str:
+    """A stable event id for a reminder, so it is never stored: the reminder's id is enough."""
+    return hashlib.sha256(f"task-hub:reminder:{reminder_id}".encode()).hexdigest()
+
+
+def reminder_event_body(reminder) -> dict:
+    """The event for one reminder (a ReminderOut): its alert goes off at the reminder's time, or half an
+    hour before an event."""
+    start = reminder.starts_at if reminder.starts_at.tzinfo else reminder.starts_at.replace(tzinfo=timezone.utc)
+    end = reminder.ends_at or start + REMINDER_EVENT_LENGTH
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    minutes = 0 if reminder.kind == "reminder" else EVENT_ALERT_MINUTES
+    return {
+        "id": reminder_event_id(reminder.id),
+        "summary": reminder.title,
+        "start": {"dateTime": start.astimezone(timezone.utc).isoformat()},
+        "end": {"dateTime": end.astimezone(timezone.utc).isoformat()},
+        "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": minutes}]},
+        "extendedProperties": {"private": {"reminder_id": reminder.id}},
+        "status": "confirmed",
+    }
+
+
+def add_reminder(
+    reminder, user_id: str, store: GoogleConnectionStore, client: CalendarClient, settings: Settings
+) -> str:
+    """Add the reminder to the student's calendar, or update it. Returns "created" or "updated".
+
+    Raises CalendarError with a message for the student (409 when no Google account is connected).
+    """
+    if store.get(user_id) is None:
+        raise CalendarError(REMINDER_NOT_CONNECTED_MESSAGE, 409)
+    result = _write(reminder_event_body(reminder), user_id, store, client, settings)
+    log.info("Reminder %s in Google Calendar", result)
     return result
+
+
+def remove_event(
+    event: str, user_id: str, store: GoogleConnectionStore, client: CalendarClient, settings: Settings
+) -> bool:
+    """Delete one event from the app's calendar. True when it is gone (also when it was already gone);
+    False when nothing could be done (no connection, no calendar). Raises CalendarError when Google
+    refused or failed."""
+    connection = store.get(user_id)
+    if connection is None or connection.calendar_id is None or connection.reconnect_needed:
+        return False
+    access, calendar_id = _access(user_id, store, client, settings)
+    if calendar_id is None:
+        return False
+    try:
+        client.delete_event(access, calendar_id, event)
+    except NotFound:
+        pass  # already deleted in Google Calendar, or the calendar is gone
+    return True
+
+
+def remove_reminder_event(
+    reminder, user_id: str, store: GoogleConnectionStore, client: CalendarClient, settings: Settings
+) -> None:
+    """The student deleted a reminder that was in the calendar: delete its event. Never raises; a
+    failure is only logged (the reminder is deleted anyway, and the event may still alert)."""
+    try:
+        remove_event(reminder_event_id(reminder.id), user_id, store, client, settings)
+    except Exception as e:
+        log.warning("Deleting a reminder's calendar event failed (%s)", type(e).__name__)
+
+
+def remove_task_event(
+    moodle_id: str, user_id: str, store: GoogleConnectionStore, client: CalendarClient, settings: Settings
+) -> None:
+    """The task went to the trash: delete its deadline event, so the calendar does not alert about a task
+    the student removed. Restoring the task does not add it back. Never raises: the task is in the trash
+    either way, and a failure is only logged (the event stays until the student deletes it)."""
+    try:
+        if moodle_id not in store.exported(user_id):
+            return
+        if remove_event(event_id(moodle_id), user_id, store, client, settings):
+            store.remove_exported(user_id, moodle_id)
+            log.info("Deadline removed from Google Calendar (task in the trash)")
+    except Exception as e:
+        log.warning("Removing a deadline from Google Calendar failed (%s)", type(e).__name__)
 
 
 def _new_calendar(client: CalendarClient, access: str, store: GoogleConnectionStore, user_id: str) -> str:
@@ -436,6 +551,13 @@ class HttpCalendarClient:
         response = self._send(
             "POST", f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events",
             headers=_auth(access_token), json=body,
+        )
+        _check(response)
+
+    def delete_event(self, access_token: str, calendar_id: str, event_id: str) -> None:
+        response = self._send(
+            "DELETE", f"{CALENDAR_API}/calendars/{quote(calendar_id, safe='')}/events/{event_id}",
+            headers=_auth(access_token),
         )
         _check(response)
 

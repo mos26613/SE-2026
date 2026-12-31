@@ -245,5 +245,8 @@ a { color: var(--accent); }
 .chat-proposal.state-cancelled { border-color: var(--border); }
 .chat-proposal.state-cancelled .proposal-status { color: var(--muted); font-weight: 400; }
 .proposal-error { color: var(--danger); margin: 0.35rem 0 0; }
+.proposal-calendar { margin: 0.5rem 0 0; }
+.proposal-calendar p { margin: 0 0 0.35rem; }
+.chat-proposal .proposal-actions + .proposal-actions { margin-top: 0.5rem; }
 .calendar-event.personal { background: #ede7f6; color: #1d2330; }
 :where([data-theme="dark"]) .calendar-event.personal { background: #3b2d5c; color: #e7eaf0; }

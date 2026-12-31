@@ -12,6 +12,9 @@ services:
       # The dashboard below (port 3000): the reset and verification emails link back to it. An empty
       # FRONTEND_URL in .env also gets this address.
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      # Google sends the student back to the dashboard on port 3000, not to the Vite dev server (5173).
+      # A GOOGLE_REDIRECT_URI in .env wins; it must be an "Authorized redirect URI" of the OAuth client.
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3000/google/callback}
     env_file:
       - path: .env
         required: false
