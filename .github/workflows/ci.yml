@@ -240,6 +240,9 @@ jobs:
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
+          # The extension's files, for /task-hub-extension.zip (AB#666).
+          build-contexts: |
+            extension=./extension
           push: false
           tags: se-2026-frontend:ci
           build-args: |

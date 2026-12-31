@@ -20,9 +20,24 @@ test("manifest_version is 3, with a name, a version and a description", () => {
   assert.ok(manifest.description && manifest.description.length <= 132, "description at most 132 characters");
 });
 
-test("the required permissions are declared: storage, scripting, activeTab", () => {
-  for (const permission of ["storage", "scripting", "activeTab"]) {
+test("the required permissions are declared: storage, scripting", () => {
+  for (const permission of ["storage", "scripting"]) {
     assert.ok(manifest.permissions.includes(permission), `missing permission: ${permission}`);
+  }
+});
+
+// The Chrome Web Store refuses permissions an extension doesn't need (AB#666). activeTab adds nothing to
+// host_permissions here: the extension runs only on Moodle and on the dashboard.
+test("no permission the code doesn't use: activeTab", () => {
+  assert.ok(!manifest.permissions.includes("activeTab"));
+});
+
+test("the icons the Chrome Web Store needs exist, in the size they say (AB#666)", () => {
+  assert.deepEqual(Object.keys(manifest.icons), ["16", "32", "48", "128"]);
+  for (const [size, file] of [...Object.entries(manifest.icons), ...Object.entries(manifest.action.default_icon)]) {
+    const png = fs.readFileSync(path.join(EXTENSION_DIR, file));
+    assert.equal(png.toString("latin1", 1, 4), "PNG", file);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(size), Number(size)], file);
   }
 });
 

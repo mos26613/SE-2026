@@ -30,13 +30,17 @@ In `.env` next to `compose.prod.yaml`, starting from `.env.example`. Run `chmod 
 | `DATA_ENCRYPTION_KEYS` | Yes | The key that belongs to **this database**. A new, empty database gets a new key ([how to make one](../security/data-at-rest.md)). A database that already holds notes needs the key they were saved with, or they can't be read |
 | `GEMINI_API_KEY` | For the AI | |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_ENCRYPTION_KEY` | For Google Calendar | The encryption key follows the same rule: a new one for a new database. With another key on a database already in use, every student has to connect again |
-| `EXTENSION_ORIGINS` | No | Needed only if the extension calls the API without having the address in its `host_permissions` |
+| `EXTENSION_ORIGINS` | No | Not needed: the extension from `/task-hub-extension.zip` has the site in its `host_permissions`, so its calls need no CORS |
 | `API_RATE_LIMIT_PER_MINUTE` | No | Requests per minute from one IP address, 1000 here. A class on the campus Wi-Fi shares one address |
 | `WEB_CONCURRENCY` | No | Backend processes, 1 here. More of them split the rate limits between them (`backend/app/rate_limit.py`) |
 
 `compose.prod.yaml` works out `FRONTEND_URL`, `CORS_ORIGINS`, `GOOGLE_REDIRECT_URI` and `VITE_API_URL` from
 `SITE_DOMAIN`, and ignores what `.env` says about them. Keep a copy of the encryption keys in the team's
 password manager: if they are lost, the data they protect is lost too.
+
+**The extension:** the dashboard image makes `https://<SITE_DOMAIN>/task-hub-extension.zip`, the extension with
+this address built in (`extension/scripts/package.mjs`, AB#666). It is rebuilt with every `--build`, so after a
+change in `extension/` students download it again.
 
 Outside the server, the address has to be listed in two places:
 

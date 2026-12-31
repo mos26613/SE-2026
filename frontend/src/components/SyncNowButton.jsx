@@ -7,6 +7,10 @@ import './SyncNowButton.css'
 // Moodle's login page, as in the extension (popup.js, US 2.4.2).
 export const MOODLE_LOGIN_URL = 'https://moodle.jct.ac.il/login/index.php'
 
+// The extension for this site, as a zip (AB#666): the dashboard's Docker image makes it with the site's
+// address built in (frontend/Dockerfile, extension/scripts/package.mjs). Not there with `npm run dev`.
+export const EXTENSION_ZIP_URL = '/task-hub-extension.zip'
+
 // A success says what changed and then goes away by itself (review of PR 147); other answers stay
 // until the next sync, because they ask the student to do something.
 export const SUCCESS_MESSAGE_MS = 5000
@@ -66,7 +70,7 @@ export default function SyncNowButton({ onSynced }) {
     if (!here && !(await waitForExtension())) {
       if (!mounted.current) return
       setSyncing(false)
-      setMessage({ kind: 'info', text: t('Install the Task Hub extension to sync from here') })
+      setMessage({ kind: 'info', text: t('Install the Task Hub extension to sync from here'), download: true })
       return
     }
     setHere(true)
@@ -116,6 +120,12 @@ export default function SyncNowButton({ onSynced }) {
             <>
               {' · '}
               <a href={MOODLE_LOGIN_URL} target="_blank" rel="noreferrer">{t('Log in')}</a>
+            </>
+          )}
+          {message.download && (
+            <>
+              {' · '}
+              <a href={EXTENSION_ZIP_URL} download>{t('Download the extension')}</a>
             </>
           )}
         </span>

@@ -1,14 +1,16 @@
 // Popup UI Controller for Smart Student Task Hub Extension (Feature 2.1)
-// Where the dashboard runs with `docker compose up` (the root README), and with `npm run dev`. The popup
-// opens the one that is running (bug AB#641): the first when both are, or when neither answers.
-const DASHBOARD_URL = "http://localhost:3000";
-const DEV_DASHBOARD_URL = "http://localhost:5173";
+// The dashboard's address, from config.js (AB#666). On a developer's computer it runs with
+// `docker compose up` (3000) or `npm run dev` (5173), and the popup opens the one that is running (bug
+// AB#641): the first when both are, or when neither answers. A downloaded extension has only the site.
+const { dashboardUrl: DASHBOARD_URL, devDashboardUrl: DEV_DASHBOARD_URL } = globalThis.TaskHubConfig;
 const DASHBOARD_CHECK_MS = 1500; // how long to wait for an answer before giving up on an address
 // Moodle's login page (US 2.4.2). Same site as MOODLE_URL in background.js and host_permissions.
 const MOODLE_LOGIN_URL = "https://moodle.jct.ac.il/login/index.php";
 const { MSG, describeSendError } = globalThis.TaskHubMessages; // from messages.js (US 2.1.4)
 const { createSignIn } = globalThis.TaskHubSignIn; // from popup_signin.js (US 2.4.5)
 const { Log } = globalThis.TaskHubRedact; // from redact.js: log lines without secrets (US 2.4.3)
+
+const Consent = globalThis.TaskHubConsent; // from consent.js: what the student agreed to (AB#666)
 
 // What the popup says when the student is not logged in to Moodle (US 2.4.2): the badge text,
 // and the sentence above the login link that explains why syncing stopped.
@@ -46,6 +48,10 @@ async function isRunning(url) {
 
 // Opens a page of the dashboard ("" for its home page) in a new tab.
 async function openDashboard(page = "") {
+  if (!DEV_DASHBOARD_URL) {
+    chrome.tabs.create({ url: DASHBOARD_URL + page });
+    return;
+  }
   const [main, dev] = await Promise.all([DASHBOARD_URL, DEV_DASHBOARD_URL].map(isRunning));
   chrome.tabs.create({ url: (!main && dev ? DEV_DASHBOARD_URL : DASHBOARD_URL) + page });
 }
@@ -70,6 +76,10 @@ function isWebLink(url) {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  const consentView = document.getElementById("consentView");
+  const mainView = document.getElementById("mainView");
+  const agreeBtn = document.getElementById("agreeBtn");
+  const consentError = document.getElementById("consentError");
   const statusBadge = document.getElementById("statusBadge");
   const statusText = document.getElementById("statusText");
   const lastSyncText = document.getElementById("lastSyncText");
@@ -123,9 +133,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Load persisted sync state from chrome.storage.local
-  const SHOWN_KEYS = ["syncStatus", "lastSyncTime", "dateReview"];
+  const SHOWN_KEYS = ["syncStatus", "lastSyncTime", "dateReview", Consent.KEY];
   async function refreshUI() {
     const data = await chrome.storage.local.get(SHOWN_KEYS);
+    // Until the student agrees, only the notice is shown (AB#666).
+    const agreed = Consent.isGiven(data[Consent.KEY]);
+    consentView.hidden = agreed;
+    mainView.hidden = !agreed;
     updateBadgeUI(data.syncStatus || "NOT_SYNCED");
     showDateReview(data.dateReview);
 
@@ -233,6 +247,23 @@ document.addEventListener("DOMContentLoaded", async () => {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === "local" && SHOWN_KEYS.some((key) => key in changes)) refreshUI();
   });
+
+  // The student's answer to the notice (AB#666). "Not now" leaves everything off; the notice comes back
+  // the next time the popup opens.
+  agreeBtn.addEventListener("click", () => {
+    agreeBtn.disabled = true;
+    consentError.textContent = "";
+    chrome.runtime.sendMessage({ type: MSG.GIVE_CONSENT }, async (response) => {
+      const sendError = chrome.runtime.lastError;
+      agreeBtn.disabled = false;
+      if (sendError || !response || !response.success) {
+        consentError.textContent = sendError ? describeSendError(sendError) : "לא הצלחנו לשמור. נסה/י שוב.";
+        return;
+      }
+      await refreshUI();
+    });
+  });
+  document.getElementById("declineBtn").addEventListener("click", () => window.close());
 
   // Open Moodle's login page in a new tab (US 2.4.2). After the student logs in, Moodle sets a
   // new session cookie; background.js sees it and clears the warning.

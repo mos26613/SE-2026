@@ -358,7 +358,11 @@ async function students(t, storage = fakeStorage()) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     },
-    signOut: async () => assert.equal((await popup({ type: "SIGN_OUT" })).success, true),
+    // The next student agrees to the notice again before signing in (AB#666).
+    signOut: async () => {
+      assert.equal((await popup({ type: "SIGN_OUT" })).success, true);
+      assert.equal((await popup({ type: "GIVE_CONSENT" })).success, true);
+    },
     // Every task the backend was sent, as "whose token: task id".
     sent: () => bg.fetches.filter((f) => f.url.endsWith("/tasks/sync")).flatMap((f) =>
       f.body.tasks.map((x) => `${f.headers.Authorization.includes("anna") ? "anna" : "ben"}: ${x.moodle_id}`)),
