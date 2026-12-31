@@ -3,6 +3,7 @@
 | Document | Purpose |
 |---|---|
 | [requirements.md](requirements.md) | Functional and non-functional requirements |
+| [ai-assistance.md](ai-assistance.md) | Working with Claude Code: `CLAUDE.md`, the permission rules and the migrations hook |
 | [architecture.md](architecture.md) | System overview, components and deployment |
 | [adr/](adr/) | Architecture Decision Records: why key decisions were made |
 | [ui/redaction.md](ui/redaction.md) | Marking screen: hiding personal information before the AI (US 5.2.1) |

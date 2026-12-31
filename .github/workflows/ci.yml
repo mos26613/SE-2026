@@ -170,6 +170,10 @@ jobs:
       - name: Check the migration file names and that they are safe to run twice
         run: python3 supabase/scripts/check_migrations.py
 
+      # The Claude Code hook that keeps migrations on main from being edited (docs/ai-assistance.md).
+      - name: Test the migrations guard hook
+        run: node --test .claude/hooks/guard-migrations.test.mjs
+
       - name: Set up the Supabase CLI
         uses: supabase/setup-cli@v1
         with:
