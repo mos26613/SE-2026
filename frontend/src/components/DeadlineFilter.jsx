@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { RANGES } from '../tasks/filters'
+import { rangeButtons } from '../tasks/filters'
 import { useLanguage, useT } from '../i18n'
 import DateField from './DateField'
 
@@ -9,9 +9,9 @@ import DateField from './DateField'
  * One button per range (All, Today, This week, This month, Custom); the chosen one is pressed
  * (aria-pressed). Custom shows two date fields, From and To, both optional and both included.
  * The filter itself lives in the URL (tasks/filters.js): this component only shows `filter` and
- * calls `onChange(nextFilter)`.
+ * calls `onChange(nextFilter)`. `everyRange` adds Overdue and 24 hours (US 4.1.7, tasks/filters.js).
  */
-export default function DeadlineFilter({ filter, onChange }) {
+export default function DeadlineFilter({ filter, onChange, everyRange = false }) {
   const t = useT()
   const dayFirst = useLanguage() === 'he' // Bug AB#659: dd/mm/yyyy in Hebrew
   // The filter as last changed, even before the dashboard has drawn it again: typing From and then To
@@ -31,7 +31,7 @@ export default function DeadlineFilter({ filter, onChange }) {
   return (
     <div className="deadline-filter">
       <div className="filter-ranges" role="group" aria-label={t('Filter by deadline')}>
-        {RANGES.map((r) => (
+        {rangeButtons(filter.range, everyRange).map((r) => (
           <button
             key={r.key}
             type="button"

@@ -3,15 +3,38 @@
 User Story 4.1.4 (AB#22), tasks AB#55 to AB#58. Styles: the "Responsive and accessible dashboard"
 section at the end of `frontend/src/styles.css`. Tests: `frontend/src/test/accessibility.test.jsx`.
 
+User Story 4.1.7 (AB#672) added the app-style layout of phones and tablets: `frontend/src/compact/`. Tests:
+`frontend/src/test/compactLayout.test.jsx`.
+
 ## Breakpoints (task 55)
 
 | Screen | Width | Layout |
 |---|---|---|
-| Mobile | up to 599px | One column of task cards, 12px side margins, smaller title and counts. The header links wrap onto their own lines; the filter buttons and the course list take the full width. The assistant opens full screen. In the calendar, cells are shorter and only titles are shown (no times) |
-| Tablet | 600px to 1023px | One column, page up to 760px wide |
+| Phone | up to 599px | The app-style layout, with the menu bar at the bottom. One column of task cards, 12px side margins. The assistant opens full screen above the bar. In the calendar, cells are shorter and only titles are shown (no times) |
+| Tablet | 600px to 1023px, and touch screens up to 1400px | The app-style layout, with the menu bar at the side. Task cards in two columns. The assistant fills the screen beside the bar |
 | Desktop | 1024px and wider | Page up to 1120px wide, task cards in two columns (`repeat(auto-fill, minmax(26rem, 1fr))`) |
 
-Width-based breakpoints, not device names: a tablet held sideways gets the desktop layout, which fits it.
+A tablet held sideways is as wide as a small laptop, so `pointer: coarse` (a finger is the main pointer) tells
+them apart. A laptop with a touch screen has a mouse as its main pointer, and keeps the desktop layout. A
+narrow browser window on a computer gets the app-style layout. The query is `COMPACT_QUERY` in
+`compact/useCompact.js`.
+
+The login, sign-up and password pages have no menu bar. They use the same layout as before on every screen.
+
+## The app-style layout (US 4.1.7)
+
+| Part | Where | What it holds |
+|---|---|---|
+| Menu bar | `CompactShell.jsx` | Tasks, Calendar, AI Assistant, Appeal, Trash, on every page of a signed-in student |
+| Top of the dashboard | `CompactTop.jsx` | Title and last update, search, settings; under them the counts, which are also filters: All, Overdue, 24 hours, This week, This month (open tasks only, and the text says so: finished tasks are listed too, in their own section) |
+| Filter panel | `CompactTop.jsx`, `Sheet.jsx` | Every date range, Overdue and 24 hours included, and the courses. On a computer those two are buttons only while a link such as `/?due=overdue` turns one on. A filter chosen there replaces the counts with a tag; a tap on it removes it |
+| Settings panel | `CompactTop.jsx`, `Sheet.jsx` | Sync from Moodle, language, colour theme, sign out |
+
+The search, the filters and the counts are the desktop's own code; only the arrangement is different. `CompactShell`
+marks `<html data-compact="page">` (or `"chat"` while the assistant is open), and every page rule in `compact.css`
+starts from that mark, so the desktop layout cannot change by accident. The layout is a chunk of its own:
+a computer does not download it, and `main.jsx` loads it before the first render on a small screen.
+
 On touch screens (`pointer: coarse`) buttons, links in the header, selects and inputs are at least
 44px high, the size recommended for a finger, whatever the width.
 
@@ -41,10 +64,10 @@ layout itself is checked by hand in the browser's device toolbar (Chrome DevTool
 
 | Size | Device | Check |
 |---|---|---|
-| 360 × 800 | Android phone | No horizontal scroll; header links wrap; filter buttons fill the width; long Hebrew titles wrap; the assistant opens full screen |
+| 360 × 800 | Android phone | No horizontal scroll; the menu bar at the bottom; the filter and settings panels rise from the bottom; long Hebrew titles wrap; the assistant opens full screen |
 | 390 × 844 | iPhone 14 | As above |
-| 768 × 1024 | iPad portrait | One column, centred |
-| 1024 × 768 | iPad landscape | Two columns of cards |
+| 768 × 1024 | iPad portrait | The menu bar at the side, two columns of cards, the assistant fills the screen beside the menu bar |
+| 1024 × 768 | iPad landscape (touch on) | As above |
 | 1440 × 900 | Laptop | Two columns, page 1120px wide |
 
 To repeat the check: `npm run dev`, open DevTools → Toggle device toolbar (Ctrl+Shift+M), choose each size,

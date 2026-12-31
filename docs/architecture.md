@@ -142,9 +142,7 @@ REST over HTTPS with JSON payloads. The extension and the dashboard talk only to
 |---|---|
 | Local development | Docker Compose: FastAPI container, with a Supabase project or local Supabase |
 | CI | GitHub Actions: lint, tests and Docker build on every pull request |
-| Production | Multi-stage Docker image for the backend; Supabase cloud (free tier) |
-
-_Hosting for the backend and dashboard is still to be decided. Record the choice in an ADR._
+| Production | One Azure VM with Docker Compose behind Caddy (https); Supabase cloud (free tier). See [infrastructure/production.md](infrastructure/production.md) and [ADR 0005](adr/0005-hosting-on-an-azure-vm.md) |
 
 ## 9. Testing strategy
 
@@ -157,6 +155,5 @@ _Hosting for the backend and dashboard is still to be decided. Record the choice
 
 ## 10. Open questions
 
-- Hosting for the backend and dashboard.
 - Language for the extension and frontend (JavaScript or TypeScript).
 - Extension packaging and distribution (unpacked vs Chrome Web Store).
