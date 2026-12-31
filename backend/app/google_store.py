@@ -41,6 +41,8 @@ class GoogleConnectionStore(Protocol):
 
     def clear_exported(self, user_id: str) -> None: ...
 
+    def remove_exported(self, user_id: str, moodle_id: str) -> None: ...
+
     # US 4.4.4 (AB#459): the status panel.
     def sync_updates(self, user_id: str) -> dict[str, datetime]: ...
 
@@ -94,6 +96,11 @@ class MemoryGoogleStore:
         with self._lock:
             self._events.pop(user_id, None)
             self._sync_updates.pop(user_id, None)
+
+    def remove_exported(self, user_id: str, moodle_id: str) -> None:
+        with self._lock:
+            self._events.get(user_id, {}).pop(moodle_id, None)
+            self._sync_updates.get(user_id, {}).pop(moodle_id, None)
 
     def sync_updates(self, user_id: str) -> dict[str, datetime]:
         with self._lock:
@@ -196,6 +203,10 @@ class SupabaseGoogleStore:
 
     def clear_exported(self, user_id: str) -> None:
         self._client.table(EVENTS_TABLE).delete().eq("user_id", user_id).execute()
+
+    def remove_exported(self, user_id: str, moodle_id: str) -> None:
+        """US 4.4.5: the task went to the trash and its event was deleted from the calendar."""
+        self._client.table(EVENTS_TABLE).delete().eq("user_id", user_id).eq("moodle_id", moodle_id).execute()
 
     def sync_updates(self, user_id: str) -> dict[str, datetime]:
         res = (

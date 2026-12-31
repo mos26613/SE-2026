@@ -812,7 +812,16 @@ export function createReminder(accessToken, { kind, title, starts_at: startsAt, 
   return remindersRequest(accessToken, '', { method: 'POST', body: { kind, title, starts_at: startsAt, ends_at: endsAt } })
 }
 
-/** DELETE /api/reminders/{id}. */
+/**
+ * POST /api/reminders/{id}/calendar (US 4.4.5, AB#668): add a saved reminder to the student's Google
+ * Calendar, with an alert at its time. Returns the reminder with `calendar_added_at`. A 409 means no
+ * Google account is connected or its access expired: the card offers to connect, or the calendar file.
+ */
+export function addReminderToCalendar(accessToken, id) {
+  return remindersRequest(accessToken, `/${encodeURIComponent(id)}/calendar`, { method: 'POST' })
+}
+
+/** DELETE /api/reminders/{id}. Its Google Calendar event, if it was added, is deleted too (US 4.4.5). */
 export function deleteReminder(accessToken, id) {
   return remindersRequest(accessToken, `/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

@@ -239,8 +239,8 @@ def health_db(settings: Settings = Depends(get_settings)):
     return {"status": result.status}
 
 
-def get_calendar_client(settings: Settings = Depends(get_settings)) -> google_calendar.CalendarClient:
-    return google_calendar.HttpCalendarClient(settings)
+# The same function as google_calendar.get_calendar_client (the reminders router uses it too, US 4.4.5).
+get_calendar_client = google_calendar.get_calendar_client
 
 
 def _sync_message(count: int) -> str:
@@ -532,6 +532,9 @@ def update_task(
     moodle_id: str = Path(..., min_length=1, max_length=100),
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
+    settings: Settings = Depends(get_settings),
+    google_store: GoogleConnectionStore = Depends(google_router.get_google_store),
+    calendar_client: google_calendar.CalendarClient = Depends(get_calendar_client),
 ):
     """Called by the dashboard (US 3.3.3): save the student's notes, hide the "deadline changed" notice,
     mark the task done / open again (Bug AB#597), move it to the trash or delete it from there (US 4.1.6).
@@ -539,6 +542,9 @@ def update_task(
     Only `notes`, `acknowledge_deadline_change`, `status` and `hidden` are accepted. The title, the description and the
     deadline belong to Moodle, and the sync keeps them up to date without touching the notes.
     Returns the task as it is now saved.
+
+    A task moved to the trash (or deleted from it) leaves the student's Google Calendar too (US 4.4.5),
+    so no alert comes for a task the student removed. Restoring it does not add it back.
     """
     try:
         task = store.update_task(user.id, moodle_id, body.changes())
@@ -550,6 +556,8 @@ def update_task(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not save the task to the database")
     if task is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found")
+    if body.status == "dismissed" or body.hidden:
+        google_calendar.remove_task_event(moodle_id, user.id, google_store, calendar_client, settings)
     return task
 
 
@@ -568,6 +576,7 @@ def export_tasks(
     ),
     user: CurrentUser = Depends(get_current_user),
     store: TaskStore = Depends(get_store),
+    reminder_store: reminders_router.ReminderStore = Depends(reminders_router.get_reminder_store),
 ):
     """Download all upcoming deadlines at once (US 3.4.2): an ICS calendar or a CSV file.
 
@@ -575,6 +584,8 @@ def export_tasks(
     The file is streamed piece by piece, so a large schedule does not build up in memory.
 
     With `moodle_id` (US 3.4.1): only that task, whatever its state, as long as it has a deadline.
+    The whole ICS file also holds the student's upcoming reminders, with an alert at their time
+    (US 4.4.5). If they cannot be read, the deadlines are still exported.
     """
     try:
         tasks = store.list_tasks(user.id, include_filtered=moodle_id is not None)
@@ -589,7 +600,13 @@ def export_tasks(
         if not chosen:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found, or it has no deadline")
         media_type, filename = EXPORT_FORMATS[format][0], f"deadline.{format}"
-    pieces = export.ics_lines(chosen) if format == "ics" else export.csv_rows(chosen)
+    reminders = []
+    if format == "ics" and moodle_id is None:
+        try:
+            reminders = list(export.upcoming_reminders(reminder_store.list(user.id)))
+        except Exception:
+            log.exception("Reading reminders for the export failed; exporting the deadlines only")
+    pieces = export.ics_lines(chosen, reminders=reminders) if format == "ics" else export.csv_rows(chosen)
     return StreamingResponse(
         export.encode(pieces),
         media_type=media_type,
