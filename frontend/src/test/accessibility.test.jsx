@@ -219,7 +219,7 @@ describe('responsive layout (tasks 55, 56, 57)', () => {
 
 // Bug AB#667: the sync dot is on the page all the time. An endless animation of its shadow made the browser repaint
 // every frame, also while idle, which is heavy on a tablet. Endless animations are only for passing states.
-describe('nothing on the idle dashboard animates forever (Bug AB#667)', () => {
+describe('nothing makes the browser redraw the page all the time (Bug AB#667)', () => {
   it('only passing states (typing, syncing, adding) have endless animations', () => {
     const endless = BLOCKS
       .filter((b) => /animation(-iteration-count)?:[^;]*\binfinite\b/.test(b.body))
@@ -229,6 +229,11 @@ describe('nothing on the idle dashboard animates forever (Bug AB#667)', () => {
       '.in-calendar-badge.adding',
       '.sync-now-button.syncing .icon',
     ])
+  })
+
+  // It redraws the whole screen for every frame of a scroll; a fixed element behind the page does not.
+  it('no background is attached to the screen', () => {
+    expect(BLOCKS.filter((b) => /background(-attachment)?:[^;]*\bfixed\b/.test(b.body)).map((b) => b.selector)).toEqual([])
   })
 })
 
