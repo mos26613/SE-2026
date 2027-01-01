@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 import threading
 import uuid
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal, Optional, Protocol
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -61,6 +61,28 @@ _PARTS_OF_DAY = {
     "אחר הצהריים": time(15, 0), "אחה\"צ": time(15, 0), "בבוקר": time(9, 0), "בצהריים": time(12, 0),
     "בערב": time(19, 0), "הערב": time(19, 0), "בלילה": time(20, 0),
 }
+
+# "in 5 hours", "in half an hour", "עוד 5 שעות", "בעוד שעתיים": how long from now (Bug AB#675).
+_FROM_NOW = re.compile(
+    r"\bin (?:(?P<n>\d{1,4})|(?P<half>half an)|an?) (?P<unit>hour|minute)s?\b"
+    r"|(?<!\w)ב?עוד (?:(?P<he_n>\d{1,4}) (?P<he_unit>שעות|דקות)|"
+    r"(?P<he_word>שעתיים|שעה וחצי|חצי שעה|רבע שעה|שעה|דקה))(?!\w)"
+)
+_HEBREW_MINUTES = {"שעתיים": 120, "שעה וחצי": 90, "שעה": 60, "חצי שעה": 30, "רבע שעה": 15, "דקה": 1}
+
+
+def _find_from_now(text: str) -> Optional[timedelta]:
+    """How long from now the text means, when it counts in hours or minutes. None when it does not."""
+    m = _FROM_NOW.search(text)
+    if not m:
+        return None
+    if m.group("he_word"):
+        return timedelta(minutes=_HEBREW_MINUTES[m.group("he_word")])
+    if m.group("half"):
+        return timedelta(minutes=30)
+    count = int(m.group("n") or m.group("he_n") or 1)
+    in_hours = (m.group("unit") or m.group("he_unit")) in ("hour", "שעות")
+    return timedelta(hours=count) if in_hours else timedelta(minutes=count)
 
 
 def _find_time(text: str) -> Optional[time]:
@@ -108,7 +130,7 @@ def _find_day(text: str, today: date) -> Optional[date]:
         if not m.group(3) and found < today:
             found = date(year + 1, month, day)
         return found
-    m = re.search(r"\bin (\d{1,3}) days?\b|בעוד (\d{1,3}) ימים", text)
+    m = re.search(r"\bin (\d{1,3}) days?\b|(?<!\w)ב?עוד (\d{1,3}) ימים", text)
     if m:
         return today + timedelta(days=int(m.group(1) or m.group(2)))
     if re.search(r"\bnext week\b|בשבוע הבא", text):
@@ -129,7 +151,7 @@ def parse_when(value: str, now: Optional[datetime] = None) -> tuple[datetime, bo
     """When `value` means, in Israel time, from `now`. Returns (the moment, whether a time was given).
 
     Accepts what Gemini sends (2026-12-10 or 2026-12-10T18:00) and what a student writes (Thursday,
-    tomorrow at 6pm, 10/12 18:00, in 3 days, יום חמישי בשעה 18:00). A day without a time is 09:00.
+    tomorrow at 6pm, 10/12 18:00, in 3 days, in 5 hours, יום חמישי בשעה 18:00). A day without a time is 09:00.
     Raises WhenError when no day can be found, the moment is in the past, or too far ahead.
     """
     now = (now or datetime.now(LOCAL_TIMEZONE)).astimezone(LOCAL_TIMEZONE)
@@ -146,6 +168,11 @@ def parse_when(value: str, now: Optional[datetime] = None) -> tuple[datetime, bo
         given = True
     else:
         day = _find_day(text, now.date())
+        from_now = _find_from_now(text)
+        if from_now is not None and day in (None, now.date()):  # "in 5 hours" needs no day; "today, in 5 hours"
+            # Added in UTC, so the hour is right on the days the clock changes.
+            start = now.replace(second=0, microsecond=0).astimezone(timezone.utc)
+            return _in_range((start + from_now).astimezone(LOCAL_TIMEZONE), now), True
         if day is None:
             raise WhenError(
                 f"Could not tell which day {value!r} means. Give a day, for example Thursday or 2026-12-10."
@@ -153,11 +180,15 @@ def parse_when(value: str, now: Optional[datetime] = None) -> tuple[datetime, bo
         clock = _find_time(re.sub(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b", " ", text))
         given = clock is not None
         moment = datetime.combine(day, clock or DEFAULT_TIME, LOCAL_TIMEZONE)
+    return _in_range(moment, now), given
+
+
+def _in_range(moment: datetime, now: datetime) -> datetime:
     if moment < now - timedelta(minutes=1):
         raise WhenError(f"{moment:%A %d %B %Y %H:%M} is in the past")
     if moment > now + timedelta(days=MAX_DAYS_AHEAD):
         raise WhenError(f"{moment:%d %B %Y} is too far ahead")
-    return moment, given
+    return moment
 
 
 # --- What is proposed, and what is saved ------------------------------------------------------
