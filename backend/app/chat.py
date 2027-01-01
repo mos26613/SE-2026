@@ -20,6 +20,7 @@ Staying in scope and resisting misuse (US 5.3.4, AB#46):
 - task 161: the functions only reach the logged-in student's tasks (see chat_tools.py).
 """
 import logging
+import re
 from datetime import datetime
 from typing import Callable, Literal, Optional
 
@@ -104,6 +105,32 @@ class AssistantUnavailable(RuntimeError):
 
 CUT_SHORT_NOTE = "\n\n_(The answer was cut short. Ask me to continue.)_"
 
+# Bug AB#675: the reply says a reminder or an event was prepared. True only when create_reminder or create_event ran in
+# this answer: otherwise there is no Confirm card, and the student waits for nothing. The model can copy such
+# a sentence from its earlier replies, because the history holds their text but not the function calls.
+_CLAIMS_PROPOSAL = re.compile(
+    r"\bI(?:'ve|’ve| have|'m|’m| am|'ll|’ll| will)?(?: just| now)? "
+    r"(?:prepar|creat|add|set|schedul)\w*[^.!?\n]{0,40}\b(?:reminder|event)"
+    r"|(?<!\w)(?<!לא )(?:הכנתי|יצרתי|הוספתי|קבעתי|אני (?:יוצרת?|מכינה?|מוסיפה?|קובעת?))(?!\w)"
+    r"[^.!?\n]{0,40}(?:תזכ|אירוע)",
+    re.IGNORECASE,
+)
+NOTHING_PREPARED_NOTE = (
+    "[Note from the app, not from the student] You did not call create_reminder or create_event in this answer, so "
+    "the student sees no Confirm button. If they want a reminder or an event and you know what and when, call the "
+    "function now. Otherwise answer again without saying that you prepared one; if a detail is missing, ask for it."
+)
+
+
+def _nothing_prepared(question: str) -> str:
+    """What the student sees when the model still claims a reminder it did not prepare."""
+    if re.search(r"[\u0590-\u05FF]", question):
+        return "לא הוכנה כאן תזכורת חדשה. כדי להוסיף אחת, אפשר לכתוב מה להזכיר ומתי, למשל: מחר בשעה 18:00."
+    return (
+        "No new reminder was prepared here. To add one, write what to remind you about and when, "
+        "for example: tomorrow at 18:00."
+    )
+
 
 def _history_for_model(messages: list[ChatMessage]) -> list[ChatMessage]:
     """The messages Gemini gets: earlier injection attempts (and the reply to each) left out, then the
@@ -181,11 +208,21 @@ def answer(
                 purpose=f"chat [{prompt.id}]", retry_delay=RETRY_DELAY_SECONDS,
             )
 
+        false_claim = False
+        corrected = False  # the model is told at most once that it prepared nothing
         for round_number in range(MAX_TOOL_ROUNDS + 1):
             response = call(allow_tools=round_number < MAX_TOOL_ROUNDS)
             function_calls = (response.function_calls or []) if tools else []
             if not function_calls:
-                break
+                draft = response.text or ""
+                false_claim = bool(tools and not tools.proposals and _CLAIMS_PROPOSAL.search(draft))
+                if not false_claim or corrected or round_number == MAX_TOOL_ROUNDS:
+                    break
+                corrected = True
+                log.info("Chat said it prepared a reminder without calling the function; asking again")
+                contents.append(types.Content(role="model", parts=[types.Part(text=draft)]))
+                contents.append(types.Content(role="user", parts=[types.Part(text=NOTHING_PREPARED_NOTE)]))
+                continue
             # Keep Gemini's own turn as it sent it (it carries the thought signatures newer
             # models require), then answer every call it made in one turn.
             contents.append(response.candidates[0].content)
@@ -201,7 +238,9 @@ def answer(
         if tools and tools.calls:
             log.info("Chat used %s", ", ".join(name for name, _ in tools.calls))
         text = (response.text or "").strip()
-        if text and _was_cut_short(response):
+        if false_claim:
+            text = _nothing_prepared(question)
+        elif text and _was_cut_short(response):
             text += CUT_SHORT_NOTE
     except Exception as e:  # network error, bad key, quota, timeout, a database error in a function...
         log.warning("Gemini chat call failed: %s", e)

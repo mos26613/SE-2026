@@ -47,6 +47,8 @@ def tomorrow(hour=18, minute=0) -> datetime:
         ("next Wednesday", "Wed 2026-12-16 09:00", False),
         ("in 3 days", "Sat 2026-12-12 09:00", False),
         ("next week", "Wed 2026-12-16 09:00", False),
+        ("עוד 3 ימים", "Sat 2026-12-12 09:00", False),
+        ("tomorrow in 3 hours", "Thu 2026-12-10 09:00", False),  # another day: not counted from now
         ("10/12 18:30", "Thu 2026-12-10 18:30", True),  # day/month, as in Israel
         ("12/1", "Tue 2027-01-12 09:00", False),  # already passed this year: next year
         ("15/12/2026", "Tue 2026-12-15 09:00", False),
@@ -82,6 +84,35 @@ def test_dates_as_students_write_them(text, expected, time_given):
 def test_dates_that_cannot_be_used_say_why(text, reason):
     with pytest.raises(WhenError, match=reason):
         parse_when(text, WEDNESDAY)
+
+
+@pytest.mark.parametrize(
+    "text, minutes",
+    [
+        ("עוד 5 שעות", 300),
+        ("היום - עוד 5 שעות", 300),  # what a student wrote on the live site
+        ("בעוד 20 דקות", 20),
+        ("בעוד שעתיים", 120),
+        ("עוד שעה וחצי", 90),
+        ("עוד חצי שעה", 30),
+        ("עוד שעה", 60),
+        ("in 5 hours", 300),
+        ("today, in 1 hour", 60),
+        ("in an hour", 60),
+        ("in half an hour", 30),
+        ("in 45 minutes", 45),
+    ],
+)
+def test_hours_and_minutes_from_now_need_no_day(text, minutes):
+    moment, given = parse_when(text, WEDNESDAY)
+    assert moment - WEDNESDAY.replace(second=0, microsecond=0) == timedelta(minutes=minutes)
+    assert given is True
+
+
+def test_hours_from_now_are_right_when_the_clock_changes():
+    # Israel moves from 02:00 to 03:00 on Friday 26 March 2027.
+    moment, _ = parse_when("in 5 hours", datetime(2027, 3, 26, 0, 0, tzinfo=LOCAL_TIMEZONE))
+    assert at(moment) == "Fri 2027-03-26 06:00"
 
 
 def test_an_event_ends_at_the_given_time_or_after_an_hour():
@@ -192,6 +223,53 @@ def test_the_chat_returns_the_proposal_for_the_student_to_confirm(monkeypatch, c
     assert name == "create_reminder" and result["status"] == "waiting_for_student_confirmation"
     assert store.list(DEV_USER_ID) == []
     assert client.get("/api/reminders").json() == []
+
+
+CLAIM = "הכנתי עבורך תזכורת להתכונן לשבת. אפשר לאשר את התזכורת באפליקציה!"
+
+
+def test_a_claim_without_a_proposal_is_sent_back_and_the_reminder_is_prepared(monkeypatch, chat_client):
+    client, _ = chat_client
+    gemini = install(
+        monkeypatch,
+        CLAIM,  # no function call, so there would be no Confirm button
+        [call("create_reminder", title="להתכונן לשבת", when="עוד 5 שעות")],
+        CLAIM,
+    )
+    body = ask(client, ("user", "תזכיר לי עוד 5 שעות להתכונן לשבת")).json()
+    assert body["reply"] == CLAIM
+    assert [p["title"] for p in body["proposals"]] == ["להתכונן לשבת"]
+    assert gemini.calls[1]["contents"][-1].parts[0].text == chat.NOTHING_PREPARED_NOTE
+
+
+@pytest.mark.parametrize(
+    "question, claim, shown",
+    [
+        ("תזכיר לי להתכונן לשבת", CLAIM, "לא הוכנה כאן תזכורת"),
+        ("תזכיר לי", "אני יוצר עבורך תזכורת חדשה שתוכל לאשר באפליקציה:", "לא הוכנה כאן תזכורת"),
+        ("Remind me to study", "I've prepared a reminder for you.", "No new reminder was prepared"),
+    ],
+)
+def test_a_repeated_false_claim_never_reaches_the_student(monkeypatch, chat_client, question, claim, shown):
+    gemini = install(monkeypatch, claim, claim)
+    body = ask(chat_client[0], ("user", question)).json()
+    assert shown in body["reply"] and body["proposals"] == []
+    assert len(gemini.calls) == 2  # corrected once, not in a loop
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "באיזה יום להזכיר לך?",
+        "לא הכנתי תזכורת, כי חסר יום.",
+        "To create a reminder, tell me the day.",
+        "I added the two numbers.",
+    ],
+)
+def test_other_replies_are_not_sent_back(monkeypatch, chat_client, reply):
+    gemini = install(monkeypatch, reply)
+    assert ask(chat_client[0], ("user", "Remind me to study")).json()["reply"] == reply
+    assert len(gemini.calls) == 1
 
 
 def test_confirming_saves_it_and_the_calendar_can_list_it(chat_client):
